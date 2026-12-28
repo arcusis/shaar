@@ -95,7 +95,18 @@ extension AgentCommand {
       bare: "key", action: .settingsSet),
   ]
 
-  public static let cli = all + workspace
+  static let webTools: [AgentCommand] = [
+    .init(.text, "webmcp list", "List page tools.", [tab], onlyReads: true, webMCP: "list"),
+    .init(
+      .text, "webmcp call", "Run a page tool.",
+      [
+        tab, text("name", "Tool name.", isRequired: true),
+        Option(name: "arguments", kind: .object, summary: "Tool input.", isRequired: false),
+      ], bare: "name", webMCP: "call"),
+  ]
+
+  public static let commands = all + webTools
+  public static let cli = commands + workspace
 
   public static let all: [AgentCommand] = [
     .init(.status, "status", "Say whether Shaar runs and lets agents in.", onlyReads: true),
@@ -205,8 +216,17 @@ extension AgentCommand {
       ] + outlineOptions, bare: "actions"),
     .init(.text, "text", "Read the text of a page.", [tab], onlyReads: true),
     .init(
-      .screenshot, "screenshot", "Take a picture of a page or of one element.",
-      [tab, anElement, flag("fullPage", "Also what is not visible.")],
+      .screenshot, "screenshot", "Capture a page or element. Large images return a file path.",
+      [
+        tab, anElement, flag("fullPage", "Also what is not visible."),
+        flag("raw", "Keep CSS resolution without the 1568 px limit."),
+        number("width", "Fit within this width in pixels, keeping proportions."),
+        number("height", "Fit within this height in pixels, keeping proportions."),
+        flag("marks", "Label controls with snapshot refs (PNG or JPEG)."),
+        flag("grid", "Draw a 10 by 10 grid, A1 to J10 (PNG or JPEG)."),
+        choice("format", ["png", "jpeg", "webp"], "Image format. Defaults to png."),
+        number("quality", "JPEG or WebP quality from 1 to 100. Defaults to the browser's choice."),
+      ],
       onlyReads: true),
     .init(
       .wait, "wait", "Wait on a page.",
@@ -246,8 +266,12 @@ extension AgentCommand {
         number("amount", "How far, in points. Usually 600."),
       ], oneOf: ["ref", "direction"]),
     .init(
-      .drag, "drag", "Drag one element onto another with the mouse.",
-      [tab, element, text("to", "The element to drop it on.", isRequired: true)]),
+      .drag, "drag", "Drag between refs or viewport points.",
+      [
+        tab, anElement, text("point", "Start at x,y in CSS pixels."),
+        text("to", "Destination ref or x,y.", isRequired: true),
+        number("steps", "Mouse moves (1 to 100, default 10)."),
+      ], oneOf: ["ref", "point"]),
     .init(
       .upload, "upload", "Put files of this Mac into a file field.",
       [

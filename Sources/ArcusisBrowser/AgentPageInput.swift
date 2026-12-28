@@ -215,42 +215,6 @@
       return AgentScreenReaderTree(reply: try await call(.accessibilityTree, ["frameId": frame]))
     }
 
-    /// One dot of the picture is one point of the page, so that a place in it can be clicked.
-    func picture(isWhole: Bool, facts: JSONValue) async throws -> JSONValue {
-      func measure(_ width: String, _ height: String) -> CGSize {
-        // The engine draws no longer pictures.
-        CGSize(
-          width: facts[width]?.doubleValue ?? 0,
-          height: min(facts[height]?.doubleValue ?? 0, 16_000))
-      }
-      let size = isWhole ? measure("fullWidth", "fullHeight") : measure("width", "height")
-      var params: [String: Any] = ["format": "png"]
-      if isWhole {
-        params["captureBeyondViewport"] = true
-        params["clip"] = ["x": 0, "y": 0, "width": size.width, "height": size.height, "scale": 1]
-      }
-      return try await picture(params, fitting: size)
-    }
-
-    /// What can be seen of an element after scrolling to it. It is cut out of a picture of what the
-    /// page shows, because the page would jump if the engine drew only a part.
-    func picture(of element: Int) async throws -> JSONValue {
-      try await show(element)
-      let part = try await visiblePart(of: element)
-      return try await picture(["format": "png"], fitting: part.page.size, only: part.box)
-    }
-
-    private func picture(
-      _ params: [String: Any], fitting size: CGSize, only box: CGRect? = nil
-    ) async throws -> JSONValue {
-      let data = (try await call(.picture, params)["data"] as? String)
-        .flatMap { Data(base64Encoded: $0) }
-      guard let data, let picture = await AgentPicture.png(data, fitting: size, only: box) else {
-        throw AgentError(.pageError, "The page could not be drawn.")
-      }
-      return ["picture": .string(picture.base64EncodedString())]
-    }
-
     // MARK: - The mouse
 
     func show(_ element: Int) async throws {
@@ -340,21 +304,25 @@
       }
     }
 
-    private func visiblePart(of element: Int) async throws -> VisiblePart {
+    func box(of element: Int) async throws -> CGRect {
       let reply = try await call(.boxOfElement, ["backendNodeId": element])
       let corners = ((reply["model"] as? [String: Any])?["border"] as? [NSNumber] ?? [])
         .map(\.doubleValue)
-      let facts = try await run(AgentPageScript.viewport)
-      try check(facts)
-      func number(_ name: String) -> Double { facts[name]?.doubleValue ?? 0 }
       guard corners.count == 8 else {
         throw AgentError(.notVisible, "This element has no place on the page.")
       }
       let across = stride(from: 0, to: 8, by: 2).map { corners[$0] }
       let down = stride(from: 1, to: 8, by: 2).map { corners[$0] }
-      let box = CGRect(
+      return CGRect(
         x: across.min()!, y: down.min()!, width: across.max()! - across.min()!,
         height: down.max()! - down.min()!)
+    }
+
+    private func visiblePart(of element: Int) async throws -> VisiblePart {
+      let box = try await box(of: element)
+      let facts = try await run(AgentPageScript.viewport)
+      try check(facts)
+      func number(_ name: String) -> Double { facts[name]?.doubleValue ?? 0 }
       let page = CGRect(x: 0, y: 0, width: number("width"), height: number("height"))
       let seen = box.intersection(page)
       guard !seen.isEmpty else {
@@ -370,17 +338,16 @@
       for number in 1...min(max(count, 1), 3) { try await press(from: point, to: point, number) }
     }
 
-    func drag(_ element: Int, to goal: Int) async throws {
-      try await show(goal)
-      let start = try await hitTest(element).point
-      let end = try await visiblePart(of: goal).middle
-      if try await run(AgentPageScript.drag(from: start, to: end)).boolValue == true { return }
+    func drag(from start: CGPoint, to end: CGPoint, steps: Int) async throws {
+      guard (1...100).contains(steps) else {
+        throw AgentError(.invalidArgument, "Drag needs between 1 and 100 steps.")
+      }
       try await press(from: start, to: end, 1) {
-        for step in 1...10 {
-          let part = Double(step) / 10
+        for step in 1...steps {
+          let part = CGFloat(step) / CGFloat(steps)
           let point = CGPoint(
             x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
-          try await mouse("mouseMoved", point, isPressed: true)
+          try await mouse("mouseMoved", step == steps ? end : point, isPressed: true)
         }
       }
     }
@@ -406,7 +373,8 @@
       var params: [String: Any] = ["type": type, "x": point.x, "y": point.y]
       if let count { params["clickCount"] = count }
       if count != nil || isPressed { params["button"] = "left" }
-      if isPressed { params["buttons"] = 1 }
+      if isPressed || type == "mousePressed" { params["buttons"] = 1 }
+      if type == "mouseReleased" { params["buttons"] = 0 }
       pointer?.move(to: point, isClick: type == "mousePressed")
       try await call(.mouse, params)
     }

@@ -57,6 +57,25 @@ import Testing
       params: ["tab": "t", "fullPage": true]),
   ]
 
+  @Test func readsMediaCommands() throws {
+    let args = try ToolArguments(["screenshot", "--tab=t", "--marks", "--grid", "--raw"])
+    #expect(args.params == ["tab": "t", "marks": true, "grid": true, "raw": true])
+    let drag = try ToolArguments(["drag", "--tab=t", "--point=10,20", "--to=20,10", "--steps=5"])
+    #expect(drag.params["steps"] == 5)
+    let list = try ToolArguments(["webmcp", "list", "--tab=t"])
+    #expect(list.params == ["tab": "t", "webmcp": "list"])
+    let call = try ToolArguments([
+      "webmcp", "call", "book", "--tab=t", "--arguments", #"{"count":2}"#,
+    ])
+    #expect(
+      call.params == ["tab": "t", "webmcp": "call", "name": "book", "arguments": ["count": 2]])
+    #expect(ToolHelp.text(for: ["webmcp", "call"]).contains("--arguments <JSON object>"))
+    #expect(throws: AgentError.self) {
+      try ToolArguments(["webmcp", "call", "book", "--tab=t", "--arguments", "[]"])
+    }
+    #expect(throws: AgentError.self) { try ToolArguments(["webmcp", "call", "", "--tab=t"]) }
+  }
+
   @Test(arguments: lines) func reads(line: Line) throws {
     let arguments = try ToolArguments(line.words)
     #expect(arguments.method == line.method)
@@ -92,6 +111,40 @@ import Testing
       ["--no-text=a", "--load"], ["--no-text=a", "--hidden=b"],
     ] {
       #expect(throws: AgentError.self) { try ToolArguments(wait + flags) }
+    }
+  }
+
+  @Test func screenshotOptions() throws {
+    let help = ToolHelp.text(for: ["screenshot"])
+    #expect(help.contains("--format png|jpeg|webp"))
+    #expect(help.contains("--quality <number>"))
+    let base = ["screenshot", "--tab", "t"]
+    #expect(try ToolArguments(base).params == ["tab": "t"])
+    #expect(try ToolArguments(base + ["--format=png"]).output == nil)
+    for format in ["jpeg", "webp"] {
+      let words = base + ["--format", format]
+      #expect(try ToolArguments(words).output?.hasSuffix(".\(format)") == true)
+      for quality in [1, 100] {
+        let arguments = try ToolArguments(words + ["--quality=\(quality)", "--out", "file"])
+        #expect(arguments.output == "file")
+        #expect(
+          arguments.params == [
+            "tab": "t", "format": .string(format), "quality": .int(Int64(quality)), "inline": true,
+          ])
+      }
+    }
+  }
+
+  @Test(arguments: [
+    ["--height=0"], ["--width=16385"], ["--format=webp", "--grid"], ["--format"], ["--format=gif"],
+    ["--format=JPEG"], ["--quality", "90"],
+    ["--format=png", "--quality=90"], ["--format=jpeg", "--quality"],
+    ["--format=jpeg", "--quality=-1"], ["--format=webp", "--quality=101"],
+    ["--format=jpeg", "--quality=5.5"], ["--format=webp", "--quality=high"],
+  ])
+  func refusesBadScreenshotOptions(options: [String]) {
+    #expect(throws: AgentError.self) {
+      try ToolArguments(["screenshot", "--tab", "t"] + options)
     }
   }
 

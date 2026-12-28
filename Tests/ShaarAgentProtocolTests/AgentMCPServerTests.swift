@@ -34,6 +34,52 @@ import Testing
     await server.waitForCalls()
   }
 
+  @Test func listsTwoWebMCPToolsAndForwardsTypedArguments() async throws {
+    let server = self.server { request in
+      #expect(AgentCommand.of(request.method).problem(in: request.params) == nil)
+      return AgentResponse(.object(request.params))
+    }
+    await say(#"{"id":1,"method":"tools/list"}"#, to: server)
+    let tools = try #require(program.answers.first?["result"]?["tools"]?.arrayValue)
+    let web = tools.filter { $0["name"]?.stringValue?.hasPrefix("shaar_webmcp_") == true }
+    #expect(web.map { $0["name"] } == ["shaar_webmcp_list", "shaar_webmcp_call"])
+    #expect(web.first?["annotations"]?["readOnlyHint"] == true)
+    #expect(web.last?["annotations"] == nil)
+    #expect(web.last?["inputSchema"]?["properties"]?["arguments"]?["type"] == "object")
+    let args = #"{"tab":"t","name":"book","arguments":{"count":3}}"#
+    let call = #"{"name":"shaar_webmcp_call","arguments":\#(args)}"#
+    await say(#"{"id":2,"method":"tools/call","params":\#(call)}"#, to: server)
+    let result = program.answers.last?["result"]?["content"]?[0]?["text"]?.stringValue
+    #expect(result?.contains(#"{"count":3}"#) == true)
+    #expect(result?.contains("webmcp: call") == true)
+  }
+
+  @Test(arguments: [
+    #"{"name":"shaar_webmcp_list","arguments":{"tab":"t","name":"book"}}"#,
+    #"{"name":"shaar_webmcp_call","arguments":{"tab":"t","name":"book","arguments":[]}}"#,
+    #"{"name":"shaar_text","arguments":{"tab":"t","webmcp":"call","name":"book"}}"#,
+    #"{"name":"shaar_screenshot","arguments":{"tab":"t","inline":true}}"#,
+    #"{"name":"shaar_drag","arguments":{"tab":"t","point":"0,0","to":"1,2","steps":101}}"#,
+  ])
+  func rejectsInvalidMediaCommands(call: String) async {
+    let server = self.server { _ in
+      Issue.record("An invalid command reached the browser")
+      return AgentResponse(.null)
+    }
+    await say(#"{"id":1,"method":"tools/call","params":\#(call)}"#, to: server)
+    #expect(program.answers.last?["result"]?["isError"] == true)
+  }
+
+  @Test func aSpilledPictureIsAPath() async {
+    let server = self.server { _ in AgentResponse(["path": "/tmp/result.png"]) }
+    let call = #"{"name":"shaar_screenshot","arguments":{"tab":"t"}}"#
+    await say(#"{"id":1,"method":"tools/call","params":\#(call)}"#, to: server)
+    #expect(
+      program.answers.last?["result"]?["content"] == [
+        ["type": "text", "text": "path: /tmp/result.png"]
+      ])
+  }
+
   @Test func greets() async {
     await say(
       #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
@@ -55,6 +101,11 @@ import Testing
   @Test func listsEveryCommandIndividuallyOrAsAnAction() async throws {
     await say(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, to: server())
     let tools = try #require(program.answers.first?["result"]?["tools"]?.arrayValue)
+    let groups = ["folder", "space", "favorite", "profile", "settings"]
+    let singles = AgentCommand.cli.filter { command in
+      !groups.contains { command.words.hasPrefix($0 + " ") }
+    }
+    #expect(tools.count == singles.count + groups.count + 1)
     let go = try #require(tools.first { $0["name"] == "shaar_goto" })
     #expect(go["inputSchema"]?["required"] == ["tab", "url"])
     #expect(
@@ -144,10 +195,55 @@ import Testing
 
   @Test func givesAPictureAsAPicture() async {
     let server = self.server { _ in AgentResponse(["picture": "QUJD"]) }
-    await say(#"{"id":1,"method":"tools/call","params":{"name":"shaar_screenshot"}}"#, to: server)
+    let call = #"{"name":"shaar_screenshot","arguments":{"tab":"t"}}"#
+    await say(#"{"id":1,"method":"tools/call","params":\#(call)}"#, to: server)
     #expect(
       program.answers.last?["result"]?["content"]
         == [["type": "image", "data": "QUJD", "mimeType": "image/png"]])
+  }
+
+  @Test func describesScreenshotOptions() async throws {
+    await say(#"{"id":1,"method":"tools/list"}"#, to: server())
+    let tools = try #require(program.answers.first?["result"]?["tools"]?.arrayValue)
+    let schema = try #require(tools.first { $0["name"] == "shaar_screenshot" }?["inputSchema"])
+    #expect(schema["required"] == ["tab"])
+    let properties = try #require(schema["properties"])
+    #expect(properties["format"]?["enum"] == ["png", "jpeg", "webp"])
+    #expect(properties["format"]?["default"] == "png")
+    #expect(properties["quality"]?["type"] == "integer")
+    #expect(properties["quality"]?["minimum"] == 1)
+    #expect(properties["quality"]?["maximum"] == 100)
+  }
+
+  @Test(arguments: ["jpeg", "webp"])
+  func returnsScreenshotBytesWithTheirMediaType(format: String) async {
+    let server = self.server { request in
+      #expect(request.text("format") == format)
+      #expect(request.number("quality") == 73)
+      return AgentResponse(["picture": "QUJD", "mimeType": .string("image/\(format)")])
+    }
+    let args = #"{"tab":"t","format":"\#(format)","quality":73}"#
+    let call = #"{"name":"shaar_screenshot","arguments":\#(args)}"#
+    await say(#"{"id":1,"method":"tools/call","params":\#(call)}"#, to: server)
+    #expect(
+      program.answers.last?["result"]?["content"]
+        == [["type": "image", "data": "QUJD", "mimeType": .string("image/\(format)")]])
+  }
+
+  @Test(arguments: [
+    #""format":"jpg""#, #""format":false"#, #""quality":80"#, #""format":"png","quality":1"#,
+    #""format":"jpeg","quality":0"#, #""format":"webp","quality":101"#,
+    #""format":"jpeg","quality":3.5"#, #""format":"webp","quality":"50""#,
+    #""format":"jpeg","quality":true"#, #""format":"jpeg","quality":null"#,
+  ])
+  func rejectsInvalidScreenshotOptions(options: String) async {
+    let server = self.server { _ in
+      Issue.record("Invalid screenshot reached the browser")
+      return AgentResponse(.null)
+    }
+    let call = #"{"name":"shaar_screenshot","arguments":{"tab":"t",\#(options)}}"#
+    await say(#"{"id":1,"method":"tools/call","params":\#(call)}"#, to: server)
+    #expect(program.answers.last?["result"]?["isError"] == true)
   }
 
   @Test func tellsTheModelWhatWentWrong() async {

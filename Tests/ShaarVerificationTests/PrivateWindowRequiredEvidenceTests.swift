@@ -7,6 +7,19 @@ import Testing
 @testable import ShaarVerification
 
 @MainActor @Suite struct PrivateWindowRequiredEvidenceTests {
+  @Test func fixtureNeedsTheCompletedDocumentAndItsInstance() {
+    let ready = ["fixture": "v1", "ready": "complete", "instance": "first"]
+    #expect(PrivateWindowProbe.fixtureIsReady(ready))
+    for key in ready.keys {
+      var missing = ready
+      missing.removeValue(forKey: key)
+      #expect(!PrivateWindowProbe.fixtureIsReady(missing))
+    }
+    var loading = ready
+    loading["ready"] = "interactive"
+    #expect(!PrivateWindowProbe.fixtureIsReady(loading))
+  }
+
   @Test func requiredCheckNamesAreUniqueForEarlyFailureReports() {
     #expect(Set(PrivateWindowProbe.checkNames).count == PrivateWindowProbe.checkNames.count)
   }

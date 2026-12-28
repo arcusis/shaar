@@ -80,6 +80,14 @@ class QueueRunReleaseGateTests(unittest.TestCase):
         with patch.object(RELEASE_CI, "api", side_effect=responses):
             self.assertEqual(RELEASE_CI.require_source_checks("arcusis/shaar", REVISION), 8)
 
+    def test_pr_results_never_replace_the_full_production_job(self):
+        responses = [{"workflow_runs": []}, {"workflow_runs": [push_run()]},
+                     jobs("CI required", "Compile Swift tests", "Swift unit tests (early warning)")]
+        with patch.object(RELEASE_CI, "api", side_effect=responses), self.assertRaises(ValueError):
+            RELEASE_CI.require_source_checks("arcusis/shaar", REVISION)
+        build = (ROOT / ".github/workflows/ci-build.yml").read_text()
+        self.assertIn("name: " + RELEASE_CI.FULL_PIPELINE_JOB.split(" / ")[1] + "${{ matrix.shard != 'all'", build)
+
     def test_reduced_production_push_alone_does_not_satisfy_source_checks(self):
         responses = [{"workflow_runs": []}, {"workflow_runs": [push_run()]}, jobs("CI required", "Shipping bundle")]
         with patch.object(RELEASE_CI, "api", side_effect=responses):
@@ -239,6 +247,43 @@ class WorkflowWiringTests(unittest.TestCase):
     def source_checks(self):
         return (ROOT / ".github/workflows/source-checks.yml").read_text()
 
+    def test_quick_checks_and_ews_start_together_but_only_quick_checks_gate_the_pr(self):
+        workflow = self.source_checks()
+
+        def job(name):
+            return workflow.split(f"\n  {name}:\n", 1)[1].split("\n\n  ", 1)[0]
+
+        required = job("required")
+        for name in ("fast", "python-tests", "swift-compile", "swift-ews"):
+            self.assertIn("    needs: plan\n", job(name))
+            self.assertEqual(name in required, name != "swift-ews")
+        self.assertIn("CI_QUICK: ${{ github.event_name == 'pull_request' }}", required)
+        self.assertIn("if: github.event_name == 'pull_request'", job("swift-ews"))
+        self.assertIn("scripts/ci-stage.py unit", job("swift-ews"))
+        self.assertIn("scripts/ci-stage.py swift-compile", job("swift-compile"))
+        self.assertNotIn("scripts/ci-stage.py unit", job("swift-compile"))
+        for name in ("fast", "python-tests", "swift-compile"):
+            self.assertIn("needs.plan.outputs.quick == 'true'", job(name))
+        self.assertIn("needs.plan.outputs.quick != 'true'", job("fast"))
+        self.assertIn("scripts/ci-checks.py --skip-python", job("fast"))
+        self.assertIn("if: needs.plan.outputs.full == 'true'", job("build"))
+
+    def test_quick_checks_block_even_if_a_repository_variable_names_them(self):
+        jobs = {"plan", "fast", "dependency-review", "codeql", "python-tests", "swift-compile"}
+        needs = {name: {"result": "success"} for name in jobs}
+        needs["build"] = {"result": "skipped"}
+        advisory = {"fast", "swift-compile", "python-tests"}
+        for stage in advisory:
+            for result in ("success", "failure", "cancelled", "skipped", "missing"):
+                with self.subTest(stage=stage, result=result):
+                    candidate = dict(needs)
+                    if result == "missing":
+                        del candidate[stage]
+                    else:
+                        candidate[stage] = {"result": result}
+                    errors = GATE.gate_errors(candidate, False, False, quick=True, advisory=advisory)
+                    self.assertEqual(errors, [] if result == "success" else [f"{stage}: {result}"])
+
     def test_plan_job_looks_up_the_queue_run_with_read_access_and_fails_open(self):
         plan = self.source_checks().split("  inspector-contracts:", 1)[0]
         self.assertIn("actions: read", plan)
@@ -263,7 +308,7 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_replaced_queue_run_stops_each_of_its_macos_jobs(self):
         workflow = self.source_checks()
         for job in ("python-tests", "build", "shipping-probe-guard", "debug-tests", "visuals", "text", "localization-captures", "localization",
-                    "engine-bundle", "engine", "shaar-engine-simulation", "shipping", "appstore"):
+                    "engine-bundle", "engine", "private-probes", "shaar-engine-simulation", "shipping", "appstore"):
             section = workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
             with self.subTest(job=job):
                 self.assertIn("group: source-checks-${{ github.event_name }}-"

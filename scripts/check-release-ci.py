@@ -27,7 +27,8 @@ from ci_support import github_api as api, output_file
 SWIFT_SECURITY_EVENTS = ("schedule", "workflow_dispatch", "push")
 SOURCE_CHECKS = "source-checks.yml"
 SOURCE_CHECKS_GATE = "CI required"
-# Present only when the full native pipeline ran in that run.
+# The production fallback uses the unsharded name. Neither the PR compile check
+# nor its independent early warning is proof of a full production run.
 FULL_PIPELINE_JOB = "Build and unit tests / Swift build and unit tests"
 QUEUE_BRANCH = re.compile(r"gh-readonly-queue/production/pr-[0-9]+-[0-9a-f]{40}")
 

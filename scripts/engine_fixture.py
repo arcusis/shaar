@@ -2013,6 +2013,17 @@ def move_import_visits_into_retention(chrome_history, safari_history, now):
                 (safari_target - newest,))
 
 
+def record_find_retry(root, phase):
+    directory = os.environ.get("SHAAR_RETRY_DIRECTORY")
+    report = root / f"{phase}-activation.json"
+    if directory and report.is_file():
+        activation = json.loads(report.read_text())
+        if activation.get("secondaryFindRetried") is True:
+            from ci_retry import record_retry
+            record_retry(Path(directory), f"{os.environ['SHAAR_RETRY_PROBE']} {phase}",
+                         "secondary Find timeout", activation.get("secondaryFindAnswered") is True)
+
+
 def main(argv=None):
     options = argument_parser().parse_args(argv)
     split_phase = options.probe_phase is not None
@@ -2165,6 +2176,7 @@ def main(argv=None):
                     raise RuntimeError(f"{phase} timed out; see {root}/{phase}.log")
                 finally:
                     stop_probe(process)
+            record_find_retry(root, phase)
             if options.private_window:
                 group_deadline = time.monotonic() + 10
                 while process_group_exists(process.pid) and time.monotonic() < group_deadline:

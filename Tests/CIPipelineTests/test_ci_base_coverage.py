@@ -147,6 +147,18 @@ class BaseCoverageTests(unittest.TestCase):
 
 
 class BuildWorkflowTests(unittest.TestCase):
+    def test_queue_uses_two_clean_builds_and_merges_before_comparing(self):
+        workflow = (ROOT / ".github/workflows/ci-build.yml").read_text()
+        unit, compare = workflow.split("\n  compare:\n")
+        self.assertIn("""github.event_name == 'merge_group' && '["1","2"]' || '["all"]'""", unit)
+        self.assertIn('scripts/ci-stage.py unit --unit-shard "$UNIT_SHARD"', unit)
+        self.assertIn("name: unit-profiles-${{ github.run_id }}-${{ matrix.shard }}", unit)
+        self.assertIn("needs: [unit, base]", compare)
+        for shard in ("1", "2"):
+            self.assertIn("name: unit-profiles-${{ github.run_id }}-" + shard, compare)
+        self.assertLess(compare.index("ci-stage.py coverage-merge"), compare.index("ci_base_coverage.py unit"))
+        self.assertLess(compare.index("ci_base_coverage.py unit"), compare.index("ci-stage.py coverage-compare"))
+
     def test_no_polling_and_cold_build_runs_in_parallel(self):
         workflow = (ROOT / ".github/workflows/ci-build.yml").read_text()
         self.assertNotIn("reuse-base:", workflow)

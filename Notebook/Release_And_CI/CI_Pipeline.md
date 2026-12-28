@@ -4,7 +4,7 @@
 
 ## Workflow triggers
 
-- **Pull request:** the fast lane.
+- **Pull requests** start Fast gates, the complete Python suite and a Swift test build in parallel. All three block `CI required`. An independent early warning job starts the Swift unit suite at the same time. Its failures are visible and the merge queue can start while it runs. Real window scenarios run only by hand and nightly.
 - **Merge queue:** the full pipeline, once for each merge, unless the diff is only documentation or the website.
 - **Push to `production`:** the queue has fast-forwarded `production` to a commit it has tested, so the push runs only Python and Actions CodeQL and the shipping bundle with its attestation. `scripts/check-release-ci.py --queue-only` must find that queue run; if it cannot, everything runs.
 - **Nightly and by hand:** everything, plus Address and Thread Sanitizer and a Periphery report of unused code. A run by hand takes `probe_iterations` from 1 to 10.
@@ -14,13 +14,13 @@
 
 ## Stages
 
-- **Fast gates** (`scripts/ci-checks.py`): Swift formatting, license headers, Notebook links, packaged resources, localization, actionlint, shellcheck, pinned actions and Swift packages, sensitive files, secrets and content leaks, and the Python tests. The local hooks run the same commands. A missing tool fails.
-- **Build and tests:** Swift build and tests with coverage and JUnit reports. An incomplete test log fails. Coverage is compared by module with the base commit; the report of the queue run of that commit is used when the toolchain and the CI scripts are the same.
+- **Fast gates** (`scripts/ci-checks.py`): Swift formatting, license headers, Notebook links, packaged resources, localization, actionlint, shellcheck, pinned actions and Swift packages, sensitive files, secrets and content leaks. Python tests run in their own job. The local hooks run the same commands. A missing tool fails.
+- **Build and tests:** Swift build and tests with coverage and JUnit reports. An incomplete test log fails. In the queue two Macs build independently. Complementary filters split the main suite. One Mac also runs the isolated focus case and the other runs serial timing tests and the sidebar restart check. Module coverage merges the profiles before counting lines. Coverage is compared by module with the base commit; the report of the queue run of that commit is used when the toolchain and the CI scripts are the same.
 - **Pictures and text:** hosted sidebar visuals, tests that read text and English and Hebrew captures. These tests are never enabled on a developer Mac.
-- **Engine:** one job builds a verification bundle that is bound to the source tree, the toolchain and the engine pin. The shards check digest and signatures and run the fixtures. A job that gets no fitting bundle builds its own.
+- **Engine:** one job builds a verification bundle that is bound to the source tree, the toolchain and the engine pin. The shards check the digest and signatures and run the fixtures. The private-window repetitions use dedicated Macs, so the blocking verdict waits only for their results.
 - **Shipping:** the app as it ships, with a check that no verification code is in it, deep signature check, SHA-256, an SPDX inventory and a symlink list. Only a push to `production` attests the ZIP. It is signed ad hoc; Developer ID, notarization and Sparkle signing stay with the release, see [[Releasing]].
 
-No native fixture is retried: a repetition that fails fails its stage.
+A stalled Swift build, a silent Swift test runner at startup, a real window that fails to appear at launch or an unanswered secondary Find request can retry once. The job summary and `retries.json` record the outcome. A second failure fails the job. Never replay privacy or isolation checks, a test assertion or a completed Find result. Every private-window repetition still needs its own successful initial and restart evidence.
 
 ## Nightly checks
 

@@ -203,7 +203,9 @@ def main() -> int:
                 file=sys.stderr,
             )
     draft = name == "pull_request" and event.get("pull_request", {}).get("draft") is True
-    full, website = select_stages(paths, name, uses_fast_lane(name))
+    native, website = select_stages(paths, name, draft)
+    quick = uses_fast_lane(name)
+    full = native and not quick
     ref = os.environ.get("GITHUB_REF", "")
     swift = runs_swift_codeql(name, ref)
     shipping_guard = (name in {"pull_request", "workflow_dispatch", "merge_group", "push"} and not draft
@@ -220,6 +222,7 @@ def main() -> int:
     step_summary = output_file(Path(os.environ["GITHUB_STEP_SUMMARY"]))
     with github_output.open("a") as output:
         output.write(f"full={str(full).lower()}\nbase={base}\niterations={iterations}\nwebsite={str(website).lower()}\nswift={str(swift).lower()}\nqueue_pr={queue_pr}\n")
+        output.write(f"quick={str(quick).lower()}\n")
         output.write(f"queue_verified={str(reuse).lower()}\n")
         output.write(f"shipping_guard={str(shipping_guard).lower()}\n")
         output.write(f"abi_contract={str(abi_contract).lower()}\n")
@@ -228,8 +231,8 @@ def main() -> int:
     with step_summary.open("a") as output:
         output.write("### CI selection\n\n| Setting | Value |\n| --- | --- |\n")
         for label, value in (
-            ("Full native pipeline", full), ("Verified queue run", reuse), ("Draft pull request", draft),
-            ("Baseline", f"`{base}`"), ("Runner", f"`{runner}`"),
+            ("PR quick checks", quick), ("Full native pipeline", full), ("Verified queue run", reuse),
+            ("Draft pull request", draft), ("Baseline", f"`{base}`"), ("Runner", f"`{runner}`"),
             ("Xcode", "Runner image" if fork else f"{xcode.version} ({xcode.build})"),
             ("Website", website), ("Swift CodeQL", swift), ("Probe repetitions", f"{iterations} (private/Quit ≥ 3)"),
             ("Standalone probes", ", ".join(runners) or "none"),

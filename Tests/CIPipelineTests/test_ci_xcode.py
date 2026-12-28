@@ -171,7 +171,7 @@ class XcodeUseTests(unittest.TestCase):
                 self.assertNotIn("products:", jobs[name])
                 self.assertIn(f"build/swiftpm/{name}", (ROOT / "scripts/ci-stage.py").read_text())
                 self.assertIn(f"run: .venv/bin/python scripts/ci-stage.py {name}\n", jobs[name])
-                self.assertIn(f"if: failure() || github.event_name == 'schedule'\n        with:\n          stage: {name}\n", jobs[name])
+                self.assertIn(f"if: failure() || github.event_name == 'schedule' || hashFiles('build/ci/*/retries.json') != ''\n        with:\n          stage: {name}\n", jobs[name])
         self.assertIn("if: needs.plan.outputs.full == 'true'", jobs["appstore"])
         self.assertIn("github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' "
                       "&& inputs.deep_checks)", jobs["scale-benchmark"])

@@ -41,7 +41,8 @@ def parse_needs(raw: str) -> dict:
 
 def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
                 browsing: bool = False, shipping_guard: bool = False,
-                advisory: set[str] | None = None, queue_verified: bool = False) -> list[str]:
+                advisory: set[str] | None = None, queue_verified: bool = False,
+                quick: bool = False) -> list[str]:
     """A production push that reuses a successful merge-queue run expects only what it ran:
     code scanning and the shipping bundle. Fast gates and dependency review are skipped then."""
     expected = {"plan", "codeql"} if queue_verified else {"plan", "fast", "dependency-review", "codeql"}
@@ -49,6 +50,8 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
         "python-tests", "build", "text", "coverage", "visuals", "localization", "localization-captures",
         "engine", "private-window", "shaar-engine-simulation", "shipping", "appstore", "inspector-contracts",
     }
+    if quick:
+        expected.update({"python-tests", "swift-compile"})
     if full:
         expected |= native
     if queue_verified:
@@ -62,9 +65,11 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
     deep_checks = {"sanitizers", "dead-code", "scale-benchmark"}
     if nightly:
         expected |= deep_checks
-    optional = (native | deep_checks | {"fast", "dependency-review", "basic-browsing",
+    optional = (native | deep_checks | {"swift-compile", "fast", "dependency-review", "basic-browsing",
                                         "website", "shipping-probe-guard"}) - expected
     advisory = (advisory or set()) - ALWAYS_BLOCKING
+    if quick:
+        advisory -= {"python-tests", "swift-compile"}
     errors = [f"{name}: {needs.get(name, {}).get('result', 'missing')}"
               for name in sorted(expected - advisory) if needs.get(name, {}).get("result") != "success"]
     errors += [f"{name}: {item.get('result', 'missing')}"
@@ -93,7 +98,7 @@ def main() -> int:
         print(f"CI required gate: missing or empty environment variable {missing}", file=sys.stderr)
         return 2
     for name in ("CI_FULL", "CI_NIGHTLY", "CI_WEBSITE", "CI_BROWSING", "CI_SHIPPING_GUARD",
-                 "CI_QUEUE_VERIFIED"):
+                 "CI_QUEUE_VERIFIED", "CI_QUICK"):
         value = os.environ.get(name)
         if value is not None and value not in ("true", "false"):
             print(f"CI required gate: {name} must be 'true' or 'false'", file=sys.stderr)
@@ -108,6 +113,7 @@ def main() -> int:
                        os.environ.get("CI_WEBSITE") == "true",
                        os.environ.get("CI_BROWSING") == "true",
                        os.environ.get("CI_SHIPPING_GUARD") == "true",
+                       quick=os.environ.get("CI_QUICK") == "true",
                        queue_verified=os.environ.get("CI_QUEUE_VERIFIED") == "true")
     errors = problems(advisory=advisory)
     warnings = [problem for problem in problems() if problem not in errors]

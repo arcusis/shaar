@@ -8,6 +8,8 @@ import AppKit
 final class OnScreenWindowDouble: NSWindow {
   var shown = true
   var key = true
+  var acceptsKey = true
+  var acceptsMain = true
   var drawn = true
   var elsewhere = false
   var fullscreen = false
@@ -23,6 +25,8 @@ final class OnScreenWindowDouble: NSWindow {
   private(set) var isNextMain = false
   override var isVisible: Bool { shown }
   override var isKeyWindow: Bool { key }
+  override var canBecomeKey: Bool { acceptsKey }
+  override var canBecomeMain: Bool { acceptsMain }
   override var isOnActiveSpace: Bool { !elsewhere }
   override var occlusionState: NSWindow.OcclusionState { drawn ? .visible : [] }
   override var styleMask: NSWindow.StyleMask {

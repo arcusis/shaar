@@ -523,6 +523,31 @@ struct HTMLFullscreenWindowControllerTests {
     #expect(scene.browser.keyOrder == order)
   }
 
+  @Test(arguments: [true, false])
+  func keyboardInheritanceChecksWindowEligibility(acceptsKey: Bool) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    try await scene.goToAnotherApp()
+    scene.browser.acceptsKey = acceptsKey
+    scene.browser.acceptsMain = false
+    await scene.leave()
+    #expect(scene.closed == 1)
+    #expect(scene.browser.isNextKey == acceptsKey)
+    #expect(!scene.browser.isNextMain)
+  }
+
+  @Test(arguments: [WayOut.closedBrowserWindow, .detach])
+  func closingBrowserNeverInheritsKeyboard(_ way: WayOut) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    try await scene.goToAnotherApp()
+    await scene.take(way)
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(!scene.browser.isNextKey)
+    #expect(!scene.browser.isNextMain)
+  }
+
   @Test func anotherWindowThatWasUsedLastStaysNext() async throws {
     let scene = try Scene()
     defer { scene.end() }

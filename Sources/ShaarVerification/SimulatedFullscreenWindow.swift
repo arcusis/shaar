@@ -27,6 +27,7 @@ final class SimulatedFullscreenWindow {
   /// AppKit reads these on the main thread only, the thread that writes them.
   private final class State: @unchecked Sendable {
     var onScreen = false
+    var key = false
     var departure: SimulatedDeparture?
     /// The animation hides the window and moves it to another Space for a while.
     var hiddenByAnimation = false
@@ -50,6 +51,7 @@ final class SimulatedFullscreenWindow {
   private var isTransitioning = false
   private(set) var entries = 0
   var arrival = SimulatedArrival.measured
+  var onExit: (() -> Void)?
   var isFullscreen: Bool { state.fullscreen }
   var wasOrderedIn: Bool { state.wasOrderedIn }
 
@@ -62,8 +64,14 @@ final class SimulatedFullscreenWindow {
   /// Off screen is the window's real state. The trusted click accepts only that.
   func setOnScreen(_ onScreen: Bool) {
     state.onScreen = onScreen
+    state.key = onScreen
     postOcclusionChange()
     post(onScreen ? NSWindow.didBecomeKeyNotification : NSWindow.didResignKeyNotification)
+  }
+
+  func resignKey() {
+    state.key = false
+    post(NSWindow.didResignKeyNotification)
   }
 
   /// Reports a departure, or the return from one, the way AppKit announces it.
@@ -109,6 +117,7 @@ final class SimulatedFullscreenWindow {
     state.hiddenByAnimation = false
     isAnimating = false
     postOcclusionChange()
+    if !entering { onExit?() }
   }
 
   private func postOcclusionChange() { post(NSWindow.didChangeOcclusionStateNotification) }
@@ -133,7 +142,7 @@ final class SimulatedFullscreenWindow {
       if $0 { state.wasOrderedIn = true }
       return state.onScreen || $0
     }
-    try override(#selector(getter: NSWindow.isKeyWindow)) { state.onScreen || $0 }
+    try override(#selector(getter: NSWindow.isKeyWindow)) { state.onScreen ? state.key : $0 }
     try override(#selector(getter: NSWindow.isOnActiveSpace)) {
       state.onScreen ? state.isOnActiveSpace : $0
     }

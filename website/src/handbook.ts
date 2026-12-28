@@ -7,6 +7,7 @@ import {
   commandInterfaceName,
   passkeyNotice,
   release,
+  releasePreview,
   repository,
   type SitePage,
 } from "./content";
@@ -234,7 +235,8 @@ export function handbookPage(): SitePage {
 
       <div class="related-links">
         <a href="/download/">Download Shaar ${release.version} ↗</a>
-        <a href="/changelog/">Read ${release.version} changelog ↗</a>
+        <a href="/changelog/#current">Read ${release.version} changelog ↗</a>
+        <a href="/changelog/#preview">Preview Shaar ${releasePreview.version} ↗</a>
         <a href="/verification/">Security &amp; verification ↗</a>
         <a href="${repository}/issues">Report an issue ↗</a>
       </div>`,

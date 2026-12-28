@@ -39,6 +39,38 @@ export const appStore = {
 export const streamingNotice = `Shaar ${release.version} does not include Google Widevine. Some protected audio and video may not play.`;
 export const passkeyNotice = `The Bitwarden extension can open its own passkey prompt. Shaar ${release.version} does not support passkeys from iCloud Keychain.`;
 
+// Keep the preview separate from the signed downloads until GitHub publishes both assets.
+export const releasePreview = {
+  version: "0.3.7",
+  groups: [
+    {
+      heading: "On your Mac",
+      items: [
+        "Engine 74 brings Chromium 157 to Apple silicon with profile-guided optimization (PGO) and ThinLTO.",
+        "The sidebar, window resizing and Space switching target 120 Hz on supported displays. Shaar adjusts how many tabs it keeps awake to suit your Mac, from an 8 GB MacBook Air to a 128 GB Mac Studio.",
+        "Opus Settings and onboarding give you a four-step setup and searchable settings. Press Command-F in Settings to jump to a control in English or Hebrew.",
+        "Hebrew layouts follow right-to-left reading order while addresses and shortcuts stay readable. CoreSpotlight lets you find saved Spaces, Favorites and tabs in Spotlight. Private windows stay out of the index.",
+      ],
+    },
+    {
+      heading: "Next-generation F12 DevTools",
+      items: [
+        "Try API mocking to see how your app handles a timeout or a failed request. Use the Event Scrubber to trace what happened before the failure.",
+        "Watch the Vitals HUD as the page loads. Turn on Visual Overlays to see what shifted or repainted, then compare phone, tablet and desktop layouts in Multi-Viewport.",
+        "Inspect IndexedDB, caches and service workers for the current site in the Storage Cockpit.",
+        "Edit a style in Inspector and review the Live CSS Diff. Send to Agent copies your changes, the selected element or a redacted bundle to the clipboard.",
+      ],
+    },
+    {
+      heading: "AI agent automation",
+      items: [
+        "Agents can batch actions and ask for just the changes since the last snapshot. Developers report 4.6–6× faster automation on selected workflows in development builds. Results vary by page and task.",
+        "The goal is 100% coverage of regular browser controls through the CLI and MCP. Agents can manage nested folders, pinned tabs, profiles and supported settings. You choose whether to turn on access. Private windows remain off limits.",
+      ],
+    },
+  ],
+};
+
 // Release-note groups for the current public beta. The download itself is `release`.
 export const releaseNotes = {
   highlights: [

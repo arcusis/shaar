@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { appStore, release, repository, type SitePage } from "../content";
+import { appStore, release, releasePreview, repository, type SitePage } from "../content";
 import { ShaarDemo } from "./demo";
 import { Landscape, SkyControl } from "./landscape";
 import { Layout } from "./layout";
@@ -27,7 +27,7 @@ function Hero(): string {
         ${DownloadButton()}
         <a class="hero-secondary-link" href="#preview">View demo<span aria-hidden="true">↓</span></a>
       </div>
-      <p class="hero-meta">Apple silicon · macOS 26 or later <span>·</span> <a href="/changelog/">v${release.version} beta available</a></p>
+      <p class="hero-meta">Apple silicon · macOS 26 or later <span>·</span> <a href="/changelog/#preview">Preview Shaar ${releasePreview.version}</a></p>
       <p class="appstore-soon"><span class="appstore-soon-dot" aria-hidden="true"></span>${appStore.label}</p>
     </div>
     <div class="hero-bottom">
@@ -55,7 +55,7 @@ function Closing(): string {
         <h2 id="closing-title">Get Shaar for Mac.</h2>
         <p>Shaar is in public beta. Expect rough edges and <a href="${repository}/issues">report issues on GitHub</a>.</p>
         ${DownloadButton()}
-        <p class="closing-meta">Current release <a href="/changelog/">${release.version}</a> · Apple silicon · macOS 26 or later</p>
+        <p class="closing-meta">Current release <a href="/changelog/#current">${release.version}</a> · Apple silicon · macOS 26 or later</p>
       </div>
       <dl class="trust">
         <div><dt>Source</dt><dd>Licensed under MPL-2.0. <a href="${repository}">View on GitHub</a> or <a href="/building/">build with Xcode 26 or later</a>.</dd></div>

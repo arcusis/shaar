@@ -23,7 +23,7 @@ struct LocalFileTabProbeTests {
       "ShaarVerification", "--probe-local-file-tabs",
       "--probe-framework", bundledFramework,
       "--probe-output", "/tmp/local-file-probe/report.json",
-      "--probe-data-dir", "/tmp/local-file-probe/data",
+      "--probe-data-dir", "/tmp/local-file-probe",
       "--probe-html", "/tmp/local-file-probe/local-proof.html",
       "--probe-pdf", "/tmp/local-file-probe/local-proof.pdf",
       "--probe-unicode-html", "/tmp/local-file-probe/שלום page.html",
@@ -43,6 +43,91 @@ struct LocalFileTabProbeTests {
     #expect(config.htmlURL.lastPathComponent == "local-proof.html")
     #expect(config.pdfURL.lastPathComponent == "local-proof.pdf")
     #expect(config.unicodeHTMLURL.lastPathComponent == "שלום page.html")
+  }
+
+  @Test func configurationConfinesFilesToTheProbeFolder() throws {
+    let files = FileManager.default
+    let parent = files.temporaryDirectory.appending(path: UUID().uuidString)
+    let root = parent.appending(path: "probe")
+    let sibling = parent.appending(path: "probe-other")
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: parent) }
+    try files.createDirectory(at: sibling, withIntermediateDirectories: false)
+    let inside = root.appending(path: "page.html")
+    let outside = sibling.appending(path: "page.html")
+    let link = root.appending(path: "link.html")
+    try Data().write(to: inside)
+    try Data().write(to: outside)
+    try files.createSymbolicLink(at: link, withDestinationURL: outside)
+
+    func parse(_ path: String) throws -> LocalFileTabProbeConfiguration {
+      try LocalFileTabProbeConfiguration.parse(
+        arguments: [
+          "--probe-framework", bundledFramework, "--probe-output", root.path + "/report.json",
+          "--probe-data-dir", root.path, "--probe-html", path,
+          "--probe-pdf", root.path + "/page.pdf", "--probe-unicode-html", root.path + "/שלום.html",
+        ], executableURL: bundledExecutable)
+    }
+    let config = try parse(inside.path)
+    #expect(config.htmlURL == inside.standardizedFileURL.resolvingSymlinksInPath())
+    for path in [
+      outside.path, root.path + "/../probe-other/page.html", root.path + "/../probe/page.html",
+      link.path,
+    ] {
+      do {
+        _ = try parse(path)
+        Issue.record("Accepted invalid HTML path \(path)")
+      } catch let error as LocalFileTabProbeConfiguration.Failure {
+        #expect(error.message == "--probe-html must stay inside the probe folder.")
+      }
+    }
+  }
+
+  @Test func sandboxGrantAndRestoreCheckOnlyTheirOwnProbeFiles() throws {
+    let files = FileManager.default
+    let name = "arcusis-local-file-probe-\(UUID().uuidString)"
+    let parent = files.temporaryDirectory.appending(path: UUID().uuidString)
+    let root = parent.appending(path: name)
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: parent) }
+    let html = URL(filePath: "/tmp/\(name)/local-proof.html")
+    let folder = html.deletingLastPathComponent()
+    try files.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: folder) }
+    let arguments = [
+      "--probe-framework", bundledFramework, "--probe-output", root.path + "/report.json",
+      "--probe-data-dir", root.path, "--probe-pdf", root.path + "/page.pdf",
+      "--probe-unicode-html", root.path + "/שלום.html",
+    ]
+    let restore = arguments + ["--probe-restore-tab", UUID().uuidString, "--probe-require-scope"]
+    // An absent fixture is deterministically unreadable without depending on sandbox permissions.
+    let config = try LocalFileTabProbeConfiguration.parse(
+      arguments: restore + ["--probe-html", html.path], executableURL: bundledExecutable)
+    #expect(config.htmlURL == html)
+    for path in ["/tmp/\(name)-other/local-proof.html", "/tmp/\(name)/../local-proof.html"] {
+      #expect(throws: LocalFileTabProbeConfiguration.Failure.self) {
+        _ = try LocalFileTabProbeConfiguration.parse(
+          arguments: restore + ["--probe-html", path], executableURL: bundledExecutable)
+      }
+    }
+
+    try Data().write(to: html)
+    #expect(throws: LocalFileTabProbeConfiguration.Failure.self) {
+      _ = try LocalFileTabProbeConfiguration.parse(
+        arguments: restore + ["--probe-html", html.path], executableURL: bundledExecutable)
+    }
+    let grant = root.appending(path: "initial-grant")
+    try html.bookmarkData().write(to: grant)
+    let initial = arguments + ["--probe-html", html.path, "--probe-html-grant"]
+    let granted = try LocalFileTabProbeConfiguration.parse(
+      arguments: initial + [grant.path], executableURL: bundledExecutable)
+    #expect(granted.htmlURL.resolvingSymlinksInPath() == html.resolvingSymlinksInPath())
+    let outside = parent.appending(path: "outside-grant")
+    try files.moveItem(at: grant, to: outside)
+    #expect(throws: LocalFileTabProbeConfiguration.Failure.self) {
+      _ = try LocalFileTabProbeConfiguration.parse(
+        arguments: initial + [outside.path], executableURL: bundledExecutable)
+    }
   }
 
   @Test func configurationRejectsUnbundledFrameworkAndMissingFlags() {

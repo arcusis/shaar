@@ -22,44 +22,65 @@ struct LocalFileTabProbeConfiguration: Equatable {
     guard let executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executableURL)
     else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
-    func fixtureURL(after flag: String) throws -> URL {
+    let dataRoot = URL(
+      filePath: try arguments.requiredValue(after: "--probe-data-dir"), directoryHint: .isDirectory
+    ).standardizedFileURL.resolvingSymlinksInPath()
+    func fixtureURL(after flag: String, in folder: URL) throws -> URL {
       let rawURL = URL(filePath: try arguments.requiredValue(after: flag))
-      let resolved = rawURL.resolvingSymlinksInPath().standardizedFileURL
+      let resolved = rawURL.standardizedFileURL.resolvingSymlinksInPath()
       guard NavigationInput.isLocalFileURL(rawURL), NavigationInput.isLocalFileURL(resolved) else {
         throw Failure("Invalid local file fixture URL: \(rawURL.absoluteString)")
       }
+      guard !rawURL.pathComponents.contains(".."), resolved.path.hasPrefix(folder.path + "/")
+      else { throw Failure("\(flag) must stay inside the probe folder.") }
       return resolved
     }
-    var htmlURL = try fixtureURL(after: "--probe-html")
-    let pdfURL = try fixtureURL(after: "--probe-pdf")
-    let unicodeHTMLURL = try fixtureURL(after: "--probe-unicode-html")
+    let hasGrant = arguments.contains("--probe-html-grant")
+    let requiresScope = arguments.contains("--probe-require-scope")
+    // The sandbox runner creates a matching folder outside its writable container so that
+    // cold restore must acquire a security scope. Never take that folder from --probe-html.
+    let htmlRoot: URL
+    if hasGrant || requiresScope {
+      guard dataRoot.lastPathComponent.hasPrefix("arcusis-local-file-probe-") else {
+        throw Failure("Sandbox HTML requires a per-run probe folder.")
+      }
+      htmlRoot = URL(filePath: "/tmp", directoryHint: .isDirectory)
+        .appending(component: dataRoot.lastPathComponent, directoryHint: .isDirectory)
+    } else {
+      htmlRoot = dataRoot
+    }
+    var htmlURL = try fixtureURL(after: "--probe-html", in: htmlRoot)
+    let pdfURL = try fixtureURL(after: "--probe-pdf", in: dataRoot)
+    let unicodeHTMLURL = try fixtureURL(after: "--probe-unicode-html", in: dataRoot)
     var restoreTabID: UUID?
     if arguments.contains("--probe-restore-tab") {
       guard let id = UUID(uuidString: try arguments.requiredValue(after: "--probe-restore-tab"))
       else { throw Failure("Invalid saved tab ID.") }
       restoreTabID = id
     }
-    if arguments.contains("--probe-html-grant") {
-      let grant = URL(filePath: try arguments.requiredValue(after: "--probe-html-grant"))
+    if requiresScope {
+      let path = htmlURL.path
+      guard path == htmlRoot.appending(path: "local-proof.html").path else {
+        throw Failure("Cold restore requires the probe's HTML fixture.")
+      }
+      guard restoreTabID != nil, !FileManager.default.isReadableFile(atPath: path)
+      else { throw Failure("Cold restore must start without access to the HTML file.") }
+    }
+    if hasGrant {
+      let grant = try fixtureURL(after: "--probe-html-grant", in: dataRoot)
       var stale = false
       guard restoreTabID == nil,
         let granted = try? URL(
           resolvingBookmarkData: Data(contentsOf: grant), options: [.withoutUI, .withoutMounting],
           relativeTo: nil, bookmarkDataIsStale: &stale),
-        granted == htmlURL, !stale
+        granted.standardizedFileURL.resolvingSymlinksInPath() == htmlURL, !stale
       else { throw Failure("Invalid initial HTML access grant.") }
       htmlURL = granted
-    }
-    if arguments.contains("--probe-require-scope") {
-      guard restoreTabID != nil, !FileManager.default.isReadableFile(atPath: htmlURL.path)
-      else { throw Failure("Cold restore must start without access to the HTML file.") }
     }
     return LocalFileTabProbeConfiguration(
       frameworkURL: framework,
       outputURL: URL(filePath: try arguments.requiredValue(after: "--probe-output")),
-      dataRoot: URL(
-        filePath: try arguments.requiredValue(after: "--probe-data-dir"),
-        directoryHint: .isDirectory),
+      dataRoot: dataRoot,
       htmlURL: htmlURL,
       pdfURL: pdfURL,
       unicodeHTMLURL: unicodeHTMLURL, restoreTabID: restoreTabID)

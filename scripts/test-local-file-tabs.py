@@ -18,9 +18,9 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -112,7 +112,13 @@ def run_probe(executable: Path, framework: Path, sandbox: bool = False) -> dict:
         fixtures.mkdir()
         html_root = fixtures
         if sandbox:
-            html_root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/private/tmp")))
+            # The verification host derives this same external folder from --probe-data-dir.
+            html_root = Path("/tmp") / root.name
+            html_root.mkdir(mode=0o700)
+
+            @stack.callback
+            def remove_external_fixture():
+                shutil.rmtree(html_root)
         html_path = html_root / "local-proof.html"
         pdf_path = fixtures / "local-proof.pdf"
         unicode_path = fixtures / "שלום page.html"

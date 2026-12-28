@@ -129,6 +129,9 @@ final class DevToolsProbe: ReportingProbe {
         && runtime.devToolsView(forTabID: identity)?.window == page.window
         && self.isDocked(identity, page: page, container: card)
     }
+    guard let inspector = runtime.devToolsView(forTabID: identity) else {
+      throw Failure("Inspect lost its docked frontend")
+    }
     checks.append("the enabled native Inspect context-menu command opens the built-in inspector")
     try expect(
       !runtime.showDevTools(forTabID: UUID().uuidString), "unknown tabs cannot open DevTools")
@@ -146,9 +149,20 @@ final class DevToolsProbe: ReportingProbe {
     store.perform(.space(returningTo))
     try expect(store.removeSpace(space), "closing the inspected tab removes its Space")
     try await wait("closing the inspected tab releases its page and inspector") {
-      !self.engine.liveTabs.contains(tab) && runtime.devToolsView(forTabID: identity) == nil
-        && card.subviews.isEmpty
+      // The returning Space can reuse this card. Only its selected page may remain in it.
+      let selected = self.store.session.selectedPage.flatMap {
+        self.engine.pageView(for: $0.tab.id)
+      }
+      return !self.engine.liveTabs.contains(tab) && runtime.view(forTabID: identity) == nil
+        && runtime.devToolsView(forTabID: identity) == nil
+        && Self.releasedDock(page: page, inspector: inspector, card: card, selected: selected)
     }
+  }
+
+  static func releasedDock(page: NSView, inspector: NSView, card: NSView, selected: NSView?) -> Bool
+  {
+    page.superview == nil && inspector.superview == nil
+      && card.subviews.allSatisfy { $0 === selected }
   }
 
   /// The pinned engine docks the frontend over the page container and crops the

@@ -8,6 +8,28 @@ import Testing
 @testable import ShaarVerification
 
 @Suite @MainActor struct DevToolsLayoutEvidenceTests {
+  @Test func closedDockAllowsOnlyTheReturningPage() {
+    let card = NSView()
+    let page = NSView()
+    let inspector = NSView()
+    let returning = NSView()
+    func released(_ selected: NSView?) -> Bool {
+      DevToolsProbe.releasedDock(page: page, inspector: inspector, card: card, selected: selected)
+    }
+    #expect(released(nil))
+    card.addSubview(returning)
+    #expect(released(returning))
+    #expect(!released(nil))
+    card.addSubview(page)
+    #expect(!released(returning))
+    page.removeFromSuperview()
+    card.addSubview(inspector)
+    #expect(!released(returning))
+    inspector.removeFromSuperview()
+    card.addSubview(NSView())
+    #expect(!released(returning))
+  }
+
   @Test func rememberedDockAcceptsOnePointRoundingButRejectsGeometryChanges() {
     let initial = NSRect(x: 0, y: 0, width: 428, height: 660)
     #expect(

@@ -19,6 +19,10 @@ struct DevelopmentModeButton: View {
       let page = engine.selectedDevelopmentPage ?? DevelopmentPage.detect(url: target.url)
       let active = engine.developerModels[target.tabID]?.hasActiveSimulation == true
       Button {
+        if !store.isPrivate {
+          store.localhostRadar.refresh(
+            session: store.session, history: store.library.history[target.profileID] ?? [])
+        }
         presented = engine.developerModel(for: target)
       } label: {
         DevelopmentModeLabel(page: page, compact: compact, active: active)
@@ -34,8 +38,15 @@ struct DevelopmentModeButton: View {
           get: { presented != nil }, set: { if !$0 { presented = nil } })
       ) {
         if let presented, presented.target == target {
-          LocalhostStudioPopover(engine: engine, store: store, model: presented, target: target) {
+          LocalhostStudioPopover(
+            engine: engine, store: store, model: presented, target: target,
+            servers: store.isPrivate ? [] : store.localhostRadar.servers
+          ) {
             engine.reportNotice(ShellL10n.string("Could not complete the site action. Try again."))
+          }
+          .shellLocalization()
+          .onDisappear {
+            if !store.commandIsOpen { store.localhostRadar.cancel() }
           }
         }
       }

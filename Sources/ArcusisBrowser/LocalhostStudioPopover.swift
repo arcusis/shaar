@@ -11,6 +11,7 @@ struct LocalhostStudioPopover: View {
   let store: BrowserStore
   let model: DeveloperPageModel
   let target: SiteControlTarget
+  let servers: [LocalhostServer]
   let reportSiteActionFailure: () -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var confirmClear = false
@@ -20,6 +21,24 @@ struct LocalhostStudioPopover: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       pageActions
+      if !servers.isEmpty {
+        Menu {
+          ForEach(servers, id: \.port) { server in
+            Button {
+              guard engine.siteControlTarget == target else { return }
+              if engine.navigateCurrentPage(to: server.url) {
+                dismiss()
+              } else {
+                failure = ShellL10n.string("Could not complete the site action. Try again.")
+              }
+            } label: {
+              Text(verbatim: InspectorDetailsL10n.ltr(server.url.absoluteString))
+            }
+          }
+        } label: {
+          Label(BrowserLocalization.string("Local Servers"), systemImage: "server.rack")
+        }
+      }
       Divider()
       simulations
       if let scope = LocalhostPersonaStore.Scope(target: target, isPrivate: store.isPrivate) {

@@ -206,7 +206,9 @@ struct LocalhostQuickControlsTests {
     defer { fixture.close() }
     let popover = LocalhostStudioPopover(
       engine: fixture.engine, store: fixture.store, model: fixture.model,
-      target: fixture.model.target, reportSiteActionFailure: {})
+      target: fixture.model.target,
+      servers: [LocalhostServer(port: 3000), LocalhostServer(port: 5173, scheme: "https")],
+      reportSiteActionFailure: {})
     for direction in [LayoutDirection.leftToRight, .rightToLeft] {
       let view = popover.environment(\.layoutDirection, direction).background(Color.white)
       let size = NSHostingView(rootView: view).fittingSize

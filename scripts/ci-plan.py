@@ -204,7 +204,7 @@ def main() -> int:
             )
     draft = name == "pull_request" and event.get("pull_request", {}).get("draft") is True
     native, website = select_stages(paths, name, draft)
-    quick = uses_fast_lane(name)
+    quick = uses_fast_lane(name) and native
     full = native and not quick
     ref = os.environ.get("GITHUB_REF", "")
     swift = runs_swift_codeql(name, ref)

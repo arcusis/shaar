@@ -509,7 +509,7 @@ class PipelineGateTests(unittest.TestCase):
                 PLAN.main()
             self.assertIn("full=false", (root / "output").read_text())
             self.assertIn(f"xcode_runner={PLAN.load_pin().runner}\n", (root / "output").read_text())
-            self.assertIn("quick=true", (root / "output").read_text())
+            self.assertIn("quick=false", (root / "output").read_text())
             self.assertIn("| Draft pull request | True |", (root / "summary").read_text())
 
     def test_external_fork_uses_hosted_runner_and_image_xcode_for_abi_checks(self):

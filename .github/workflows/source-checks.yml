@@ -250,7 +250,7 @@ jobs:
   swift-ews:
     name: Swift unit tests (early warning)
     needs: plan
-    if: github.event_name == 'pull_request'
+    if: needs.plan.outputs.quick == 'true'
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 35
     steps:
@@ -960,7 +960,7 @@ jobs:
       - name: Require every selected stage to pass
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
-          CI_QUICK: ${{ github.event_name == 'pull_request' }}
+          CI_QUICK: ${{ needs.plan.outputs.quick }}
           CI_FULL: ${{ needs.plan.outputs.full }}
           CI_QUEUE_VERIFIED: ${{ needs.plan.outputs.queue_verified }}
           CI_WEBSITE: ${{ needs.plan.outputs.website }}

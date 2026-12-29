@@ -257,8 +257,8 @@ class WorkflowWiringTests(unittest.TestCase):
         for name in ("fast", "python-tests", "swift-compile", "swift-ews"):
             self.assertIn("    needs: plan\n", job(name))
             self.assertEqual(name in required, name != "swift-ews")
-        self.assertIn("CI_QUICK: ${{ github.event_name == 'pull_request' }}", required)
-        self.assertIn("if: github.event_name == 'pull_request'", job("swift-ews"))
+        self.assertIn("CI_QUICK: ${{ needs.plan.outputs.quick }}", required)
+        self.assertIn("if: needs.plan.outputs.quick == 'true'", job("swift-ews"))
         self.assertIn("scripts/ci-stage.py unit", job("swift-ews"))
         self.assertIn("scripts/ci-stage.py swift-compile", job("swift-compile"))
         self.assertNotIn("scripts/ci-stage.py unit", job("swift-compile"))
@@ -267,6 +267,47 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("needs.plan.outputs.quick != 'true'", job("fast"))
         self.assertIn("scripts/ci-checks.py --skip-python", job("fast"))
         self.assertIn("if: needs.plan.outputs.full == 'true'", job("build"))
+
+    def test_quick_lane_plan_for_five_pr_types(self):
+        cases = (
+            ("text-only", b"Notebook/Release_And_CI/CI_Speed_Plan.md\0", False, False, "false", "false", PLAN.load_pin().runner),
+            ("website-only", b"website/src/Page.svelte\0", False, False, "false", "true", PLAN.load_pin().runner),
+            ("draft", b"Sources/App.swift\0", True, False, "false", "false", PLAN.load_pin().runner),
+            ("native", b"Sources/App.swift\0", False, False, "true", "false", PLAN.load_pin().runner),
+            ("native-fork", b"Sources/App.swift\0", False, True, "true", "false", "macos-26"),
+        )
+        for label, diff_bytes, draft, fork, expected_quick, expected_website, expected_runner in cases:
+            with self.subTest(pr_type=label), tempfile.TemporaryDirectory() as directory:
+                root_dir = Path(directory)
+                event = {"pull_request": {"draft": draft, "base": {"sha": "b" * 40}, "head": {"repo": {"fork": fork}}}}
+                (root_dir / "event.json").write_text(json.dumps(event))
+                env = {
+                    "GITHUB_EVENT_PATH": str(root_dir / "event.json"),
+                    "GITHUB_EVENT_NAME": "pull_request",
+                    "GITHUB_SHA": "c" * 40,
+                    "GITHUB_OUTPUT": str(root_dir / "output"),
+                    "GITHUB_STEP_SUMMARY": str(root_dir / "summary"),
+                }
+                with patch.dict(os.environ, env, clear=True), patch.object(PLAN.subprocess, "run") as command:
+                    command.return_value.returncode = 0
+                    command.return_value.stdout = diff_bytes
+                    self.assertEqual(PLAN.main(), 0)
+                output = (root_dir / "output").read_text()
+                self.assertIn(f"quick={expected_quick}\n", output)
+                self.assertIn("full=false\n", output)
+                self.assertIn(f"website={expected_website}\n", output)
+                self.assertIn(f"xcode_runner={expected_runner}\n", output)
+
+    def test_native_pr_fails_without_swift_compile_and_text_only_pr_passes_without_it(self):
+        base_needs = {name: {"result": "success"} for name in ("plan", "fast", "dependency-review", "codeql")}
+        native_needs = {**base_needs, "python-tests": {"result": "success"}, "swift-compile": {"result": "skipped"}}
+        self.assertEqual(GATE.gate_errors(native_needs, False, False, quick=True), ["swift-compile: skipped"])
+        del native_needs["swift-compile"]
+        self.assertEqual(GATE.gate_errors(native_needs, False, False, quick=True), ["swift-compile: missing"])
+        text_needs = {**base_needs, "python-tests": {"result": "skipped"}, "swift-compile": {"result": "skipped"}}
+        self.assertEqual(GATE.gate_errors(text_needs, False, False, quick=False), [])
+        del text_needs["swift-compile"]
+        self.assertEqual(GATE.gate_errors(text_needs, False, False, quick=False), [])
 
     def test_quick_checks_block_even_if_a_repository_variable_names_them(self):
         jobs = {"plan", "fast", "dependency-review", "codeql", "python-tests", "swift-compile"}

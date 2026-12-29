@@ -10,9 +10,13 @@ that an agent uses believes that it is in front, so its own word does not count 
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import json
+import os
+from pathlib import Path
+import socket
 import subprocess
 import time
 
@@ -20,10 +24,12 @@ from agent_tool import SETTING, AgentTool
 from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until, walk
 from evidence import Evidence
-from page_engine import CHROMIUM, WEBKIT, check_engine, open_ordinary, open_player, page_url, with_player_site
+from page_engine import (CHROMIUM, WEBKIT, check_engine, open_ordinary, open_player, page_url,
+                         require_secure_connections, with_player_site)
+from scenarios.session import close_settings, open_settings
 from scenarios.save_and_open import shows_colour
 from steps import Case, run_cases, with_new_profile
-from tabs import CLOSE_BUTTON, ROW, open_sleepable_page, quit_app, row
+from tabs import CLOSE_BUTTON, ROW, quit_app, row
 
 
 FRONT, BEHIND = "front", "behind"
@@ -36,6 +42,9 @@ WAIT_SECONDS = 4
 IN_FRONT = "[document.visibilityState, document.hasFocus()]"
 ENGINE_LETS_GO = 45  # Seconds. The engine ends it 30 seconds after the last command.
 SLEEP_MINUTES = 5
+HOSTS_FILE = Path("/etc/hosts")
+SLEEPABLE_HOST = "sleep.example.com"
+HOSTS_MARKER = "# shaar-real-window-sleep"
 
 
 def page(case: Case, name: str) -> str:
@@ -385,29 +394,70 @@ def fullscreen(case: Case) -> None:
     check_window_in_use(case, window, "the window that waited for the end of fullscreen")
 
 
+@contextlib.contextmanager
+def sleepable_http_host(host: str = SLEEPABLE_HOST) -> Iterator[str]:
+    """Maps a non-development hostname to loopback so an HTTP tab can sleep and still be used by an agent."""
+    entry = f"127.0.0.1 {host} {HOSTS_MARKER}"
+    added = False
+    if os.environ.get("GITHUB_ACTIONS"):
+        existing = HOSTS_FILE.read_text(encoding="utf-8")
+        if not any(line.split()[:2] == ["127.0.0.1", host] for line in existing.splitlines()):
+            prefix = "" if not existing or existing.endswith("\n") else "\n"
+            subprocess.run(["sudo", "-n", "tee", "-a", str(HOSTS_FILE)],
+                           input=f"{prefix}{entry}\n", text=True, stdout=subprocess.DEVNULL, check=True)
+            subprocess.run(["dscacheutil", "-flushcache"], check=False)
+            added = True
+    try:
+        try:
+            resolved = socket.gethostbyname(host)
+        except OSError as error:
+            raise BrowserError(f"{host} did not resolve to 127.0.0.1: {error}") from None
+        if resolved != "127.0.0.1":
+            raise BrowserError(f"{host} resolved to {resolved} instead of 127.0.0.1")
+        yield host
+    finally:
+        if added:
+            updated = "".join(line for line in HOSTS_FILE.read_text(encoding="utf-8").splitlines(keepends=True)
+                              if line.strip() != entry)
+            subprocess.run(["sudo", "-n", "tee", str(HOSTS_FILE)],
+                           input=updated, text=True, stdout=subprocess.DEVNULL, check=True)
+            subprocess.run(["dscacheutil", "-flushcache"], check=False)
+
+
 def sleeping(case: Case) -> None:
-    quit_app(case)
-    subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"],
-                    "settingsSleepTimeoutMinutes", "-int", str(SLEEP_MINUTES)], check=True)
-    case.browser.launch()
-    open_sleepable_page(case, BEHIND)
-    case.browser.open(f"/titled.html?name={FRONT}", FRONT)
-    tool = AgentTool(case.browser)
-    behind = tool.tab(BEHIND)
+    with sleepable_http_host() as host:
+        quit_app(case)
+        subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"],
+                        "settingsSleepTimeoutMinutes", "-int", str(SLEEP_MINUTES)], check=True)
+        case.browser.launch()
+        # Allow plain HTTP on sleep.example.com so the test page loads; unrelated to what the case checks.
+        open_settings(case.browser, "privacy")
+        require_secure_connections(case, False)
+        close_settings(case.browser)
+        started = time.monotonic()
+        case.browser.enter_address(f"http://{host}:{case.site.server_port}/agent.html?name={BEHIND}", "l")
+        try:
+            case.browser.loaded_state(BEHIND, started)
+        except BrowserError:
+            case.look("sleep-page-did-not-load")
+            raise
+        case.browser.open(f"/titled.html?name={FRONT}", FRONT)
+        tool = AgentTool(case.browser)
+        behind = tool.tab(BEHIND)
 
-    def sleeps() -> bool:
-        return "Sleeping" in row(case, BEHIND)["label"]
+        def sleeps() -> bool:
+            return "Sleeping" in row(case, BEHIND)["label"]
 
-    if not wait_until(sleeps, (SLEEP_MINUTES + 4) * 60, 5):
-        case.not_tested("a tab that sleeps can be used", "the tab did not go to sleep")
-        return
-    case.look("asleep")
-    started = time.monotonic()
-    answer = tool.reply("eval", "--tab", behind, "1 + 1")
-    case.check("a tab that sleeps can be used", answer.get("result", {}).get("value") == 2,
-               {"answer": answer, "seconds": round(time.monotonic() - started, 1)})
-    case.check("it is awake", wait_until(lambda: not sleeps(), 5))
-    check_still_in_front(case, "the user still sees the other tab after it woke")
+        if not wait_until(sleeps, (SLEEP_MINUTES + 4) * 60, 5):
+            case.not_tested("a tab that sleeps can be used", "the tab did not go to sleep")
+            return
+        case.look("asleep")
+        started = time.monotonic()
+        answer = tool.reply("eval", "--tab", behind, "1 + 1")
+        case.check("a tab that sleeps can be used", answer.get("result", {}).get("value") == 2,
+                   {"answer": answer, "seconds": round(time.monotonic() - started, 1)})
+        case.check("it is awake", wait_until(lambda: not sleeps(), 5))
+        check_still_in_front(case, "the user still sees the other tab after it woke")
 
 
 def check_question(case: Case, tool: AgentTool, tab: str) -> None:

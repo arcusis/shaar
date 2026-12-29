@@ -589,15 +589,17 @@ func timeWindowClose(_ id: CGWindowID, key: CGKeyCode, flags: CGEventFlags) thro
   }
   // Observe during key release too. Waiting for pressKey to return imposes a 120 ms floor.
   var failure: Error?
-  try pressKey(key, flags: flags, beforeDown: { started = clock.systemUptime }) { duration in
-    let until = clock.systemUptime + Double(duration) / 1_000_000
-    while clock.systemUptime < until {
-      if failure == nil {
-        do { try sample() } catch { failure = error }
+  try pressKey(
+    key, flags: flags, beforeDown: { started = clock.systemUptime },
+    pause: { duration in
+      let until = clock.systemUptime + Double(duration) / 1_000_000
+      while clock.systemUptime < until {
+        if failure == nil {
+          do { try sample() } catch { failure = error }
+        }
+        usleep(2_000)
       }
-      usleep(2_000)
-    }
-  }
+    })
   if let failure { throw failure }
   while gone == nil && clock.systemUptime - started < 60 {
     try sample()

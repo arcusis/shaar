@@ -24,6 +24,7 @@ Two security claims require a distribution-equivalent bundle ([issue #3793](http
 - The proof always uses the mock keychain, as every probe on that Mac does (its shell sets `SHAAR_MOCK_KEYCHAIN=1`): an ad hoc app that reads the login keychain shows a permission prompt, and the proof must stay hidden. The keychain only holds the key that encrypts the persistent profile's cookies and passwords; a private window writes neither. The receipt records `mockKeychain`.
 - The signed app carries no passkey entitlements or provisioning profile; they need Apple's profile and do not affect navigation or private storage.
 - The disk audit covers the user's writable locations that the app and engine use. It does not cover system-wide logs, such as the unified log.
+- `SHAAR_PROBE_TIMEOUT_SCALE` scales only probe time limits, never checks or assertions (CI uses `3` on shared macOS runners). Run the proof without it first on the probe host; use `SHAAR_PROBE_TIMEOUT_SCALE=3` only when the stock timeout is exceeded while the probe is still making progress on a slower or contended host (verified against the previous release commit), and require three consecutive passing runs on the release commit.
 
 Every release runs the proof again from a clean checkout of its own tag commit and passes that receipt with `--isolation-receipt`.
 

@@ -320,16 +320,29 @@ extension AutoPictureInPicture.Engine {
     Self(
       enter: { [weak store] page, completed in
         let started = gate.begin(for: page)
-        let reply: @Sendable (Bool) -> Void = { requested in
+        let finish: @Sendable (Bool, (@MainActor @Sendable () -> Void)?) -> Void = {
+          requested, after in
+          let done: @MainActor () -> Void = {
+            completed(requested)
+            after?()
+          }
           if Thread.isMainThread {
-            MainActor.assumeIsolated { completed(requested) }
+            MainActor.assumeIsolated(done)
           } else {
-            DispatchQueue.main.async { completed(requested) }
+            DispatchQueue.main.async { MainActor.assumeIsolated(done) }
           }
           if !requested { gate.end(generation: started, page: page) }
         }
+        let reply: @Sendable (Bool) -> Void = { finish($0, nil) }
         guard let controller = store?.separateFullscreen, controller.pageWindowTabID == page
         else { return runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply) }
+        guard controller.pageWindow?.isOnActiveSpace == true else {
+          controller.cancelPictureInPicture(for: page)
+          return runtime.enterPictureInPicture(inTabID: page.uuidString) {
+            [weak controller] requested in
+            finish(requested) { controller?.dismissForFloatingVideo(for: page) }
+          }
+        }
         controller.preparePictureInPicture(for: page) { [weak store] ready in
           // The user may already be back, or the tab may have moved or stopped playing.
           guard ready, let engine = store?.engine, !engine.isClosed,

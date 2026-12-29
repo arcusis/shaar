@@ -270,14 +270,13 @@ import SwiftUI
       try expect(devToolsDocked(beside: identity), check)
       check = "simulation protocol remains usable with docked DevTools open"
       try await settled(model)
-      for _ in 0..<100 {
-        if try await retained("opening") { break }
-        try await Task.sleep(for: .milliseconds(100))
-      }
-      try expect(try await retained("docked"), check)
+      try await wait(check) { try await retained("docked") }
       check = "active simulations survive built-in DevTools initialization"
       try await Task.sleep(for: .seconds(1))
-      try expect(try await retained("initialized"), check)
+      try await waitSteady(check) {
+        if let failure = model.failure { throw DeveloperModeFailure(failure) }
+        return try await retained("initialized") && !model.applying && model.failure == nil
+      }
       check = "coexisting developer tools keep the probe window offscreen"
       try expect(runtime.window(forID: engine.windowID)?.isVisible == false, check)
       check = "built-in DevTools closes independently"

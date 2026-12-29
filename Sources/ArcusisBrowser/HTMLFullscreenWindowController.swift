@@ -196,6 +196,17 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     guard tab == pageWindowTabID else { return completion(true) }
     guard pendingVideo == nil else { return completion(false) }
     pendingVideo = (tab, alreadyOpen, completion)
+    dismissPageWindow()
+  }
+
+  /// Starts returning the page to the browser window without deferring a floating video.
+  func dismissForFloatingVideo(for tab: UUID) {
+    guard tab == pageWindowTabID else { return }
+    cancelPictureInPicture(for: tab)
+    dismissPageWindow()
+  }
+
+  private func dismissPageWindow() {
     let dismiss = state.isRequested
     request(false)
     if dismiss { onDismiss?() }

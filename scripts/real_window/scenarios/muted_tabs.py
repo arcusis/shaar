@@ -111,7 +111,7 @@ def press_in_player(case: Case, wanted: str, where: str = "") -> None:
 
 def play_and_mute(case: Case, *, sleepable: bool = False) -> None:
     if sleepable:
-        open_sleepable_page(case, TUNE, "l", with_tune=True)
+        open_sleepable_page(case, TUNE, with_tune=True)
     else:
         case.browser.open(f"/tune.html?name={TUNE}", TUNE, "l")
     start(case, TUNE)

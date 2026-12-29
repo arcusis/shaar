@@ -390,7 +390,7 @@ def sleeping(case: Case) -> None:
     subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"],
                     "settingsSleepTimeoutMinutes", "-int", str(SLEEP_MINUTES)], check=True)
     case.browser.launch()
-    open_sleepable_page(case, BEHIND, "l")
+    open_sleepable_page(case, BEHIND)
     case.browser.open(f"/titled.html?name={FRONT}", FRONT)
     tool = AgentTool(case.browser)
     behind = tool.tab(BEHIND)

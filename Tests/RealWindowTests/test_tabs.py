@@ -535,11 +535,14 @@ class SleepablePageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             case = make_case(directory)
             case.site.origin = "http://127.0.0.1:49168"
+            case.browser.app = Path("/Applications/Shaar.app")
             case.browser.loaded_state.return_value = {"hidden": False}
-            state = tabs.open_sleepable_page(case, "tune", "l", with_tune=True)
+            with mock.patch("tabs.subprocess.run") as run_open:
+                state = tabs.open_sleepable_page(case, "tune", with_tune=True)
             self.assertEqual(state, {"hidden": False})
-            expected_uri = case.path("tune.html").resolve().as_uri()
-            case.browser.enter_address.assert_called_once_with(expected_uri, "l")
+            expected_file = case.path("tune.html").resolve()
+            run_open.assert_called_once_with(["open", "-a", case.browser.app, expected_file], check=True)
+            case.browser.enter_address.assert_not_called()
             case.browser.loaded_state.assert_called_once()
             self.assertEqual(case.browser.loaded_state.call_args.args[0], "tune")
 

@@ -14,6 +14,7 @@ import contextlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import time
 
 from browser import AddressLost, Browser, BrowserError
@@ -179,12 +180,12 @@ def write_sleepable_page(case: Case, name: str, *, filename: str | None = None, 
     return file
 
 
-def open_sleepable_page(case: Case, name: str, shortcut: str = "t", *,
+def open_sleepable_page(case: Case, name: str, *,
                         filename: str | None = None, with_tune: bool = False) -> dict:
-    """Writes a sleepable local page, opens it in the browser, and waits until it loads."""
+    """Writes a sleepable local page, opens it via macOS LaunchServices, and waits until it loads."""
     file = write_sleepable_page(case, name, filename=filename, with_tune=with_tune)
     started = time.monotonic()
-    case.browser.enter_address(file.as_uri(), shortcut)
+    subprocess.run(["open", "-a", case.browser.app, file], check=True)
     return case.browser.loaded_state(name, started)
 
 

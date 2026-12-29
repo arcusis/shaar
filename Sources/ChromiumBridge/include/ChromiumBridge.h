@@ -757,6 +757,10 @@ FOUNDATION_EXPORT BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver
 /// and must never surface Chromium's chrome-framed browser window.
 FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressHiddenBrowserOrder(NSWindowOrderingMode place);
 
+/// Orders out immediately. Run the returned notification after WindowServer removal,
+/// before ending the first page. A window ordered back in reports its own visibility.
+FOUNDATION_EXPORT void (^ _Nullable ARCOrderOutClosingWindow(NSWindow *window))(void) NS_SWIFT_UI_ACTOR;
+
 /// Gives every key press to `handler` before AppKit has it. YES means that the key is used up.
 /// AppKit drops keys before it asks event monitors while a window goes into fullscreen.
 FOUNDATION_EXPORT void ARCHandleKeysBeforeAppKit(

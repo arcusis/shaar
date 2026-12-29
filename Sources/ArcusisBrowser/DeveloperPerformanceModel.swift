@@ -24,6 +24,8 @@ extension DeveloperPageModel {
     let generation = documentGeneration
     _ = try await call("Performance.enable")
     try Task.checkCancellation()
+    // Disabling Vitals may already have disposed the observers while enable was in flight.
+    guard performanceEnabled, generation == documentGeneration else { return }
     _ = try await evaluate(PagePerformanceScript.install)
     try Task.checkCancellation()
     let metrics = try await call("Performance.getMetrics")

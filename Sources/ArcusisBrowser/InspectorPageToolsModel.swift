@@ -252,6 +252,7 @@ final class InspectorPageToolsModel {
         let value = try await developer.evaluate("globalThis.__shaarBugReportV1.tech()") ?? []
         try receiveTechnologies(value, generation: generation, lifecycle: lifecycle)
       }
+      guard isCurrent(lifecycle), generation == inspector.documentGeneration else { return }
       if tool == .vitals {
         if !developer.performanceEnabled { developer.setPerformanceEnabled(true) }
         try await developer.refreshPerformance()

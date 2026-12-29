@@ -10,7 +10,7 @@ import Testing
 @testable import ArcusisBrowser
 
 /// The window of Settings and how it moves between its pages. It never comes on a screen.
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .keyboardTurn) @MainActor
 struct SettingsWindowTests {
   private func controller(profiles count: Int = 2) throws -> BrowserSettingsController {
     BrowserSettingsController(

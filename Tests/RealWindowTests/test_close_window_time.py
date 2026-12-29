@@ -96,6 +96,24 @@ class CloseWindowTimeTests(unittest.TestCase):
         self.assertLess(taken["last page"], taken["window"])
         self.browser.desktop.call.assert_called_once_with("time-window-close", WINDOW, 13, "cmd+shift", timeout=65)
 
+    def test_close_phases_use_this_window_and_keep_overlap_with_order_out(self):
+        timing = {"started": 100, "gone": 100.375}
+        lines = """Hide window 7 uptime 99 99 99
+Hide window 8 uptime 100 100 100
+Hide window 7 uptime 100.125 100.25 100.5"""
+        phases = scenario.close_phases(WINDOW, timing, lines)
+        keys = ("shortcut to entry", "entry to orderOut end", "orderOut end to gone")
+        self.assertEqual([phases[key] for key in keys], [125, 375, -125])
+        self.assertIn("error", scenario.close_phases(9, timing, lines))
+
+    def test_order_to_gone_includes_the_second_flush(self):
+        timing = {"started": 10, "gone": 10.875}
+        phases = scenario.close_phases(WINDOW, timing, "Hide window 7 uptime 10.125 10.25 10.5 10.75")
+        self.assertEqual(phases["orderOut end to gone"], 375)
+        self.assertEqual(phases["flush"], 250)
+        self.assertEqual(phases["flush to gone"], 125)
+        self.assertEqual(phases["shortcut to entry"] + phases["entry to flush"] + phases["flush to gone"], 875)
+
     def test_a_window_that_stays_has_no_time(self):
         self.browser.desktop.call.return_value = {"started": time.monotonic(), "window": None}
         self.assertEqual(scenario.closing_time(self.case),

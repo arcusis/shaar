@@ -222,13 +222,17 @@ import Testing
     context.evaluateScript(
       "globalThis.disposed=false;globalThis.__shaarBugReportV1={owner:'new-owner',dispose(){globalThis.disposed=true;}}"
     )
+    context.evaluateScript(
+      "globalThis.__shaarPerformanceV1={dispose(){delete globalThis.__shaarPerformanceV1;}}")
     context.evaluateScript(InspectorDiagnosticsScript.dispose(owner: first))
+    #expect(context.evaluateScript("!!globalThis.__shaarPerformanceV1")?.toBool() == true)
     #expect(context.evaluateScript("disposed")?.toBool() == false)
     context.evaluateScript(
       InspectorDiagnosticsScript.dispose(owner: "');globalThis.disposed=true;//"))
     #expect(context.evaluateScript("disposed")?.toBool() == false)
     context.evaluateScript(InspectorDiagnosticsScript.dispose(owner: second))
     #expect(context.evaluateScript("disposed")?.toBool() == true)
+    #expect(context.evaluateScript("!globalThis.__shaarPerformanceV1")?.toBool() == true)
     #expect(context.exception == nil)
   }
 

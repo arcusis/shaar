@@ -563,34 +563,68 @@ func modifierFlags(_ names: String) throws -> CGEventFlags {
 /// Start the clock at the shortcut, using the same uptime clock as Python's time.monotonic().
 /// Keep sampling in this process so launching helpers under load cannot set the observed time.
 func timeWindowClose(_ id: CGWindowID, key: CGKeyCode, flags: CGEventFlags) throws {
-  func visible() throws -> Bool {
+  let clock = ProcessInfo.processInfo
+  var transparent: Double?
+  func onScreen() throws -> Bool {
     guard let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]]
     else { throw Failure(description: "WindowServer did not return a window list") }
-    return info.contains {
-      ($0[kCGWindowNumber as String] as? CGWindowID) == id
-        && ($0[kCGWindowIsOnscreen as String] as? Bool) == true
-        && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
+    guard let window = info.first(where: { ($0[kCGWindowNumber as String] as? CGWindowID) == id }),
+      window[kCGWindowIsOnscreen as String] as? Bool == true
+    else { return false }
+    if transparent == nil, window[kCGWindowAlpha as String] as? Double == 0 {
+      transparent = clock.systemUptime
     }
+    return true
   }
-  guard try visible() else { throw Failure(description: "Window was gone before the shortcut") }
-  let started = ProcessInfo.processInfo.systemUptime
-  try pressKey(key, flags: flags)
-  while try visible() {
-    if ProcessInfo.processInfo.systemUptime - started >= 60 {
-      return try printJSON(["started": started, "window": NSNull()] as [String: Any])
-    }
-    usleep(10_000)
+  guard try onScreen(), transparent == nil else {
+    throw Failure(description: "Window was gone before the shortcut")
   }
-  let milliseconds = (ProcessInfo.processInfo.systemUptime - started) * 1000
-  try printJSON(["started": started, "window": milliseconds.rounded()])
+  var started = 0.0
+  var gone: Double?
+  var lastSeen = 0.0
+  func sample() throws {
+    guard gone == nil else { return }
+    let requested = clock.systemUptime
+    if try onScreen() { lastSeen = requested } else { gone = clock.systemUptime }
+  }
+  // Observe during key release too. Waiting for pressKey to return imposes a 120 ms floor.
+  var failure: Error?
+  try pressKey(
+    key, flags: flags, beforeDown: { started = clock.systemUptime },
+    pause: { duration in
+      let until = clock.systemUptime + Double(duration) / 1_000_000
+      while clock.systemUptime < until {
+        if failure == nil {
+          do { try sample() } catch { failure = error }
+        }
+        usleep(2_000)
+      }
+    })
+  if let failure { throw failure }
+  while gone == nil && clock.systemUptime - started < 60 {
+    try sample()
+    if gone == nil { usleep(2_000) }
+  }
+  var result: [String: Any] = ["started": started, "window": NSNull()]
+  if let gone {
+    result["gone"] = gone
+    result["window"] = (gone - started) * 1000
+    if lastSeen > 0 { result["lastSeen"] = lastSeen }
+  }
+  result["transparent"] = transparent
+  try printJSON(result)
 }
 
-func pressKey(_ code: CGKeyCode, flags: CGEventFlags) throws {
+func pressKey(
+  _ code: CGKeyCode, flags: CGEventFlags, beforeDown: () -> Void = {},
+  pause: (UInt32) -> Void = { usleep($0) }
+) throws {
   for down in [true, false] {
     let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down)
     event?.flags = flags
+    if down { beforeDown() }
     try post(event)
-    usleep(50_000)
+    pause(50_000)
   }
   if !flags.isEmpty {
     // Clear sticky modifier flags on the HID event source so later clicks are not modified.
@@ -598,7 +632,7 @@ func pressKey(_ code: CGKeyCode, flags: CGEventFlags) throws {
     reset?.type = .flagsChanged
     reset?.flags = []
     try post(reset)
-    usleep(20_000)
+    pause(20_000)
   }
 }
 

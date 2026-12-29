@@ -35,7 +35,7 @@ def split_buttons(browser: Browser, *pages: str) -> dict[str, dict]:
     buttons = browser.elements("sidebar-split-pane-")
     if not buttons:
         # Baseline releases before v0.3.7 do not expose sidebar-split-pane- identifiers.
-        buttons = [node for node in walk(browser.tree()) if node.get("role") == "AXButton"]
+        buttons = [node for node in walk(browser.desktop.tree(browser.pid)) if node.get("role") == "AXButton"]
     result = {}
     for page in pages:
         matches = [node for node in buttons if node.get("role") == "AXButton"

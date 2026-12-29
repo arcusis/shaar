@@ -236,6 +236,15 @@ class QuestionTests(unittest.TestCase):
 
 
 class PaneTests(unittest.TestCase):
+    def test_legacy_split_buttons_use_the_browser_process_tree(self):
+        button = {"role": "AXButton", "label": "Page kestrel, left pane"}
+        browser = mock.Mock(spec_set=["desktop", "pid", "elements"], pid=7)
+        browser.elements.return_value = []
+        browser.desktop.tree.return_value = {"children": [button]}
+
+        self.assertEqual(tabs.split_buttons(browser, "kestrel"), {"kestrel": button})
+        browser.desktop.tree.assert_called_once_with(7)
+
     def clicks(self, lost_first):
         """The checks when the first click in another pane is lost, or not."""
         directory = tempfile.TemporaryDirectory()

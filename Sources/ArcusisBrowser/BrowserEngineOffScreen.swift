@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import ChromiumBridge
 import OSLog
 import QuartzCore
 
@@ -48,17 +49,22 @@ extension BrowserEngine {
     // before orderOut enters those callbacks, even on a window with hundreds of tabs.
     CATransaction.flush()
     let beforeOrder = clock.systemUptime
-    window.orderOut(nil)
+    if liveTabs.isEmpty {
+      window.orderOut(nil)
+    } else {
+      let notify = ARCOrderOutClosingWindow(window)
+      if hasLeftScreen { windowClose.notifyRemoval = notify }
+    }
     let afterOrder = clock.systemUptime
-    // Let AppKit commit the order change on return to the run loop. Forcing a second
-    // layer flush here took 102 ms with 300 tabs. Teardown waits for WindowServer.
+    CATransaction.flush()
+    let flushed = clock.systemUptime
     window.animationBehavior = animation
     // One record per successful hide, on the same monotonic clock as the desktop probe.
-    let times = [entry, beforeOrder, afterOrder].map { String($0) }.joined(separator: " ")
+    let times = [entry, beforeOrder, afterOrder, flushed].map { String($0) }.joined(separator: " ")
     Logger(subsystem: "com.arcusis.browser", category: "window-close").notice(
       "Hide window \(number, privacy: .public) uptime \(times, privacy: .public)"
     )
-    return true
+    return hasLeftScreen
   }
 
   func returnToScreen() { returnToScreen(givingKeyboard: true) }
@@ -66,6 +72,7 @@ extension BrowserEngine {
   private func returnToScreen(givingKeyboard: Bool) {
     stopWaiting()
     guard hasLeftScreen else { return }
+    windowClose.notifyRemoval = nil
     offScreen.since = nil
     guard let window = hostWindow else { return }
     window.alphaValue = offScreen.opacity

@@ -33,6 +33,8 @@ struct WindowClose {
   var hasJustAsked = false
   /// The next page is told in the next turn of the main thread.
   var continuationID: UUID?
+  /// Chromium reads the current visibility when the order notification arrives.
+  var notifyRemoval: (() -> Void)?
   /// AppKit can report isVisible == false before WindowServer removes the window.
   var stillOnScreen: @MainActor (Int) async -> Bool = { await WindowClose.onScreen($0) }
 
@@ -69,6 +71,7 @@ protocol PagesOfAWindow: AnyObject {
   func forgetPage(_ id: UUID)
   /// Takes the closing window off the screen. False when it stays there, or is off it already.
   func leaveScreen() -> Bool
+  var hasLeftScreen: Bool { get }
   func returnToScreen()
   /// The same, for a question. False when the question has to wait.
   func returnToAsk(_ id: UUID) -> Bool
@@ -109,6 +112,8 @@ extension PagesOfAWindow {
     // window out before entering Chromium, then return to the event loop.
     windowClose.keepsFocus = keepingFocus
     let hidden = !keepingFocus && !runtime.isQuitting && !isClosed && leaveScreen()
+    // An order-out observer can synchronously cancel this close.
+    guard windowClose.close != nil else { return }
     windowClose.front = store?.session.selectedPage?.tab.id
     if hidden {
       continueAfterRemoval()
@@ -211,17 +216,24 @@ extension PagesOfAWindow {
   /// including when a second close queued a continuation inside orderOut. A stale server
   /// record must not leave a hidden window alive indefinitely.
   private func continueAfterRemoval() {
-    guard let number = hostWindow?.windowNumber else { return goOnInNextTurn() }
+    guard windowClose.close != nil else { return }
+    let number = hostWindow?.windowNumber ?? 0
     let id = UUID()
     windowClose.continuationID = id
     let deadline = ContinuousClock.now + windowClosePatience
     let visible = windowClose.stillOnScreen
     Task { @MainActor [weak self] in
-      while self?.windowClose.continuationID == id, await visible(number), .now < deadline {
+      while self?.windowClose.continuationID == id, self?.hasLeftScreen == true,
+        await visible(number), .now < deadline
+      {
         // Avoid a busy loop while the window is still ordered in.
         try? await Task.sleep(for: .milliseconds(16))
       }
       guard let self, windowClose.continuationID == id else { return }
+      let notify = windowClose.notifyRemoval
+      windowClose.notifyRemoval = nil
+      notify?()
+      guard windowClose.continuationID == id else { return }
       windowClose.continuationID = nil
       endNextPages()
     }

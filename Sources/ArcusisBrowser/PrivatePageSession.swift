@@ -287,6 +287,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
   func forgetPage(_ id: UUID) { pages[id] = nil }
 
   // A private window stays on the screen until its last page has ended.
+  var hasLeftScreen: Bool { false }
   func leaveScreen() -> Bool { false }
   func returnToScreen() {}
   func returnToAsk(_ id: UUID) -> Bool { true }

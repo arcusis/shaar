@@ -584,8 +584,14 @@ struct WindowCloseQuestionTests {
       return await withCheckedContinuation { pending = $0 }
     }
     fixture.close(.command)
+    var deliveries = 0
+    engine.windowClose.notifyRemoval = { [weak fixture] in
+      deliveries += 1
+      #expect(fixture?.runtime.told.isEmpty == true)
+    }
     fixture.close(.command)
     #expect(await fixture.reaches { pending != nil })
+    #expect(deliveries == 0)
     #expect(fixture.runtime.told.isEmpty)
     if cancel { engine.bringWindowBack() }
     pending?.resume(returning: false)
@@ -596,6 +602,48 @@ struct WindowCloseQuestionTests {
       #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
       #expect(fixture.runtime.told.count == 3)
     }
+    #expect(deliveries == (cancel ? 0 : 1))
+  }
+
+  @Test func cancellationInsideOrderOutLeavesNoContinuation() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let engine = fixture.context.engine
+    fixture.window.isShown = true
+    fixture.window.onOut = { [weak engine] in engine?.keepWindow() }
+    fixture.close(.command)
+    fixture.window.onOut = nil
+    await fixture.settle()
+    #expect(fixture.window.isShown && !engine.hasLeftScreen)
+    #expect(engine.windowClose.close == nil && engine.windowClose.continuationID == nil)
+    #expect(engine.windowClose.front == nil && engine.windowClose.notifyRemoval == nil)
+    #expect(fixture.runtime.told.isEmpty)
+  }
+
+  @Test func restoringForAQuestionStopsWaitingForRemoval() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let engine = fixture.context.engine
+    fixture.window.isShown = true
+    let front = fixture.front
+    fixture.runtime.asking = [front]
+    var samples = 0
+    engine.windowClose.stillOnScreen = { [weak engine] _ in
+      samples += 1
+      if samples == 1 {
+        _ = engine?.returnToAsk(front)
+        return true
+      }
+      return false
+    }
+    fixture.close(.command)
+    engine.windowClose.notifyRemoval = { Issue.record("Notified Chromium after restoration") }
+    #expect(await fixture.reaches { fixture.question == front })
+    #expect(fixture.runtime.told == [front])
+    #expect(samples == 1 && fixture.window.isShown && !engine.hasLeftScreen)
+    #expect(engine.windowClose.notifyRemoval == nil)
+    fixture.answer(leave: false)
+    #expect(await fixture.reaches { engine.windowClose.close == nil })
   }
 
   @Test func aRepeatedCloseDuringOrderOutCannotStartTearingDownPages() async throws {

@@ -106,6 +106,14 @@ Hide window 7 uptime 100.125 100.25 100.5"""
         self.assertEqual([phases[key] for key in keys], [125, 375, -125])
         self.assertIn("error", scenario.close_phases(9, timing, lines))
 
+    def test_order_to_gone_includes_the_second_flush(self):
+        timing = {"started": 10, "gone": 10.875}
+        phases = scenario.close_phases(WINDOW, timing, "Hide window 7 uptime 10.125 10.25 10.5 10.75")
+        self.assertEqual(phases["orderOut end to gone"], 375)
+        self.assertEqual(phases["flush"], 250)
+        self.assertEqual(phases["flush to gone"], 125)
+        self.assertEqual(phases["shortcut to entry"] + phases["entry to flush"] + phases["flush to gone"], 875)
+
     def test_a_window_that_stays_has_no_time(self):
         self.browser.desktop.call.return_value = {"started": time.monotonic(), "window": None}
         self.assertEqual(scenario.closing_time(self.case),

@@ -101,6 +101,37 @@ struct DeveloperPerformanceModelTests {
     await #expect(throws: CancellationError.self) { try await refresh.value }
   }
 
+  @Test func disablingWhileEnableIsPendingCannotReinstallObservers() async throws {
+    var session = BrowserSession.fresh()
+    let url = try #require(URL(string: "https://example.test"))
+    let opened = session.open(url)
+    let id = try #require(opened)
+    let store = BrowserStore(session: session)
+    let runtime = PendingDeveloperCallRuntime()
+    let engine = try BrowserEngine(events: BrowserRuntimeEvents(runtime: runtime), store: store)
+    defer { engine.suspensionTask?.cancel() }
+    runtime.tabWindows[id.uuidString] = engine.windowID
+    let target = SiteControlTarget(
+      tabID: id, profileID: try #require(session.profileID(forTabID: id)), url: url)
+    let model = DeveloperPageModel(target: target, engine: engine)
+    model.performanceEnabled = true
+    let refresh = Task { try await model.refreshPerformance() }
+    try #require(await eventually { runtime.pending != nil })
+    let enable = try #require(runtime.pending)
+    runtime.pending = nil
+
+    model.setPerformanceEnabled(false)
+    try #require(await eventually { runtime.pending != nil })
+    #expect(runtime.expression?.contains("dispose") == true)
+    runtime.complete(with: ["result": ["value": true]])
+    runtime.replyImmediately = true
+    enable([:], nil)
+    try await refresh.value
+    #expect(runtime.installs == 0)
+    #expect(!model.performanceEnabled)
+    #expect(model.performanceSnapshot == nil)
+  }
+
   @Test func developerCallRejectsReplyAfterModelClose() async throws {
     var session = BrowserSession.fresh()
     let openedTabID = session.open(URL(string: "https://example.test")!)
@@ -147,12 +178,22 @@ private final class PendingDeveloperCallRuntime: ARCChromiumRuntime {
 
   override func endDeveloperSession(forTabID tabID: String, profileID: String, windowID: String) {}
 
+  nonisolated(unsafe) var expression: String?
+  nonisolated(unsafe) var installs = 0
+  nonisolated(unsafe) var replyImmediately = false
+
   override func developerCall(
     _ method: String, params: [AnyHashable: Any], tabID: String, profileID: String,
     windowID: String,
     completion: @escaping @MainActor @Sendable ([String: Any]?, (any Error)?) -> Void
   ) {
-    pending = completion
+    expression = params["expression"] as? String
+    if expression == PagePerformanceScript.install { installs += 1 }
+    if replyImmediately {
+      Task { @MainActor in completion([:], nil) }
+    } else {
+      pending = completion
+    }
   }
 
   func complete(with result: [String: Any]) {

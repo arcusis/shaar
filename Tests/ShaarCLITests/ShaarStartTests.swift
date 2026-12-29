@@ -23,7 +23,8 @@ import Testing
 
     func connection(
       letsAgentsIn: Bool = true, isLeftClosed: Bool = false,
-      comesBack: @escaping @Sendable () -> Bool = { false }, canOpen: Bool = true
+      comesBack: @escaping @Sendable () -> Bool = { false }, canOpen: Bool = true,
+      patience: Duration = .milliseconds(200), onOpen: @escaping @Sendable () -> Void = {}
     ) -> ShaarConnection {
       let app = ShaarApp(
         letsAgentsIn: { letsAgentsIn },
@@ -34,10 +35,11 @@ import Testing
             $0 += 1
             return $0
           }
+          onOpen()
           if canOpen, count == answersFrom { listen() }
           return canOpen
         })
-      return ShaarConnection(path: path, app: app, patience: .milliseconds(200))
+      return ShaarConnection(path: path, app: app, patience: patience)
     }
 
     func listen() {
@@ -148,9 +150,10 @@ import Testing
 
   @Test func whoHangsUpOpensNothingMore() async {
     let app = ClosedApp(answersFrom: 100)
-    let connection = app.connection()
+    let (openings, opened) = AsyncStream<Void>.makeStream()
+    let connection = app.connection(patience: .seconds(15)) { opened.yield() }
     let caller = Task { await connection.answer(AgentRequest(.tabList)) }
-    while app.openings == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+    for await _ in openings { break }
     caller.cancel()
     _ = await caller.value
     #expect(app.openings == 1)
@@ -312,9 +315,11 @@ import Testing
 
   @Test func cancellingTheLastSharedCallStopsStartup() async {
     let app = ClosedApp(answersFrom: 100)
-    let session = ShaarSession(app.connection())
+    let (openings, opened) = AsyncStream<Void>.makeStream()
+    let connection = app.connection(patience: .seconds(15)) { opened.yield() }
+    let session = ShaarSession(connection)
     let pending = Task { await session.answer(AgentRequest(.tabList)) }
-    while app.openings == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+    for await _ in openings { break }
     pending.cancel()
     #expect(await pending.value.error?.code == .notRunning)
     #expect(await session.answer(AgentRequest(.status)).error?.code == .notRunning)

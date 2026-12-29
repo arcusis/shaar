@@ -12,7 +12,7 @@ import Testing
 
 /// Uses the pages of Settings as a person does. No window is on a screen, and the switches that
 /// macOS saves for the whole app have a place of their own.
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .keyboardTurn) @MainActor
 struct SettingsPagesTests {
   private let defaults: UserDefaults
   private let suite = "settings-pages-\(UUID().uuidString)"

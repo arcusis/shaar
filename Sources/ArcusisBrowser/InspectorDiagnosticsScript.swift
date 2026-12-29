@@ -39,8 +39,18 @@ enum InspectorDiagnosticsScript {
     """#
   static func dispose(owner: String) -> String {
     let literal = JavaScriptLiteral.string(owner)
-    return
-      "(()=>{const api=globalThis.__shaarBugReportV1;if(api?.owner===\(literal))api.dispose();return true;})()"
+    // Vitals can already be disabled when the panel closes. Clean up any remaining
+    // observers with their collector, without touching a newly opened panel.
+    return """
+      (()=>{
+        const api=globalThis.__shaarBugReportV1;
+        if(api?.owner===\(literal)){
+          api.dispose();
+          globalThis.__shaarPerformanceV1?.dispose();
+        }
+        return true;
+      })()
+      """
   }
 
 }

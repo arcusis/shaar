@@ -9,7 +9,7 @@ import Testing
 @testable import ArcusisBrowser
 
 /// "Rename Tab…" from the menu of a row to the name in the saved tab.
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .keyboardTurn) @MainActor
 struct SidebarTabNameTests {
   /// Tabs 1 and 11 are pinned, 11 stands in Folder 0, and 3 and 4 are a split.
   private struct Sidebar {

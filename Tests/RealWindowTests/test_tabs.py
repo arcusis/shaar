@@ -495,5 +495,66 @@ class ScenarioTests(unittest.TestCase):
         desktop.call.assert_called_with("hold-command", 48)
 
 
+
+class SleepablePageTests(unittest.TestCase):
+    def test_write_sleepable_page_plain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = make_case(directory)
+            case.site.origin = "http://127.0.0.1:49168"
+            file = tabs.write_sleepable_page(case, "sleeper")
+            self.assertEqual(file, case.path("sleeper.html").resolve())
+            self.assertFalse((file.parent / "audible-clip.webm").exists())
+            html = file.read_text(encoding="utf-8")
+            self.assertIn("<title>Page sleeper</title>", html)
+            self.assertIn("http://127.0.0.1:49168/report", html)
+            self.assertIn("navigator.sendBeacon", html)
+            self.assertIn("hidden: document.hidden", html)
+            self.assertIn("mousemove", html)
+            self.assertIn("state.boxes", html)
+            self.assertNotIn("<video", html)
+
+            custom = tabs.write_sleepable_page(case, "sleeper", filename="custom.html")
+            self.assertEqual(custom, case.path("custom.html").resolve())
+
+    def test_write_sleepable_page_with_tune(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = make_case(directory)
+            case.site.origin = "http://127.0.0.1:49168"
+            file = tabs.write_sleepable_page(case, "tune", with_tune=True)
+            clip = file.parent / "audible-clip.webm"
+            self.assertTrue(clip.is_file())
+            self.assertEqual(clip.read_bytes(), (ROOT / "Tests/RealWindowTests/pages/audible-clip.webm").read_bytes())
+            html = file.read_text(encoding="utf-8")
+            self.assertIn("<title>Page tune</title>", html)
+            self.assertIn('<video id="clip" src="audible-clip.webm" loop playsinline disablepictureinpicture></video>', html)
+            self.assertIn("clip.addEventListener('click', () => clip.paused ? clip.play() : clip.pause());", html)
+            self.assertIn("audioBytes: video.webkitAudioDecodedByteCount", html)
+            self.assertIn("mousemove", html)
+
+    def test_open_sleepable_page(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = make_case(directory)
+            case.site.origin = "http://127.0.0.1:49168"
+            case.browser.loaded_state.return_value = {"hidden": False}
+            state = tabs.open_sleepable_page(case, "tune", "l", with_tune=True)
+            self.assertEqual(state, {"hidden": False})
+            expected_uri = case.path("tune.html").resolve().as_uri()
+            case.browser.enter_address.assert_called_once_with(expected_uri, "l")
+            case.browser.loaded_state.assert_called_once()
+            self.assertEqual(case.browser.loaded_state.call_args.args[0], "tune")
+
+    def test_agent_tool_tab_matches_sleepable_file_url_by_title(self):
+        from agent_tool import AgentTool
+
+        app = mock.Mock(app=Path("/Applications/Shaar.app"))
+        tool = AgentTool(app)
+        listed = [
+            {"id": "t-behind", "url": "file:///tmp/behind.html", "title": "Page behind"},
+            {"id": "t-front", "url": "http://127.0.0.1:9/titled.html?name=front", "title": "Page front"},
+        ]
+        with mock.patch.object(tool, "ask", return_value=listed):
+            self.assertEqual(tool.tab("behind"), "t-behind")
+            self.assertEqual(tool.tab("front"), "t-front")
+
 if __name__ == "__main__":
     unittest.main()

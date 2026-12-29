@@ -30,7 +30,7 @@ from scenarios.session import choose_menu, find, kill, press
 from scenarios.temporary_pages import SLEEP_MINUTES, drag_to_window, is_beside, side_by_side
 import speed
 from steps import Case, run_cases
-from tabs import check_on_screen, click_tabs, comes_on_screen, quit_app, row, window_of_tab, window_rows
+from tabs import check_on_screen, click_tabs, comes_on_screen, quit_app, row, window_of_tab, window_rows, write_sleepable_page
 
 
 PROFILES, SPACES, TABS_PER_SPACE = 10, 30, 100
@@ -237,18 +237,7 @@ def sleepable_pages(case: Case) -> Callable[[dict], dict]:
     """The loopback site is a development host, so its tabs must stay awake. A local HTML document
     can sleep and still report its own visibility to the same server after a move or a reopen.
     """
-    file = case.path("moved.html").resolve()
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(f"""<!doctype html><title>Page {MOVED}</title><h1>Page {MOVED}</h1>
-<script>
-  function report(event) {{
-    navigator.sendBeacon("{case.site.origin}/report", JSON.stringify({{
-      page: "{MOVED}", event, state: {{hidden: document.hidden}}, data: {{}}, at: Date.now() / 1000
-    }}));
-  }}
-  addEventListener("load", () => report("load"));
-  setInterval(() => report("state"), 250);
-</script>""", encoding="utf-8")
+    file = write_sleepable_page(case, MOVED)
 
     def change(session: dict) -> dict:
         space = selected_space(with_pages(FRONT, OTHER, MOVED)(session))

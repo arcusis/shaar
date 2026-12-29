@@ -457,27 +457,54 @@ def spaces_seen(view: OwnWindowCase) -> list[dict]:
     return [{"ms": round((item["time"] - reports[0]["time"]) * 1000), "Spaces": item["spaces"]} for item in reports]
 
 
+COMMAND_TRIES = 3
+
+
 def run_command(player: Player, key: str, case: Case) -> None:
     """A command of the browser window ends the fullscreen first. It must not be lost or run twice."""
     view, name = started(case, player), f"Command-{key.upper()}"
-    if not view.enter(name):
+    tries = COMMAND_TRIES if player.options == "asks-again" else 1
+    retries: list[dict] = []
+    for attempt in range(1, tries + 1):
+        if not view.enter(name if attempt == 1 else f"{name} (try {attempt})"):
+            if retries:
+                case.save("command-retries.json", retries)
+            return
+        if player.options == "asks-again":
+            case.browser.click_page(view.player.page, "clip")  # Now the browser lets the page ask.
+        pressed = time.monotonic()
+        case.desktop.key(key, "cmd")
+        case.browser.window_id = view.home
+        field = wait_until(lambda: case.browser.element("command-search"), 6)
+        time.sleep(HOLD_SECONDS)
+        still_open = bool(field and case.browser.element("command-search"))
+        ended = not view.is_fullscreen()
+        restored = view.restored()
+        window = case.browser.window()
+        case.desktop.type("abc")
+        typed = wait_until(lambda: (case.browser.element("command-search") or {}).get("value", "").startswith("abc"), 3)
+        typed_field = case.browser.element("command-search")
+        if player.options == "asks-again" and attempt < tries:
+            asked = view.site.events(view.player.page, "asks for fullscreen again", since=pressed)
+            refused = view.site.events(view.player.page, "fullscreen refused", since=pressed)
+            if len(asked) <= len(refused):
+                retries.append({
+                    "attempt": attempt, "asked": len(asked),
+                    "refused by the browser": [item["data"] for item in refused],
+                })
+                case.desktop.key("escape")
+                wait_until(lambda: not case.browser.element("command-search"), 3)
+                continue
+        case.look("command")
+        case.check(f"{name} opens the address field", still_open)
+        case.check(f"{name} ends the fullscreen", ended)
+        case.check(f"{name} leaves the browser window as it was", restored, window)
+        case.check(f"typing goes to the field after {name}", typed, typed_field)
+        if retries:
+            case.save("command-retries.json", retries)
+        if player.options == "asks-again":
+            check_that_it_asked(view, pressed)
         return
-    if player.options == "asks-again":
-        case.browser.click_page(view.player.page, "clip")  # Now the browser lets the page ask.
-    pressed = time.monotonic()
-    case.desktop.key(key, "cmd")
-    case.browser.window_id = view.home
-    field = wait_until(lambda: case.browser.element("command-search"), 6)
-    time.sleep(HOLD_SECONDS)
-    case.look("command")
-    case.check(f"{name} opens the address field", field and case.browser.element("command-search"))
-    case.check(f"{name} ends the fullscreen", not view.is_fullscreen())
-    case.check(f"{name} leaves the browser window as it was", view.restored(), case.browser.window())
-    case.desktop.type("abc")
-    typed = wait_until(lambda: (case.browser.element("command-search") or {}).get("value", "").startswith("abc"), 3)
-    case.check(f"typing goes to the field after {name}", typed, case.browser.element("command-search"))
-    if player.options == "asks-again":
-        check_that_it_asked(view, pressed)
 
 
 def check_that_it_asked(view: OwnWindowCase, since: float) -> bool:

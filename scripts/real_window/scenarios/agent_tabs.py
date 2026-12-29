@@ -23,7 +23,7 @@ from evidence import Evidence
 from page_engine import CHROMIUM, WEBKIT, check_engine, open_ordinary, open_player, page_url, with_player_site
 from scenarios.save_and_open import shows_colour
 from steps import Case, run_cases, with_new_profile
-from tabs import CLOSE_BUTTON, ROW, quit_app, row
+from tabs import CLOSE_BUTTON, ROW, open_sleepable_page, quit_app, row
 
 
 FRONT, BEHIND = "front", "behind"
@@ -390,7 +390,10 @@ def sleeping(case: Case) -> None:
     subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"],
                     "settingsSleepTimeoutMinutes", "-int", str(SLEEP_MINUTES)], check=True)
     case.browser.launch()
-    tool, behind, _ = two_tabs(case)
+    open_sleepable_page(case, BEHIND, "l")
+    case.browser.open(f"/titled.html?name={FRONT}", FRONT)
+    tool = AgentTool(case.browser)
+    behind = tool.tab(BEHIND)
 
     def sleeps() -> bool:
         return "Sleeping" in row(case, BEHIND)["label"]

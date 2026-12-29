@@ -680,7 +680,7 @@ class PipelineGateTests(unittest.TestCase):
     def results(self, native="success", nightly="skipped"):
         results = {name: {"result": "success"} for name in ("plan", "fast", "dependency-review")}
         results.update({name: {"result": native} for name in (
-            "python-tests", "build", "text", "coverage", "visuals", "localization", "localization-captures", "engine",
+            "python-tests", "build", "text", "coverage", "localization",
             "private-window", "shipping", "appstore", "codeql", "inspector-contracts", "basic-browsing",
             "shaar-engine-simulation",
         )})
@@ -689,8 +689,8 @@ class PipelineGateTests(unittest.TestCase):
         return results
 
     def test_full_pipeline_rejects_failed_cancelled_skipped_or_missing_stage(self):
-        for stage in ("engine", "private-window", "shaar-engine-simulation", "localization", "appstore",
-                      "localization-captures", "inspector-contracts", "basic-browsing"):
+        for stage in ("private-window", "shaar-engine-simulation", "localization", "appstore",
+                      "inspector-contracts", "basic-browsing"):
             for result in ("failure", "cancelled", "skipped", None):
                 with self.subTest(stage=stage, result=result):
                     needs = self.results()
@@ -702,9 +702,9 @@ class PipelineGateTests(unittest.TestCase):
 
     def test_advisory_stage_failure_reports_without_blocking(self):
         needs = self.results()
-        needs["engine"]["result"] = "failure"
-        self.assertIn("engine: failure", GATE.gate_errors(needs, True, False))
-        self.assertEqual(GATE.gate_errors(needs, True, False, advisory={"engine"}), [])
+        needs["localization"]["result"] = "failure"
+        self.assertIn("localization: failure", GATE.gate_errors(needs, True, False))
+        self.assertEqual(GATE.gate_errors(needs, True, False, advisory={"localization"}), [])
         self.assertEqual(GATE.advisory_stages(" engine, ,visuals "), {"engine", "visuals"})
         self.assertEqual(GATE.advisory_stages(None), set())
 
@@ -733,11 +733,11 @@ class PipelineGateTests(unittest.TestCase):
         for result in ("failure", "cancelled", "skipped"):
             with self.subTest(result=result):
                 needs = self.results()
-                needs["engine"]["result"] = result
-                status, log, summary = self.run_gate(needs, "engine,visuals")
+                needs["localization"]["result"] = result
+                status, log, summary = self.run_gate(needs, "localization")
                 self.assertEqual(status, 0)
-                self.assertRegex(log, rf"\A::warning title=[^:]+::engine: {result}\..*\n\Z")
-                self.assertIn(f"[!WARNING]\n> Not passed, but not blocking: engine: {result}\n", summary)
+                self.assertRegex(log, rf"\A::warning title=[^:]+::localization: {result}\..*\n\Z")
+                self.assertIn(f"[!WARNING]\n> Not passed, but not blocking: localization: {result}\n", summary)
                 self.assertNotIn("All selected stages passed", summary)
 
     def test_gate_warns_of_nothing_without_a_failed_advisory_stage(self):
@@ -814,8 +814,8 @@ class PipelineGateTests(unittest.TestCase):
 
     def test_cancelled_stale_merge_group_fails_gate_but_replacement_can_pass(self):
         stale = self.results()
-        stale["engine"]["result"] = "cancelled"
-        self.assertIn("engine: cancelled", GATE.gate_errors(stale, True, False))
+        stale["private-window"]["result"] = "cancelled"
+        self.assertIn("private-window: cancelled", GATE.gate_errors(stale, True, False))
         replacement = self.results()
         self.assertEqual(GATE.gate_errors(replacement, True, False), [])
 

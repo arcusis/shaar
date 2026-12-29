@@ -83,7 +83,6 @@ class PrivateWindowGateTests(unittest.TestCase):
         needs.update({stage: {"result": "skipped"}
                       for stage in ("website", "sanitizers", "scale-benchmark", "dead-code")})
         needs["localization"]["outputs"] = {"browsing": "success"}
-        needs["engine"]["result"] = engine
         needs["private-window"]["result"] = private_window
         gate_env = {"CI_NEEDS": json.dumps(needs), "CI_FULL": planned["full"], "CI_NIGHTLY": "false",
                     "CI_WEBSITE": planned["website"], "CI_BROWSING": "true", "CI_SHIPPING_GUARD": planned["shipping_guard"],

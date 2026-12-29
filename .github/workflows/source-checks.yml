@@ -951,7 +951,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [plan, fast, python-tests, swift-compile, dependency-review, build, text, coverage, visuals, localization, localization-captures, engine, private-window, shaar-engine-simulation, shipping, shipping-probe-guard, appstore, codeql, inspector-contracts, website, sanitizers, scale-benchmark, dead-code]
+    needs: [plan, fast, python-tests, swift-compile, dependency-review, build, text, coverage, localization, private-window, shaar-engine-simulation, shipping, shipping-probe-guard, appstore, codeql, inspector-contracts, website, sanitizers, scale-benchmark, dead-code]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -970,6 +970,40 @@ jobs:
           CI_NIGHTLY: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks) }}
           CI_ADVISORY_STAGES: ${{ vars.CI_ADVISORY_STAGES }}
         run: python3 scripts/ci-gate.py
+
+  optional-checks:
+    name: Optional checks
+    if: always() && needs.plan.outputs.full == 'true'
+    needs: [plan, visuals, localization-captures, engine]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Summarize optional stages without delaying CI required
+        env:
+          CI_OPTIONAL_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          from pathlib import Path
+
+          needs = json.loads(os.environ["CI_OPTIONAL_NEEDS"])
+          stages = ("visuals", "localization-captures", "engine")
+          failures = []
+          rows = []
+          for stage in stages:
+              result = (needs.get(stage) or {}).get("result", "missing")
+              rows.append(f"| {stage} | {result} |")
+              if result not in ("success", "skipped"):
+                  failures.append(f"{stage}: {result}")
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as output:
+              output.write("### Optional checks\n\n| Stage | Result |\n| --- | --- |\n")
+              output.write("\n".join(rows) + "\n\n")
+              output.write("Failures: " + ", ".join(failures) + "\n" if failures else "All optional stages passed.\n")
+          for failure in failures:
+              print(f"::warning title=Optional check did not pass::{failure}")
+          raise SystemExit(int(bool(failures)))
+          EOF
 
   # Queue caches are scoped to a temporary ref. Republish the verified run's
   # summary under production on the push that skips duplicate native work.

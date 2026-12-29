@@ -54,15 +54,34 @@ def jobs(*names):
 
 
 class QueueRunReleaseGateTests(unittest.TestCase):
-    def test_queue_runs_must_be_completed_exact_head_commits_on_a_queue_branch(self):
+    def test_queue_runs_accept_completed_or_in_progress_exact_head_commits_on_a_queue_branch(self):
         self.assertEqual(RELEASE_CI.queue_runs({"workflow_runs": [queue_run()]}, REVISION), [queue_run()])
+        in_progress = queue_run(status="in_progress")
+        self.assertEqual(RELEASE_CI.queue_runs({"workflow_runs": [in_progress]}, REVISION), [in_progress])
         for change in ({"head_sha": "c" * 40}, {"event": "push"}, {"event": "pull_request"},
-                       {"status": "in_progress"}, {"head_branch": "production"},
+                       {"status": "queued"}, {"head_branch": "production"},
                        {"head_branch": "gh-readonly-queue/other/pr-1-" + "b" * 40},
                        {"head_branch": QUEUE_BRANCH + "-extra"}, {"head_branch": None},
                        {"id": 0}, {"id": "7"}):
             with self.subTest(change=change):
                 self.assertEqual(RELEASE_CI.queue_runs({"workflow_runs": [queue_run(**change)]}, REVISION), [])
+
+    def test_in_progress_queue_run_acceptance_depends_on_ci_required_job(self):
+        running = queue_run(status="in_progress")
+        with patch.object(RELEASE_CI, "api", side_effect=[{"workflow_runs": [running]}, jobs("CI required")]) as api:
+            self.assertEqual(RELEASE_CI.require_queue_run("arcusis/shaar", REVISION), 7)
+        self.assertNotIn("status=completed", api.call_args_list[0].args[0])
+        for label, job_response in (
+            ("gate-pending", {"jobs": [dict(name="CI required", status="in_progress", conclusion=None)]}),
+            ("gate-failed", {"jobs": [dict(name="CI required", status="completed", conclusion="failure")]}),
+        ):
+            with self.subTest(case=label), patch.object(
+                RELEASE_CI, "api", side_effect=[{"workflow_runs": [running]}, job_response]
+            ), self.assertRaises(ValueError):
+                RELEASE_CI.require_queue_run("arcusis/shaar", REVISION)
+        wrong_commit = queue_run(status="in_progress", head_sha="c" * 40)
+        with patch.object(RELEASE_CI, "api", side_effect=[{"workflow_runs": [wrong_commit]}]), self.assertRaises(ValueError):
+            RELEASE_CI.require_queue_run("arcusis/shaar", REVISION)
 
     def test_queue_run_with_a_successful_gate_job_satisfies_source_checks(self):
         responses = [{"workflow_runs": [queue_run()]}, jobs("CI required")]
@@ -324,6 +343,20 @@ class WorkflowWiringTests(unittest.TestCase):
                         candidate[stage] = {"result": result}
                     errors = GATE.gate_errors(candidate, False, False, quick=True, advisory=advisory)
                     self.assertEqual(errors, [] if result == "success" else [f"{stage}: {result}"])
+
+    def test_optional_jobs_do_not_delay_ci_required_and_report_in_optional_checks(self):
+        workflow = self.source_checks()
+
+        def job(name):
+            return workflow.split(f"\n  {name}:\n", 1)[1].split("\n\n  ", 1)[0]
+
+        required = job("required")
+        optional = job("optional-checks")
+        for stage in ("visuals", "localization-captures", "engine"):
+            self.assertNotIn(f", {stage},", required)
+            self.assertIn(stage, optional)
+        self.assertIn("private-window", required)
+        self.assertIn("name: Optional checks", optional)
 
     def test_plan_job_looks_up_the_queue_run_with_read_access_and_fails_open(self):
         plan = self.source_checks().split("  inspector-contracts:", 1)[0]

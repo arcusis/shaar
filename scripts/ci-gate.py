@@ -47,8 +47,8 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
     code scanning and the shipping bundle. Fast gates and dependency review are skipped then."""
     expected = {"plan", "codeql"} if queue_verified else {"plan", "fast", "dependency-review", "codeql"}
     native = {
-        "python-tests", "build", "text", "coverage", "visuals", "localization", "localization-captures",
-        "engine", "private-window", "shaar-engine-simulation", "shipping", "appstore", "inspector-contracts",
+        "python-tests", "build", "text", "coverage", "localization",
+        "private-window", "shaar-engine-simulation", "shipping", "appstore", "inspector-contracts",
     }
     if quick:
         expected.update({"python-tests", "swift-compile"})

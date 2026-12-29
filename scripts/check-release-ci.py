@@ -42,17 +42,18 @@ def production_runs(document: dict, revision: str, events: tuple[str, ...] = ("p
 
 
 def queue_runs(document: dict, revision: str) -> list[dict]:
-    """Completed merge-queue runs whose head commit is exactly the revision."""
+    """Merge-queue runs (completed or still finishing optional checks) for this exact revision."""
     return [run for run in document["workflow_runs"]
             if run.get("head_sha") == revision and run.get("event") == "merge_group"
             and QUEUE_BRANCH.fullmatch(run.get("head_branch") or "")
-            and run.get("status") == "completed"
+            and run.get("status") in ("completed", "in_progress")
             and type(run.get("id")) is int
             and run["id"] > 0]
 
 
-def list_runs(repository: str, workflow: str, query: str) -> dict:
-    runs = api(f"repos/{repository}/actions/workflows/{workflow}/runs?{query}&status=completed&per_page=100")
+def list_runs(repository: str, workflow: str, query: str, *, completed_only: bool = True) -> dict:
+    status_filter = "&status=completed" if completed_only else ""
+    runs = api(f"repos/{repository}/actions/workflows/{workflow}/runs?{query}{status_filter}&per_page=100")
     if (not isinstance(runs, dict) or not isinstance(runs.get("workflow_runs"), list)
             or any(not isinstance(run, dict) for run in runs["workflow_runs"])):
         raise ValueError(f"Invalid GitHub API response for {workflow} workflow runs")
@@ -91,7 +92,7 @@ def find_production_run(repository: str, revision: str, workflow: str, required:
 
 
 def find_queue_run(repository: str, revision: str, workflow: str, required: set[str]) -> int | None:
-    document = list_runs(repository, workflow, f"head_sha={revision}&event=merge_group")
+    document = list_runs(repository, workflow, f"head_sha={revision}&event=merge_group", completed_only=False)
     return first_run_with_jobs(repository, workflow, queue_runs(document, revision), required)
 
 

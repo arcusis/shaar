@@ -231,101 +231,61 @@ class AgentTabsTests(unittest.TestCase):
 
 
 
-class SleepableHostTests(unittest.TestCase):
-    def test_sleepable_http_host_adds_and_removes_tagged_entry_on_ci(self):
+class SleepingTabTests(unittest.TestCase):
+    def _run_sleeping(self, *, load_rows, title_after_wake="Example Domain", row_after_wake="Example Domain"):
         with tempfile.TemporaryDirectory() as directory:
-            hosts = Path(directory) / "hosts"
-            hosts.write_text("127.0.0.1 localhost\n", encoding="utf-8")
-            calls = []
-
-            def fake_run(cmd, **kwargs):
-                calls.append((cmd, kwargs.get("input")))
-                if cmd[:3] == ["sudo", "-n", "tee"] and "-a" in cmd:
-                    hosts.write_text(hosts.read_text(encoding="utf-8") + kwargs["input"], encoding="utf-8")
-                elif cmd[:3] == ["sudo", "-n", "tee"]:
-                    hosts.write_text(kwargs["input"], encoding="utf-8")
-
-            with (mock.patch.dict("os.environ", GITHUB_ACTIONS="true"),
-                  mock.patch.object(scenario, "HOSTS_FILE", hosts),
-                  mock.patch.object(scenario.subprocess, "run", side_effect=fake_run),
-                  mock.patch.object(scenario.socket, "gethostbyname", return_value="127.0.0.1")):
-                with scenario.sleepable_http_host() as host:
-                    self.assertEqual(host, "sleep.example.com")
-                    self.assertIn("127.0.0.1 sleep.example.com # shaar-real-window-sleep",
-                                  hosts.read_text(encoding="utf-8"))
-            self.assertEqual(hosts.read_text(encoding="utf-8"), "127.0.0.1 localhost\n")
-            self.assertEqual(calls[0][0], ["sudo", "-n", "tee", "-a", str(hosts)])
-            self.assertEqual(calls[2][0], ["sudo", "-n", "tee", str(hosts)])
-
-    def test_sleepable_http_host_never_writes_hosts_outside_ci(self):
-        with tempfile.TemporaryDirectory() as directory:
-            hosts = Path(directory) / "hosts"
-            hosts.write_text("127.0.0.1 localhost\n", encoding="utf-8")
-            env = {k: v for k, v in scenario.os.environ.items() if k != "GITHUB_ACTIONS"}
-            with (mock.patch.dict("os.environ", env, clear=True),
-                  mock.patch.object(scenario, "HOSTS_FILE", hosts),
-                  mock.patch.object(scenario.subprocess, "run") as run,
-                  mock.patch.object(scenario.socket, "gethostbyname", return_value="93.184.216.34")):
-                with self.assertRaises(scenario.BrowserError):
-                    with scenario.sleepable_http_host():
-                        pass
-            run.assert_not_called()
-            self.assertEqual(hosts.read_text(encoding="utf-8"), "127.0.0.1 localhost\n")
-
-    def test_sleepable_http_host_leaves_existing_entry_untouched(self):
-        with tempfile.TemporaryDirectory() as directory:
-            hosts = Path(directory) / "hosts"
-            hosts.write_text("127.0.0.1 localhost\n127.0.0.1 sleep.example.com\n", encoding="utf-8")
-            with (mock.patch.dict("os.environ", GITHUB_ACTIONS="true"),
-                  mock.patch.object(scenario, "HOSTS_FILE", hosts),
-                  mock.patch.object(scenario.subprocess, "run") as run,
-                  mock.patch.object(scenario.socket, "gethostbyname", return_value="127.0.0.1")):
-                with scenario.sleepable_http_host() as host:
-                    self.assertEqual(host, "sleep.example.com")
-            run.assert_not_called()
-
-    def test_sleeping_sets_host_before_launch_and_opens_agent_page(self):
-        with tempfile.TemporaryDirectory() as directory:
-            order = []
             app = mock.Mock(desktop=fake_desktop(), pid=7, info={"CFBundleIdentifier": "org.example.shaar"})
-            app.site.server_port = 49168
-            app.launch.side_effect = lambda: order.append("launch")
+            rows_iter = iter(load_rows)
+            app.elements.side_effect = lambda *_: next(rows_iter, [{"label": row_after_wake}])
             case = steps.Case(app, evidence.Evidence(Path(directory)), "case")
             case.look = mock.Mock()
             tool = mock.Mock(spec=AgentTool)
             tool.tab.return_value = "tab-behind"
             tool.reply.return_value = {"result": {"value": 2}}
-            labels = iter(["Page behind, Sleeping", "Page behind"])
-
-            @scenario.contextlib.contextmanager
-            def fake_host():
-                order.append("host-enter")
-                yield "sleep.example.com"
-                order.append("host-exit")
+            tool.value.return_value = title_after_wake
+            sleep_labels = iter(["Example Domain, Sleeping", row_after_wake])
 
             with (mock.patch.object(scenario, "quit_app"),
                   mock.patch.object(scenario.subprocess, "run"),
-                  mock.patch.object(scenario, "sleepable_http_host", fake_host),
-                  mock.patch.object(scenario, "open_settings", side_effect=lambda *_: order.append("open-settings")),
-                  mock.patch.object(scenario, "require_secure_connections",
-                                    side_effect=lambda _, req: order.append(("https-only", req))),
-                  mock.patch.object(scenario, "close_settings", side_effect=lambda *_: order.append("close-settings")),
                   mock.patch.object(scenario, "AgentTool", return_value=tool),
-                  mock.patch.object(scenario, "row", side_effect=lambda *_: {"label": next(labels)}),
+                  mock.patch.object(scenario, "row_with", side_effect=lambda *_: {"label": next(sleep_labels)}),
                   mock.patch.object(scenario, "wait_until", side_effect=lambda ask, *_: ask()),
                   mock.patch.object(scenario, "check_still_in_front"),
                   mock.patch("time.sleep")):
                 scenario.sleeping(case)
+            return app, tool, {item.name: item.status for item in case.evidence.checks}
 
-            self.assertEqual(order, ["host-enter", "launch", "open-settings", ("https-only", False),
-                                     "close-settings", "host-exit"])
-            app.enter_address.assert_called_once_with(
-                "http://sleep.example.com:49168/agent.html?name=behind", "l")
-            app.loaded_state.assert_called_once()
-            self.assertEqual(app.loaded_state.call_args.args[0], "behind")
-            app.open.assert_called_once_with("/titled.html?name=front", "front")
-            tool.tab.assert_called_once_with("behind")
-            self.assertEqual([item.status for item in case.evidence.checks], [evidence.PASS, evidence.PASS])
+    def test_example_tab_retries_and_succeeds_on_second_try(self):
+        app, tool, checks = self._run_sleeping(load_rows=[[{"label": "New Tab"}], [{"label": "Example Domain"}]])
+        self.assertEqual(app.enter_address.call_args_list, [
+            mock.call("https://example.com/?name=behind", "l"),
+            mock.call("https://example.com/?name=behind", "l"),
+        ])
+        app.open.assert_called_once_with("/titled.html?name=front", "front")
+        tool.tab.assert_called_once_with("behind")
+        self.assertEqual(checks, {
+            "a tab that sleeps can be used": evidence.PASS,
+            "it is awake": evidence.PASS,
+            "the real page came back after waking": evidence.PASS,
+        })
+
+    def test_sleeping_marks_not_tested_after_three_failed_loads(self):
+        app, tool, checks = self._run_sleeping(
+            load_rows=[[{"label": "New Tab"}], [{"label": "New Tab"}], [{"label": "New Tab"}]])
+        self.assertEqual(len(app.enter_address.call_args_list), 3)
+        app.open.assert_not_called()
+        tool.tab.assert_not_called()
+        self.assertEqual(checks, {"a tab that sleeps can be used": evidence.NOT_TESTED})
+
+    def test_sleeping_fails_when_error_page_returns_after_waking(self):
+        _, _, checks = self._run_sleeping(
+            load_rows=[[{"label": "Example Domain"}]],
+            title_after_wake="This site can't be reached",
+            row_after_wake="This site can't be reached",
+        )
+        self.assertEqual(checks["a tab that sleeps can be used"], evidence.PASS)
+        self.assertEqual(checks["it is awake"], evidence.PASS)
+        self.assertEqual(checks["the real page came back after waking"], evidence.FAIL)
 
 if __name__ == "__main__":
     unittest.main()

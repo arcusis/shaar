@@ -33,6 +33,19 @@ struct WindowClose {
   var hasJustAsked = false
   /// The next page is told in the next turn of the main thread.
   var continuationID: UUID?
+  /// AppKit can report isVisible == false before WindowServer removes the window.
+  var stillOnScreen: @MainActor (Int) async -> Bool = { await WindowClose.onScreen($0) }
+
+  @concurrent private static func onScreen(_ number: Int) async -> Bool {
+    guard let id = CGWindowID(exactly: number), id != kCGNullWindowID,
+      let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]]
+    else { return false }
+    return windows.contains {
+      ($0[kCGWindowNumber as String] as? CGWindowID) == id
+        && ($0[kCGWindowIsOnscreen as String] as? Bool) == true
+    }
+  }
+
   var silence: Task<Void, Never>?
   var confirmation: NSAlert?
   var ask: @MainActor (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void =
@@ -98,9 +111,7 @@ extension PagesOfAWindow {
     let hidden = !keepingFocus && !runtime.isQuitting && !isClosed && leaveScreen()
     windowClose.front = store?.session.selectedPage?.tab.id
     if hidden {
-      // Let WindowServer commit orderOut before Chromium begins tearing down
-      // renderers on the main thread, so 100–300 tab closes vanish within 500 ms.
-      goOnInNextTurn(after: .milliseconds(250))
+      continueAfterRemoval()
     } else {
       endNextPages()
     }
@@ -196,14 +207,33 @@ extension PagesOfAWindow {
     scheduleReconcileAfterEngineCallback()
   }
 
-  private func goOnInNextTurn(after delay: DispatchTimeInterval = .milliseconds(1)) {
+  /// The first renderer close can block the main thread. Wait for the actual order change,
+  /// including when a second close queued a continuation inside orderOut. A stale server
+  /// record must not leave a hidden window alive indefinitely.
+  private func continueAfterRemoval() {
+    guard let number = hostWindow?.windowNumber else { return goOnInNextTurn() }
+    let id = UUID()
+    windowClose.continuationID = id
+    let deadline = ContinuousClock.now + windowClosePatience
+    let visible = windowClose.stillOnScreen
+    Task { @MainActor [weak self] in
+      while self?.windowClose.continuationID == id, await visible(number), .now < deadline {
+        // Avoid a busy loop while the window is still ordered in.
+        try? await Task.sleep(for: .milliseconds(16))
+      }
+      guard let self, windowClose.continuationID == id else { return }
+      windowClose.continuationID = nil
+      endNextPages()
+    }
+  }
+
+  private func goOnInNextTurn() {
     guard windowClose.continuationID == nil else { return }
     let id = UUID()
     windowClose.continuationID = id
     // A chain of main-queue blocks can drain without returning to AppKit. Give the
     // run loop a chance to commit window changes and deliver questions between pages.
-    // A zero deadline can run the first renderer close in the same queue drain as orderOut.
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1)) { [weak self] in
       guard let self, windowClose.continuationID == id else { return }
       windowClose.continuationID = nil
       endNextPages()
@@ -229,7 +259,7 @@ extension PagesOfAWindow {
     guard isFirst || !isAsking else { return waitForPages() }
     guard front.isEmpty else { return endPages(front) }
     windowClose.isPastFront = true
-    if leaveScreen() { return goOnInNextTurn() }
+    if leaveScreen() { return continueAfterRemoval() }
     if windowClose.pending.isEmpty {
       // Also pick up tabs that appeared while a question was on screen.
       windowClose.pending = Array(untoldPages)

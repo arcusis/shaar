@@ -98,12 +98,12 @@ class CloseWindowTimeTests(unittest.TestCase):
 
     def test_close_phases_use_this_window_and_keep_overlap_with_order_out(self):
         timing = {"started": 100, "gone": 100.375}
-        lines = """Hide window 7 uptime 99 99 99 99
-Hide window 8 uptime 100 100 100 100
-Hide window 7 uptime 100.125 100.25 100.375 100.5"""
+        lines = """Hide window 7 uptime 99 99 99
+Hide window 8 uptime 100 100 100
+Hide window 7 uptime 100.125 100.25 100.5"""
         phases = scenario.close_phases(WINDOW, timing, lines)
-        self.assertEqual([phases[key] for key in ("shortcut to entry", "entry to flush", "flush to gone")],
-                         [125, 375, -125])
+        keys = ("shortcut to entry", "entry to orderOut end", "orderOut end to gone")
+        self.assertEqual([phases[key] for key in keys], [125, 375, -125])
         self.assertIn("error", scenario.close_phases(9, timing, lines))
 
     def test_a_window_that_stays_has_no_time(self):

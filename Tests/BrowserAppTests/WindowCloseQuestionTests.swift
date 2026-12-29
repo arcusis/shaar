@@ -570,6 +570,34 @@ struct WindowCloseQuestionTests {
     #expect(fixture.waitsOnly(for: front))
   }
 
+  @Test(arguments: [false, true])
+  func rendererTeardownWaitsForWindowServer(cancel: Bool) async throws {
+    let fixture = try await Fixture(pages: 3)
+    defer { fixture.cleanUp() }
+    let engine = fixture.context.engine
+    fixture.window.isShown = true
+    var samples = 0
+    var pending: CheckedContinuation<Bool, Never>?
+    engine.windowClose.stillOnScreen = { _ in
+      samples += 1
+      if samples == 1 { return true }
+      return await withCheckedContinuation { pending = $0 }
+    }
+    fixture.close(.command)
+    fixture.close(.command)
+    #expect(await fixture.reaches { pending != nil })
+    #expect(fixture.runtime.told.isEmpty)
+    if cancel { engine.bringWindowBack() }
+    pending?.resume(returning: false)
+    if cancel {
+      await fixture.settle()
+      #expect(fixture.window.isShown && fixture.runtime.told.isEmpty)
+    } else {
+      #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
+      #expect(fixture.runtime.told.count == 3)
+    }
+  }
+
   @Test func aRepeatedCloseDuringOrderOutCannotStartTearingDownPages() async throws {
     let fixture = try await Fixture(pages: 3)
     defer { fixture.cleanUp() }

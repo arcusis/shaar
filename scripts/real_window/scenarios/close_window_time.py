@@ -72,15 +72,15 @@ def close_phases(window: int, timing: dict, lines: str) -> dict:
         if not marker:
             continue
         try:
-            entry, before, after, flush = map(float, fields.split())
+            entry, before, after = map(float, fields.split())
         except ValueError:
             continue
-        if start <= entry <= before <= after <= flush and entry <= gone:
+        if start <= entry <= before <= after and entry <= gone:
             # WindowServer can report removal while orderOut is still on the stack.
-            return {"shortcut to entry": (entry - start) * 1000, "entry to flush": (flush - entry) * 1000,
-                    "flush to gone": (gone - flush) * 1000, "prepare": (before - entry) * 1000,
-                    "orderOut": (after - before) * 1000, "flush": (flush - after) * 1000,
-                    "uptime": [start, entry, before, after, flush, gone]}
+            return {"shortcut to entry": (entry - start) * 1000, "entry to orderOut end": (after - entry) * 1000,
+                    "orderOut end to gone": (gone - after) * 1000, "prepare": (before - entry) * 1000,
+                    "orderOut": (after - before) * 1000,
+                    "uptime": [start, entry, before, after, gone]}
     return {"error": "No matching window-close record"}
 
 

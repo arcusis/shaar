@@ -268,10 +268,9 @@ struct SidebarTabScroll<Content: View>: View {
     tracker.noteShown(selectedTabID, arrival: arrival)
     guard let selectedTabID else { return tracker.dropReveal() }
     // Without self: the tracker keeps this until the row has a place, and self keeps the tracker.
-    tracker.scheduleReveal(of: selectedTabID) { [reduceMotion] anchor in
-      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
-        proxy.scrollTo(PinnedSidebarItem.id(ofTab: selectedTabID), anchor: anchor)
-      }
+    // Scroll without animation so LazyVStack rows on macOS 27 materialize with synced hit-testing.
+    tracker.scheduleReveal(of: selectedTabID) { anchor in
+      proxy.scrollTo(PinnedSidebarItem.id(ofTab: selectedTabID), anchor: anchor)
     }
   }
 }

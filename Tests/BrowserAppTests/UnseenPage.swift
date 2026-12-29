@@ -28,6 +28,7 @@ import SwiftUI
 
   private static let assistiveAccess = NSAccessibility.Attribute(
     rawValue: "AXEnhancedUserInterface")
+  private static var openPages = 0
   /// The sizes of text in Settings with the height of one line.
   private static let fonts: [(size: CGFloat, line: CGFloat)] = [(13, 16), (11, 14), (10, 13)]
 
@@ -36,6 +37,7 @@ import SwiftUI
   /// animations should take less.
   private let pause: TimeInterval
   private let window: NSWindow
+  private var isClosed = false
 
   init(
     _ view: some View, size: NSSize, appearance: NSAppearance.Name = .aqua,
@@ -43,7 +45,10 @@ import SwiftUI
   ) {
     self.pause = pause
     // SwiftUI describes its elements only while something asks for them.
-    NSApplication.shared.accessibilitySetValue(true, forAttribute: Self.assistiveAccess)
+    if Self.openPages == 0 {
+      NSApplication.shared.accessibilitySetValue(true, forAttribute: Self.assistiveAccess)
+    }
+    Self.openPages += 1
     window =
       ownWindow
       ?? NSWindow(
@@ -58,9 +63,14 @@ import SwiftUI
   }
 
   func close() {
+    guard !isClosed else { return }
+    isClosed = true
     window.contentView = nil
     window.close()
-    NSApplication.shared.accessibilitySetValue(false, forAttribute: Self.assistiveAccess)
+    Self.openPages = max(0, Self.openPages - 1)
+    if Self.openPages == 0 {
+      NSApplication.shared.accessibilitySetValue(false, forAttribute: Self.assistiveAccess)
+    }
   }
 
   func settle() {

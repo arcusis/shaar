@@ -12,7 +12,7 @@
   @testable import ArcusisBrowser
 
   @MainActor
-  @Suite(.serialized) struct AgentTabsTests {
+  @Suite(.serialized, .keyboardTurn) struct AgentTabsTests {
     @Test func listsProfilesWindowsAndTabs() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

@@ -165,25 +165,23 @@ struct SidebarTabList: View, Equatable {
     _ groups: [SidebarRowGroup], @ViewBuilder row: @escaping (PinnedSidebarItem) -> some View
   ) -> some View {
     ForEach(groups) { group in
-      Group {
-        if group.isRun {
-          // The gap belongs to the row: a lazy stack leaves out its own spacing when it jumps to
-          // rows it has not built yet.
-          LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(group.items) { item in
-              row(item).frame(height: SidebarRowGroup.rowPitch, alignment: .top)
-                .transition(SidebarRowTransition(rowID: item.rowID, changes: changes))
-            }
+      if group.isRun {
+        // The gap belongs to the row: a lazy stack leaves out its own spacing when it jumps to
+        // rows it has not built yet. Keep transitions and geometryGroup off LazyVStack runs so
+        // macOS 27 ScrollView hit-testing stays in sync after jumps.
+        LazyVStack(alignment: .leading, spacing: 0) {
+          ForEach(group.items) { item in
+            row(item).frame(height: SidebarRowGroup.rowPitch, alignment: .top)
           }
-          .frame(height: group.runHeight, alignment: .top)
-        } else {
-          ForEach(group.items) { row($0) }
         }
+        .frame(height: group.runHeight, alignment: .top)
+        .sidebarRowGroupPlace(group.id)
+      } else {
+        ForEach(group.items) { row($0) }
+          .geometryGroup()
+          .sidebarRowGroupPlace(group.id)
+          .transition(SidebarGroupTransition(id: group.id, changes: changes))
       }
-      // Rows that are built while the group is on its way move along with it.
-      .geometryGroup()
-      .sidebarRowGroupPlace(group.id)
-      .transition(SidebarGroupTransition(id: group.id, changes: changes))
     }
   }
 

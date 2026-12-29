@@ -99,7 +99,7 @@ struct SettingsWindowTests {
   }
 }
 
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .keyboardTurn) @MainActor
 struct SettingsShellTests {
   private func open(
     _ state: BrowserSettingsState, size: CGSize = SettingsWindowShell.size,
@@ -220,7 +220,10 @@ struct SettingsShellTests {
     ] {
       state.navigation.show(row)
       var isVisible = false
-      for _ in 0..<40 where !isVisible {
+      let deadline = ContinuousClock.now + .seconds(10)
+      var looks = 0
+      while !isVisible && (looks < 40 || ContinuousClock.now < deadline) {
+        looks += 1
         await Task.yield()
         page.settle()
         isVisible = page.element(identifier).map { page.host.bounds.contains($0.frame) } ?? false

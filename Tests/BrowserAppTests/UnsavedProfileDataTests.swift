@@ -7,6 +7,7 @@ import BrowserCore
 import BrowserTestSupport
 import ChromiumBridge
 import Foundation
+import Observation
 import Testing
 
 @testable import ArcusisBrowser
@@ -110,16 +111,28 @@ private final class HostFixture {
   let runtime = DeletingRuntime()
   let preferences = BrowserPreferencesStore()
   let host: NativeBrowserHost
+  private var seenStores: Set<UUID> = []
+  private var isObserving = true
+
+  var removedStores: Set<UUID> { seenStores.union(preferences.webKit.storesToRemove) }
 
   init() throws {
     host = NativeBrowserHost(
       events: BrowserRuntimeEvents(runtime: runtime), workspace: try BrowserWorkspaceStore(),
       preferences: preferences, presentation: .hiddenProbe, usesPrimaryWindow: false,
       keyWindow: { nil })
+    observeRemovedStores()
     try host.restore()
   }
 
-  var removedStores: Set<UUID> { preferences.webKit.storesToRemove }
+  private func observeRemovedStores() {
+    guard isObserving else { return }
+    withObservationTracking {
+      seenStores.formUnion(preferences.webKit.storesToRemove)
+    } onChange: {
+      Task { @MainActor [weak self] in self?.observeRemovedStores() }
+    }
+  }
 
   func startNewProfile() throws -> ProfileOnboardingModel {
     host.presentNewProfile()
@@ -130,6 +143,7 @@ private final class HostFixture {
   }
 
   func cleanUp() {
+    isObserving = false
     host.detach()
     for window in runtime.windows.values { window.close() }
   }

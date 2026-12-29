@@ -165,6 +165,20 @@ struct SidebarTabScrollTests {
     #expect(sidebar.endOffset == end)
   }
 
+  /// Mixed lists contain both LazyVStack tab runs and non-run folder groups; without Reduce Motion
+  /// the list still renders both branches and preserves its exact height across scrolling.
+  @Test func aMixedListWithoutReduceMotionPreservesHeight() async throws {
+    let sidebar = try OffscreenSidebar(tabCount: 60, reduceMotion: false, folderCount: 2)
+    defer { sidebar.close() }
+    await sidebar.wait(.milliseconds(200))
+    let height = sidebar.contentHeight
+    #expect(height > sidebar.viewportHeight)
+    await sidebar.scroll(to: sidebar.endOffset)
+    #expect(sidebar.contentHeight == height)
+    await sidebar.scroll(to: 0)
+    #expect(sidebar.contentHeight == height)
+  }
+
   /// The list once stopped above its last tabs after this, because it took itself for shorter.
   @Test(arguments: [21, 60, 200])
   func aFarSelectionLeavesTheHeightOfTheListRight(tabCount: Int) async throws {

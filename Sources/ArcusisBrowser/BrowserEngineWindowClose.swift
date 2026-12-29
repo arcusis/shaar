@@ -98,7 +98,9 @@ extension PagesOfAWindow {
     let hidden = !keepingFocus && !runtime.isQuitting && !isClosed && leaveScreen()
     windowClose.front = store?.session.selectedPage?.tab.id
     if hidden {
-      goOnInNextTurn()
+      // Let WindowServer commit orderOut before Chromium begins tearing down
+      // renderers on the main thread, so 100–300 tab closes vanish within 500 ms.
+      goOnInNextTurn(after: .milliseconds(50))
     } else {
       endNextPages()
     }
@@ -194,14 +196,14 @@ extension PagesOfAWindow {
     scheduleReconcileAfterEngineCallback()
   }
 
-  private func goOnInNextTurn() {
+  private func goOnInNextTurn(after delay: DispatchTimeInterval = .milliseconds(1)) {
     guard windowClose.continuationID == nil else { return }
     let id = UUID()
     windowClose.continuationID = id
     // A chain of main-queue blocks can drain without returning to AppKit. Give the
     // run loop a chance to commit window changes and deliver questions between pages.
     // A zero deadline can run the first renderer close in the same queue drain as orderOut.
-    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1)) { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
       guard let self, windowClose.continuationID == id else { return }
       windowClose.continuationID = nil
       endNextPages()

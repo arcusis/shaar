@@ -14,6 +14,7 @@ last page has to come before that, or its text would be gone.
 from __future__ import annotations
 
 from collections.abc import Callable
+import subprocess
 import time
 from urllib.parse import quote
 
@@ -63,6 +64,36 @@ def open_many(case: Case, count: int, kind: str = TITLED) -> None:
     raise BrowserError(f"{len(open_pages(case.site))} of {count} pages are open")
 
 
+def close_phases(window: int, timing: dict, lines: str) -> dict:
+    """Use only this close. Window numbers can be reused within the same app process."""
+    start, gone = timing["started"], timing["gone"]
+    for line in lines.splitlines():
+        _, marker, fields = line.partition(f"Hide window {window} uptime ")
+        if not marker:
+            continue
+        try:
+            entry, before, after, flush = map(float, fields.split())
+        except ValueError:
+            continue
+        if start <= entry <= before <= after <= flush and entry <= gone:
+            # WindowServer can report removal while orderOut is still on the stack.
+            return {"shortcut to entry": (entry - start) * 1000, "entry to flush": (flush - entry) * 1000,
+                    "flush to gone": (gone - flush) * 1000, "prepare": (before - entry) * 1000,
+                    "orderOut": (after - before) * 1000, "flush": (flush - after) * 1000,
+                    "uptime": [start, entry, before, after, flush, gone]}
+    return {"error": "No matching window-close record"}
+
+
+def measure_phases(pid: int, window: int, timing: dict) -> dict:
+    predicate = f'processID == {pid} AND subsystem == "com.arcusis.browser" AND category == "window-close"'
+    try:
+        done = subprocess.run(["/usr/bin/log", "show", "--last", "2m", "--style", "compact", "--predicate", predicate],
+                              capture_output=True, text=True, check=True, timeout=30)
+    except (subprocess.SubprocessError, OSError) as error:
+        return {"error": str(error)}
+    return close_phases(window, timing, done.stdout)
+
+
 def closing_time(case: Case) -> dict:
     """Milliseconds from Shift-Command-W: until the first and the last page ended, and until the window is off the
     screen, or None for a window that is still there after 60 seconds."""
@@ -72,8 +103,13 @@ def closing_time(case: Case) -> dict:
     started, closed = timing["started"], timing["window"]
     wait_until(lambda: not open_pages(case.site), 15, 0.2)  # They can end after their window is gone.
     ends = [round((when - started) * 1000) for when in case.site.latest("pagehide", since=started).values()]
-    return {"window": closed, "pages": len(ends), "first page": min(ends, default=None),
-            "last page": max(ends, default=None)}
+    result = {"window": closed, "pages": len(ends), "first page": min(ends, default=None),
+              "last page": max(ends, default=None)}
+    if "gone" in timing:
+        result["phases ms"] = measure_phases(case.browser.pid, window, timing)
+        result["probe"] = timing
+        print(f"Window close {case.name} {result}", flush=True)
+    return result
 
 
 def is_in_time(taken: dict) -> bool:

@@ -30,6 +30,8 @@ extension BrowserEngine {
 
   /// An agent finds only the pages of a window on the screen, and it answers their questions.
   func leaveScreen() -> Bool {
+    let clock = ProcessInfo.processInfo
+    let entry = clock.systemUptime
     guard !hasLeftScreen, let window = hostWindow, window.isVisible,
       !window.styleMask.contains(.fullScreen),
       store?.leaveQuestions.isEmpty == true, !isClosedByAgent
@@ -45,12 +47,16 @@ extension BrowserEngine {
     // Resigning key can synchronously notify every hosted view. Commit transparency
     // before orderOut enters those callbacks, even on a window with hundreds of tabs.
     CATransaction.flush()
+    let beforeOrder = clock.systemUptime
     window.orderOut(nil)
+    let afterOrder = clock.systemUptime
     CATransaction.flush()
+    let flushed = clock.systemUptime
     window.animationBehavior = animation
-    let uptime = ProcessInfo.processInfo.systemUptime
-    Logger(subsystem: "com.arcusis.browser", category: "window-close").info(
-      "Ordered out window \(number, privacy: .public) at uptime \(uptime, privacy: .public)"
+    // One record per successful hide, on the same monotonic clock as the desktop probe.
+    let times = [entry, beforeOrder, afterOrder, flushed].map { String($0) }.joined(separator: " ")
+    Logger(subsystem: "com.arcusis.browser", category: "window-close").notice(
+      "Hide window \(number, privacy: .public) uptime \(times, privacy: .public)"
     )
     return true
   }

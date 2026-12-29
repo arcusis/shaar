@@ -527,6 +527,8 @@ class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
   /// Every window of the test, also after the app has closed it.
   private(set) var created: [OnScreenWindowDouble] = []
   private(set) var floated: [String] = []
+  var deferPictureInPictureReply = false
+  private(set) var pictureInPictureReplies: [(Bool) -> Void] = []
   private var views: [String: NSView] = [:]
 
   /// The newest window that the app made key.
@@ -570,7 +572,11 @@ class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
     inTabID tabID: String, completion: @escaping (Bool) -> Void
   ) {
     floated.append(tabID)
-    completion(true)
+    if deferPictureInPictureReply {
+      pictureInPictureReplies.append(completion)
+    } else {
+      completion(true)
+    }
   }
 
   override func view(forTabID tabID: String) -> NSView? {

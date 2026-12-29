@@ -450,6 +450,92 @@ struct HTMLFullscreenWindowControllerTests {
     if !userCameBack { #expect(scene.browser.keyOrder == order) }
   }
 
+  @Test(arguments: [false, true])
+  func pageInitiatedVideoPresentsImmediatelyOncePageWindowLeavesActiveSpace(hadPending: Bool)
+    async throws
+  {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.show()
+    var staleReplies: [Bool] = []
+    if hadPending {
+      scene.controller.preparePictureInPicture(for: scene.tab) { staleReplies.append($0) }
+    } else {
+      #expect(scene.store.isHTMLFullscreen)
+    }
+    scene.controller.dismissForFloatingVideo(for: UUID())
+    #expect(staleReplies.isEmpty)
+    scene.own.elsewhere = true
+    let video = OnScreenWindowDouble()
+    video.isReleasedWhenClosed = false
+    defer { video.close() }
+    video.key = false
+    video.alphaValue = 0.75
+    var presentations = 0
+    var fullscreenDuringPresentation = false
+    scene.store.presentFloatingVideo(video, for: scene.tab) {
+      presentations += 1
+      fullscreenDuringPresentation = scene.store.isHTMLFullscreen
+    }
+    #expect(staleReplies == (hadPending ? [false] : []))
+    #expect(fullscreenDuringPresentation == !hadPending)
+    #expect(video.alphaValue == 0.75)
+    #expect(!video.ignoresMouseEvents)
+    #expect(presentations == 1)
+    #expect(!scene.store.isHTMLFullscreen)
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(scene.store.pageWindowTabID == nil)
+    #expect(scene.own.toggles == 1)
+  }
+
+  @Test(arguments: [(false, true), (false, false), (true, true), (true, false)])
+  func automaticVideoStartsImmediatelyAndDismissesAfterReplyOncePageWindowLeavesActiveSpace(
+    hadPending: Bool, requested: Bool
+  ) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    let runtime = PageWindowRuntime()
+    runtime.deferPictureInPictureReply = true
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "video-off-space",
+      store: scene.store)
+    engine.liveTabs.insert(scene.tab)
+    engine.windowReport = { [weak scene] window in
+      let source = window ?? scene?.browser
+      return WindowReport(isKey: source?.isKeyWindow == true, hasNormalWindowInFront: true)
+    }
+    scene.store.media.update(
+      scene.tab,
+      state: MediaSessionState(playbackState: .playing, actions: [.pause], hasVideo: true))
+    engine.handOffPictureInPicture()
+    await scene.show()
+    var staleReplies: [Bool] = []
+    if hadPending {
+      scene.controller.preparePictureInPicture(for: scene.tab) { staleReplies.append($0) }
+    } else {
+      #expect(scene.store.isHTMLFullscreen)
+    }
+    scene.own.elsewhere = true
+    scene.browser.elsewhere = true
+    scene.own.key = false
+    scene.browser.key = false
+    engine.handOffPictureInPicture()
+    #expect(staleReplies == (hadPending ? [false] : []))
+    #expect(runtime.floated == [scene.tab.uuidString])
+    #expect(runtime.pictureInPictureReplies.count == 1)
+    // Fullscreen stays open until the PiP request replies, so the floating window opens before Space teardown.
+    #expect(scene.store.isHTMLFullscreen == !hadPending)
+    runtime.pictureInPictureReplies[0](requested)
+    #expect(!scene.store.isHTMLFullscreen)
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(scene.store.pageWindowTabID == nil)
+    #expect(scene.own.toggles == 1)
+  }
+
   @Test func pageMovesToItsWindowAndTheBrowserWindowStays() async throws {
     let scene = try Scene()
     defer { scene.end() }

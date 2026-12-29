@@ -28,20 +28,15 @@ void ARCShowVideoWindowOverFullscreenApps(NSWindow *window) {
   [window setActivationIndependence:YES];
   // Chromium also keeps such a window on screen while the app is hidden. Shaar does not want that.
   window.canHide = YES;
-  // FullScreenAuxiliary admits a companion to our own fullscreen window. A floating
-  // overlay also needs to be eligible for another application's fullscreen Space.
-  const NSWindowCollectionBehavior incompatible =
-      NSWindowCollectionBehaviorPrimary | NSWindowCollectionBehaviorAuxiliary |
-      NSWindowCollectionBehaviorFullScreenPrimary | NSWindowCollectionBehaviorFullScreenNone |
-      NSWindowCollectionBehaviorMoveToActiveSpace;
-  const NSWindowCollectionBehavior membership =
-      NSWindowCollectionBehaviorCanJoinAllApplications | NSWindowCollectionBehaviorCanJoinAllSpaces |
-      NSWindowCollectionBehaviorFullScreenAuxiliary;
-  const NSWindowCollectionBehavior behavior = (window.collectionBehavior & ~incompatible) | membership;
-  // Chromium reuses the widget. During a swipe isOnActiveSpace can still refer to
-  // the outgoing Space. Re-register membership before the new controls inherit it.
-  if (window.collectionBehavior == behavior)
-    window.collectionBehavior = behavior & ~membership;
+  const NSWindowCollectionBehavior primary =
+      NSWindowCollectionBehaviorPrimary | NSWindowCollectionBehaviorFullScreenPrimary;
+  const NSWindowCollectionBehavior auxiliary = NSWindowCollectionBehaviorFullScreenAuxiliary;
+  const NSWindowCollectionBehavior behavior = (window.collectionBehavior & ~primary) | auxiliary;
+  // Chromium reuses its video window. The previous fullscreen Space can disappear
+  // with the window still marked auxiliary but absent from the destination Space.
+  // Reapplying identical flags does not ask AppKit to reconsider membership.
+  if (window.isVisible && !window.isOnActiveSpace && window.collectionBehavior == behavior)
+    window.collectionBehavior = behavior & ~auxiliary;
   window.collectionBehavior = behavior;
   // A window that opened while the other app was already fullscreen got its Space before this.
   if (window.isVisible && !window.isOnActiveSpace) [window orderFrontRegardless];

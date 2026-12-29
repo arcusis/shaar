@@ -283,8 +283,7 @@ final class PictureInPictureControlsTests: XCTestCase {
     let panel = try XCTUnwrap(controls.panel)
     for behavior in [video.collectionBehavior, panel.collectionBehavior] {
       XCTAssertTrue(behavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]))
-      XCTAssertTrue(behavior.contains(.canJoinAllApplications))
-      XCTAssertTrue(behavior.isDisjoint(with: [.fullScreenPrimary, .primary, .auxiliary]))
+      XCTAssertTrue(behavior.isDisjoint(with: [.fullScreenPrimary, .primary]))
     }
     XCTAssertEqual(video.independentAtBehaviorChange, true)
     XCTAssertTrue(video.canHide, "hiding Shaar still hides the video")
@@ -301,28 +300,22 @@ final class PictureInPictureControlsTests: XCTestCase {
     XCTAssertEqual(video.timesOrderedFront, 1)
   }
 
-  func testReuseRefreshesOtherAppMembershipEvenBeforeTheActiveSpaceChanges() throws {
+  func testReuseKeepsAllSpacesMembershipWhenAlreadyOnActiveSpace() throws {
     let video = ChromiumVideoWindow()
     defer { video.close() }
-    video.collectionBehavior = [.canJoinAllSpaces, .auxiliary, .fullScreenNone]
     let controls = PictureInPictureControls()
     defer { controls.detach() }
     let tab = UUID()
-    let membership: NSWindow.CollectionBehavior = [
-      .canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary,
-    ]
-    for _ in 1...3 {
-      video.behaviors.removeAll()
-      controls.attach(to: video, tabID: tab, video: nil)
-      XCTAssertTrue(video.collectionBehavior.isSuperset(of: membership))
-      XCTAssertTrue(video.collectionBehavior.isDisjoint(with: [.auxiliary, .fullScreenNone]))
-      let panel = try XCTUnwrap(controls.panel)
-      XCTAssertTrue(panel.collectionBehavior.isSuperset(of: membership))
-      XCTAssertTrue(panel.collectionBehavior.isDisjoint(with: [.auxiliary, .fullScreenNone]))
-      XCTAssertEqual(video.timesOrderedFront, 0)
-      controls.detach()
-    }
-    XCTAssertTrue(video.behaviors.contains { $0.isDisjoint(with: membership) })
+    controls.attach(to: video, tabID: tab, video: nil)
+    controls.detach()
+    video.behaviors.removeAll()
+    controls.attach(to: video, tabID: tab, video: nil)
+    XCTAssertTrue(
+      video.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]))
+    XCTAssertTrue(
+      video.behaviors.allSatisfy { $0.contains(.canJoinAllSpaces) },
+      "reusing a visible video window on the active Space must not strip CanJoinAllSpaces")
+    XCTAssertEqual(video.timesOrderedFront, 0)
   }
 
   func testReusedVideoRejoinsFullscreenAfterItsPreviousSpaceDisappears() async throws {

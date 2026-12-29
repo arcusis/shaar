@@ -111,8 +111,10 @@ private final class HostFixture {
   let runtime = DeletingRuntime()
   let preferences = BrowserPreferencesStore()
   let host: NativeBrowserHost
-  private(set) var removedStores: Set<UUID> = []
+  private var seenStores: Set<UUID> = []
   private var isObserving = true
+
+  var removedStores: Set<UUID> { seenStores.union(preferences.webKit.storesToRemove) }
 
   init() throws {
     host = NativeBrowserHost(
@@ -126,7 +128,7 @@ private final class HostFixture {
   private func observeRemovedStores() {
     guard isObserving else { return }
     withObservationTracking {
-      removedStores.formUnion(preferences.webKit.storesToRemove)
+      seenStores.formUnion(preferences.webKit.storesToRemove)
     } onChange: {
       Task { @MainActor [weak self] in self?.observeRemovedStores() }
     }

@@ -149,6 +149,10 @@ struct PageKeyboardTests {
     }
     let calls = fixture.runtime.focusCalls
     answer(reply == .unknown ? nil : reply == .focused ? "true" : "false")
+    if reply == .panelOpened {
+      // SwiftUI mounts the field asynchronously. Check that it keeps focus after settling too.
+      #expect(await reaches(popup) { popup.window.typesInto(CommandPanel.searchPrompt) })
+    }
     await settle(popup)
     #expect(fixture.runtime.focusCalls == calls + (reply == .blurred ? 1 : 0))
     #expect(fixture.runtime.focusReply == nil)

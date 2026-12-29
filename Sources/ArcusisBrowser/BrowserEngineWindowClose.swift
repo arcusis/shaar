@@ -247,6 +247,9 @@ extension PagesOfAWindow {
     // A quit asks every page itself. When it is cancelled, the window is as before.
     guard !runtime.isQuitting else { return forgetWindowClose() }
     guard !liveTabs.isEmpty else {
+      // Profile teardown forgets live tabs before Chromium releases them. The last close
+      // callback resumes this batch, even if another turn was already queued.
+      guard windowClose.leaving.isEmpty else { return }
       windowClose.silence?.cancel()
       showPageFromBeforeClosing()
       _ = leaveScreen()

@@ -8,7 +8,7 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@Suite(.serialized) @MainActor
+@Suite(.serialized, .keyboardTurn) @MainActor
 struct SidebarFolderNameTests {
   /// Whoever makes a folder types its name at once, also right after a change of the Space.
   @Test func theNameOfANewFolderHasTheKeyboard() throws {

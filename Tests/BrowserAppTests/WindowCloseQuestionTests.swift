@@ -997,6 +997,10 @@ struct WindowCloseQuestionTests {
     await fixture.closeWithSlowPagesBehind([slow])
     let deletion = try fixture.deleteProfile()
     #expect(await fixture.reaches { !fixture.context.engine.liveTabs.contains(slow) })
+    // A second close schedules the same continuation as the pending background page batch.
+    fixture.host.requestCloseWindow(fixture.context)
+    #expect(await fixture.reaches { fixture.context.engine.windowClose.continuationID == nil })
+    #expect(fixture.runtime.closedWindows.isEmpty)
     fixture.runtime.endNow(slow)
     try await deletion.value
     #expect(await fixture.reaches { fixture.host.contexts.isEmpty })
@@ -1014,6 +1018,10 @@ struct WindowCloseQuestionTests {
     await fixture.closeWithSlowPagesBehind([asks])
     let deletion = try fixture.deleteProfile()
     #expect(await fixture.reaches { !fixture.context.engine.liveTabs.contains(asks) })
+    // A second close schedules the same continuation as the pending background page batch.
+    fixture.host.requestCloseWindow(fixture.context)
+    #expect(await fixture.reaches { fixture.context.engine.windowClose.continuationID == nil })
+    #expect(fixture.runtime.closedWindows.isEmpty)
     fixture.runtime.ask(asks.uuidString)
     try await deletion.value
     #expect(await fixture.reaches { fixture.host.contexts.isEmpty })

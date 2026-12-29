@@ -100,7 +100,7 @@ extension PagesOfAWindow {
     if hidden {
       // Let WindowServer commit orderOut before Chromium begins tearing down
       // renderers on the main thread, so 100–300 tab closes vanish within 500 ms.
-      goOnInNextTurn(after: .milliseconds(50))
+      goOnInNextTurn(after: .milliseconds(150))
     } else {
       endNextPages()
     }

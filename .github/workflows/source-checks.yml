@@ -63,6 +63,7 @@ jobs:
       swift: ${{ steps.plan.outputs.swift }}
       shipping_guard: ${{ steps.plan.outputs.shipping_guard }}
       abi_contract: ${{ steps.plan.outputs.abi_contract }}
+      relaunch_probe: ${{ steps.plan.outputs.relaunch_probe }}
       base: ${{ steps.plan.outputs.base }}
       iterations: ${{ steps.plan.outputs.iterations }}
       queue_pr: ${{ steps.plan.outputs.queue_pr }}
@@ -798,6 +799,7 @@ jobs:
     uses: ./.github/workflows/ci-shipping.yml
     with:
       runner: ${{ needs.plan.outputs.xcode_runner }}
+      relaunch_probe: ${{ needs.plan.outputs.relaunch_probe == 'true' }}
 
   codeql:
     name: CodeQL

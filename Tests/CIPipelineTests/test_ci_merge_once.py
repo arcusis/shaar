@@ -360,6 +360,36 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("private-window", required)
         self.assertIn("name: Optional checks", optional)
 
+    def test_relaunch_probe_runs_only_for_updater_changes_or_nightly_manual_production_push(self):
+        updater_files = (
+            "Sources/ArcusisBrowser/AppUpdater.swift",
+            "Sources/BrowserCore/UpdateFeed.swift",
+            "scripts/build-relaunch-test-app.sh",
+            "scripts/ci-sparkle.py",
+            "scripts/probe-sparkle-relaunch.py",
+            "scripts/sparkle_fixture.py",
+            "scripts/sparkle_relaunch_driver.m",
+            "scripts/sparkle-fixture.json",
+            "scripts/bundle-app.sh",
+            "Package.swift",
+            "Package.resolved",
+        )
+        for path in updater_files:
+            with self.subTest(updater_path=path):
+                self.assertTrue(PLAN.needs_relaunch_probe([path], "merge_group", "refs/heads/gh-readonly-queue/production/pr-1"))
+                self.assertTrue(PLAN.needs_relaunch_probe([path], "pull_request", "refs/pull/1/merge"))
+        unrelated = ["Sources/ArcusisBrowser/BrowserWindow.swift"]
+        self.assertFalse(PLAN.needs_relaunch_probe(unrelated, "merge_group", "refs/heads/gh-readonly-queue/production/pr-1"))
+        self.assertFalse(PLAN.needs_relaunch_probe(unrelated, "pull_request", "refs/pull/1/merge"))
+        self.assertFalse(PLAN.needs_relaunch_probe(unrelated, "push", "refs/heads/feat/other"))
+        self.assertTrue(PLAN.needs_relaunch_probe(None, "merge_group", "refs/heads/gh-readonly-queue/production/pr-1"))
+        self.assertTrue(PLAN.needs_relaunch_probe(unrelated, "schedule", "refs/heads/production"))
+        self.assertTrue(PLAN.needs_relaunch_probe(unrelated, "workflow_dispatch", "refs/heads/feat/other"))
+        self.assertTrue(PLAN.needs_relaunch_probe(unrelated, "push", "refs/heads/production"))
+        shipping = (ROOT / ".github/workflows/ci-shipping.yml").read_text()
+        self.assertIn("--skip-relaunch-probe", shipping)
+        self.assertIn("relaunch_probe: ${{ needs.plan.outputs.relaunch_probe == 'true' }}", self.source_checks())
+
     def test_plan_job_looks_up_the_queue_run_with_read_access_and_fails_open(self):
         plan = self.source_checks().split("  inspector-contracts:", 1)[0]
         self.assertIn("actions: read", plan)

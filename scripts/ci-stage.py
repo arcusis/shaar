@@ -767,6 +767,8 @@ def main() -> int:
     parser.add_argument("--include-combined-private", action="store_true",
                         help="Also schedule the combined private-plus-general probe (nightly)")
     parser.add_argument("--sanitizer", choices=("address", "thread"), default="address")
+    parser.add_argument("--skip-relaunch-probe", action="store_true",
+                        help="Skip relaunch-test-build and sparkle-relaunch while keeping sparkle-update")
     options = parser.parse_args()
     suffix = f"-{options.mode}" if options.stage == "engine" and options.mode != "all" else ""
     if options.stage == "engine-shard":
@@ -834,8 +836,9 @@ def main() -> int:
                     # included (#3917). The budget keeps the 40-minute shipping job safe. See
                     # Notebook/Verification/Sparkle_Relaunch_Probe.md. Its test app is built last, when the
                     # candidate is already archived.
-                    if not checks.run("relaunch-test-build",
-                                      ["bash", "scripts/build-relaunch-test-app.sh"]):
+                    if not options.skip_relaunch_probe and not checks.run(
+                        "relaunch-test-build", ["bash", "scripts/build-relaunch-test-app.sh"]
+                    ):
                         checks.run("sparkle-relaunch", [
                             sys.executable, "scripts/probe-sparkle-relaunch.py",
                             "--evidence", str(checks.directory / "sparkle-relaunch"),

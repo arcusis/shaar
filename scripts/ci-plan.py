@@ -111,6 +111,29 @@ def needs_shipping_probe_guard(paths: list[str] | None) -> bool:
     )
 
 
+def updater_path(path: str) -> bool:
+    """Files that affect Sparkle updates, relaunch packaging, or the relaunch probe itself."""
+    if path in {
+        "Sources/ArcusisBrowser/AppUpdater.swift",
+        "Sources/BrowserCore/UpdateFeed.swift",
+        "scripts/bundle-app.sh",
+        "Package.swift",
+        "Package.resolved",
+    }:
+        return True
+    name = Path(path).name.lower()
+    return path.startswith("scripts/") and ("sparkle" in name or "relaunch" in name)
+
+
+def needs_relaunch_probe(paths: list[str] | None, event: str, ref: str) -> bool:
+    """Run the relaunch probe on nightly, manual, production pushes, or updater file changes."""
+    if event in {"schedule", "workflow_dispatch"} or (event == "push" and ref == "refs/heads/production"):
+        return True
+    if paths is None:
+        return True
+    return any(updater_path(path) for path in paths)
+
+
 def needs_abi_contract(paths: list[str] | None) -> bool:
     """Run the pinned engine contract for ABI inputs and changes to the guard itself."""
     guard_paths = {
@@ -211,6 +234,7 @@ def main() -> int:
     shipping_guard = (name in {"pull_request", "workflow_dispatch", "merge_group", "push"} and not draft
                       and needs_shipping_probe_guard(paths))
     abi_contract = name in {"pull_request", "merge_group", "push"} and needs_abi_contract(paths)
+    relaunch_probe = needs_relaunch_probe(paths, name, ref)
     reuse = reuses_queue_run(name, ref, queue_verified)
     if reuse:
         full, website, abi_contract, shipping_guard = False, False, False, False
@@ -226,6 +250,7 @@ def main() -> int:
         output.write(f"queue_verified={str(reuse).lower()}\n")
         output.write(f"shipping_guard={str(shipping_guard).lower()}\n")
         output.write(f"abi_contract={str(abi_contract).lower()}\n")
+        output.write(f"relaunch_probe={str(relaunch_probe).lower()}\n")
         output.write(f"engine_probes={','.join(runners)}\n")
         output.write(f"xcode_runner={runner}\n")
     with step_summary.open("a") as output:
@@ -234,7 +259,7 @@ def main() -> int:
             ("PR quick checks", quick), ("Full native pipeline", full), ("Verified queue run", reuse),
             ("Draft pull request", draft), ("Baseline", f"`{base}`"), ("Runner", f"`{runner}`"),
             ("Xcode", "Runner image" if fork else f"{xcode.version} ({xcode.build})"),
-            ("Website", website), ("Swift CodeQL", swift), ("Probe repetitions", f"{iterations} (private/Quit ≥ 3)"),
+            ("Website", website), ("Relaunch probe", relaunch_probe), ("Swift CodeQL", swift), ("Probe repetitions", f"{iterations} (private/Quit ≥ 3)"),
             ("Standalone probes", ", ".join(runners) or "none"),
             ("Blocked probes", ", ".join(blocked_runners()) or "none"),
         ):

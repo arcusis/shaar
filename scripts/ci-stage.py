@@ -204,17 +204,23 @@ def swift_test_passes(serial_timing_tests: tuple[str, ...] = SERIAL_TIMING_TESTS
 
 TEST_PASSES = swift_test_passes()
 
-# About half the discovered cases. Use one expression and its complement so new
-# suites (including free functions and new modules) cannot fall between shards.
-UNIT_FILTER = r"^BrowserAppTests[./][A-P]"
+# Partition discovered cases across three Macs by measured test duration using
+# disjoint regex slices and their exact complement so new suites (including free
+# functions and new modules) can never fall between shards.
+UNIT_SHARDS = ("1", "2", "3")
+UNIT_FILTER_1 = r"^BrowserAppTests[./][A-I]"
+UNIT_FILTER_2 = r"^BrowserAppTests[./][J-S]"
+UNIT_FILTER_1_OR_2 = r"^BrowserAppTests[./][A-S]"
 
 
 def unit_passes(shard: str) -> tuple[SwiftPass, ...]:
     main, focus, timing = TEST_PASSES
     if shard == "1":
-        return main._replace(selection=[*main.selection, "--filter", UNIT_FILTER]), focus
+        return main._replace(selection=[*main.selection, "--filter", UNIT_FILTER_1]), focus
     if shard == "2":
-        return main._replace(selection=[*main.selection, "--skip", UNIT_FILTER]), timing
+        return main._replace(selection=[*main.selection, "--filter", UNIT_FILTER_2]), timing
+    if shard == "3":
+        return (main._replace(selection=[*main.selection, "--skip", UNIT_FILTER_1_OR_2]),)
     raise ValueError(f"Unknown unit shard: {shard}")
 
 
@@ -343,7 +349,7 @@ def merge_unit_profiles(directory: Path) -> None:
     if products not in (list(SPLIT_TEST_TARGETS), ["ArcusisBrowserPackageTests"]):
         raise ValueError("Incomplete set of coverage products")
     profiles = []
-    for shard in ("1", "2"):
+    for shard in UNIT_SHARDS:
         metadata = load_coverage_metadata(shards / shard / "metadata.json", f"shard {shard}")
         if metadata != unit_metadata(shard, products):
             raise ValueError(f"Coverage metadata mismatch for shard {shard}")
@@ -752,7 +758,7 @@ def main() -> int:
         "scale-benchmark", "dead-code"))
     parser.add_argument("--reuse-local-bundle", dest="reuse_local", action="store_true")
     parser.add_argument("--shard", choices=engine_shards(10) + private_shards(10), default="engine-1")
-    parser.add_argument("--unit-shard", choices=("all", "1", "2"), default="all")
+    parser.add_argument("--unit-shard", choices=("all", *UNIT_SHARDS), default="all")
     parser.add_argument("--visual-shard", choices=("all", *VISUAL_SHARDS), default="all")
     parser.add_argument("--mode", choices=("all", *ENGINE_MODES), default="all")
     parser.add_argument("--iterations", type=int, choices=range(1, 11), default=1)
@@ -776,7 +782,7 @@ def main() -> int:
         if options.stage == "swift-compile":
             build_debug_tests(checks, "build")
         elif options.stage == "unit":
-            if not test_commands(checks, shard=options.unit_shard) and options.unit_shard != "1":
+            if not test_commands(checks, shard=options.unit_shard) and options.unit_shard in ("all", "3"):
                 checks.run("sidebar-dnd-restart", [sys.executable, "scripts/sidebar-dnd-probe.py",
                            "--skip-build", "--enable-code-coverage"])
         elif options.stage == "abi-contract":

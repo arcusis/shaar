@@ -1613,20 +1613,61 @@ class SupplyChainTests(unittest.TestCase):
 class SwiftCoverageTests(unittest.TestCase):
     def test_queue_partitions_only_the_main_pass_and_runs_each_serial_pass_once(self):
         main, focus, timing = STAGES.TEST_PASSES
-        first, second = STAGES.unit_passes("1"), STAGES.unit_passes("2")
-        self.assertEqual(first[1:] + second[1:], (focus, timing))
-        for passes, flag in ((first, "--filter"), (second, "--skip")):
-            self.assertEqual(passes[0].selection, [*main.selection, flag, STAGES.UNIT_FILTER])
+        first, second, third = STAGES.unit_passes("1"), STAGES.unit_passes("2"), STAGES.unit_passes("3")
+        self.assertEqual(first[1:] + second[1:] + third[1:], (focus, timing))
+        expected = (
+            (first, "--filter", STAGES.UNIT_FILTER_1),
+            (second, "--filter", STAGES.UNIT_FILTER_2),
+            (third, "--skip", STAGES.UNIT_FILTER_1_OR_2),
+        )
+        for passes, flag, pattern in expected:
+            self.assertEqual(passes[0].selection, [*main.selection, flag, pattern])
             self.assertEqual(passes[0].environment, main.environment)
         with self.assertRaises(ValueError):
-            STAGES.unit_passes("3")
+            STAGES.unit_passes("4")
+
+    def test_three_unit_shards_partition_every_test_identifier_exactly_once(self):
+        samples = [
+            "BrowserAppTests.AlphaTests/testOne",
+            "BrowserAppTests/InspectorTests.testTwo",
+            "BrowserAppTests.JumpTests/testThree",
+            "BrowserAppTests/SidebarTests.testFour",
+            "BrowserAppTests.TabTests/testFive",
+            "BrowserAppTests/freeFunctionTest",
+            "BrowserCoreTests.UpdateFeedTests/testParse",
+            "ShaarVerificationTests/PrivateWindowTests.testIsolation",
+            "ShaarCLITests.CLITests/testArgs",
+            "ShaarAgentProtocolTests.ProtocolTests/testFrame",
+            "ShaarEngineABITests.ABITests/testVersion",
+            "FutureModuleTests.BrandNewSuite/testCase",
+        ]
+        for directory in (ROOT / "Tests").iterdir():
+            if directory.is_dir() and directory.name in STAGES.SPLIT_TEST_TARGETS:
+                for swift_file in sorted(directory.glob("*.swift")):
+                    samples.append(f"{directory.name}.{swift_file.stem}/testCase")
+        f1 = re.compile(STAGES.UNIT_FILTER_1)
+        f2 = re.compile(STAGES.UNIT_FILTER_2)
+        f12 = re.compile(STAGES.UNIT_FILTER_1_OR_2)
+        counts = {"1": 0, "2": 0, "3": 0}
+        for sample in samples:
+            owners = []
+            if f1.search(sample):
+                owners.append("1")
+            if f2.search(sample):
+                owners.append("2")
+            if not f12.search(sample):
+                owners.append("3")
+            self.assertEqual(len(owners), 1, f"{sample} matched shards {owners}")
+            counts[owners[0]] += 1
+        for shard, count in counts.items():
+            self.assertGreater(count, 0, f"shard {shard} is empty")
 
     def test_merge_requires_both_profiles_per_shard_and_maps_for_every_target(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GITHUB_SHA="a" * 40,
                                                              CI_TOOLCHAIN_ID="b" * 64):
             root = Path(tmp)
             products = list(STAGES.SPLIT_TEST_TARGETS)
-            for shard in ("1", "2"):
+            for shard in ("1", "2", "3"):
                 directory = root / "shards" / shard
                 directory.mkdir(parents=True)
                 metadata = STAGES.unit_metadata(shard, products)
@@ -1639,7 +1680,8 @@ class SwiftCoverageTests(unittest.TestCase):
             with patch.object(STAGES, "export_coverage") as export:
                 STAGES.merge_unit_profiles(root)
                 profiles = [root / "shards" / name for name in (
-                    "1/tests.profdata", "1/isolated-focus.profdata", "2/tests.profdata", "2/serial-timing.profdata")]
+                    "1/tests.profdata", "1/isolated-focus.profdata", "2/tests.profdata",
+                    "2/serial-timing.profdata", "3/tests.profdata")]
                 export.assert_called_once_with(root / "coverage.json", profiles, maps)
                 for path in profiles + maps:
                     path.unlink()

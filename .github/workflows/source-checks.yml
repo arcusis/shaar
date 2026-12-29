@@ -25,6 +25,10 @@ on:
         description: Repetitions per mode (1-10; private/Quit minimum 3)
         type: number
         default: 1
+      split_unit_tests:
+        description: Split Swift unit tests across three Macs (as in the merge queue)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -306,6 +310,7 @@ jobs:
     with:
       base_sha: ${{ needs.plan.outputs.base }}
       runner: ${{ needs.plan.outputs.xcode_runner }}
+      split_unit_tests: ${{ github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.split_unit_tests) }}
 
   coverage:
     name: Coverage gate

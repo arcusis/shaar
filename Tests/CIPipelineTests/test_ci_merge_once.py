@@ -105,7 +105,9 @@ class QueueRunReleaseGateTests(unittest.TestCase):
         with patch.object(RELEASE_CI, "api", side_effect=responses), self.assertRaises(ValueError):
             RELEASE_CI.require_source_checks("arcusis/shaar", REVISION)
         build = (ROOT / ".github/workflows/ci-build.yml").read_text()
-        self.assertIn("name: " + RELEASE_CI.FULL_PIPELINE_JOB.split(" / ")[1] + "${{ matrix.shard != 'all'", build)
+        self.assertIn("name: " + RELEASE_CI.FULL_PIPELINE_JOB.split(" / ")[1] + "${{ matrix.shard != 'all' && format(' ({0}/3)', matrix.shard)", build)
+        self.assertIn('inputs.split_unit_tests && \'["1","2","3"]\'', build)
+        self.assertIn("unit-profiles-${{ github.run_id }}-3", build)
 
     def test_reduced_production_push_alone_does_not_satisfy_source_checks(self):
         responses = [{"workflow_runs": []}, {"workflow_runs": [push_run()]}, jobs("CI required", "Shipping bundle")]

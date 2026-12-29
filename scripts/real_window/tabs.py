@@ -11,10 +11,15 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 import contextlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
 import time
 
 from browser import AddressLost, Browser, BrowserError
 from desktop import center, wait_until, walk
+import site_server
 from steps import Case
 
 
@@ -97,6 +102,91 @@ def typing_again(case: Case) -> Iterator[None]:
     finally:
         case.browser.lost_addresses = None
         check_addresses(case, map(str, lost))
+
+
+def write_sleepable_page(case: Case, name: str, *, filename: str | None = None, with_tune: bool = False) -> Path:
+    """Writes a local file:// HTML page that can sleep and still reports to the loopback site.
+
+    The loopback site is a development host, so Debugging.keepsAwake keeps its tabs awake by design (#4534).
+    A local HTML document can sleep and still report load, mousemove, and state to the same server.
+    """
+    file = case.path(filename or f"{name}.html").resolve()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    head = (
+        "<!DOCTYPE html>\n"
+        "<html lang=\"en\">\n"
+        "<meta charset=\"utf-8\">\n"
+        f"<title>Page {name}</title>\n"
+        "<link rel=\"icon\" href=\"data:,\">\n"
+    )
+    if with_tune:
+        shutil.copyfile(site_server.PAGES / "audible-clip.webm", file.parent / "audible-clip.webm")
+        style = (
+            "<style>\n"
+            "  body { margin: 24px; background: rgb(224, 96, 16); font: 24px system-ui; }\n"
+            "  #clip { display: block; width: 480px; height: 270px; background: #000; }\n"
+            "</style>\n"
+        )
+        body = (
+            f"<h1 id=\"heading\">Page {name}</h1>\n"
+            "<video id=\"clip\" src=\"audible-clip.webm\" loop playsinline disablepictureinpicture></video>\n"
+            "<script>\n"
+            "  const clip = document.getElementById('clip');\n"
+            "  clip.addEventListener('click', () => clip.paused ? clip.play() : clip.pause());\n"
+            "</script>\n"
+        )
+    else:
+        style = ""
+        body = f"<h1 id=\"heading\">Page {name}</h1>\n"
+    report_url = json.dumps(f"{case.site.origin}/report")
+    page_name = json.dumps(name)
+    script = f"""<script>
+  function box(element) {{
+    const {{ x, y, width, height }} = element.getBoundingClientRect();
+    return {{ x, y, width, height }};
+  }}
+  function pageState(includeBoxes = true) {{
+    const video = document.querySelector('video');
+    const state = {{
+      hidden: document.hidden,
+      video: video && {{
+        paused: video.paused, muted: video.muted, volume: video.volume, time: video.currentTime,
+        duration: video.duration, seeking: video.seeking, readyState: video.readyState,
+        error: video.error && video.error.message,
+        width: video.videoWidth, height: video.videoHeight,
+        frames: video.webkitDecodedFrameCount ?? video.getVideoPlaybackQuality?.().totalVideoFrames,
+        audioBytes: video.webkitAudioDecodedByteCount,
+      }},
+    }};
+    if (includeBoxes) {{
+      state.boxes = Object.fromEntries([...document.querySelectorAll('[id]')].map(e => [e.id, box(e)]));
+    }}
+    return state;
+  }}
+  function report(event, data = {{}}) {{
+    navigator.sendBeacon({report_url}, JSON.stringify({{
+      page: {page_name}, event, data, at: Date.now() / 1000, state: pageState(event !== 'mousemove'),
+    }}));
+  }}
+  addEventListener('mousemove', event => report('mousemove', {{
+    x: event.clientX, y: event.clientY, trusted: event.isTrusted, target: event.target.id || event.target.localName,
+  }}), {{ capture: true, passive: true }});
+  addEventListener('load', () => report('load'));
+  setInterval(() => report('state'), 250);
+</script>
+</html>
+"""
+    file.write_text(head + style + body + script, encoding="utf-8")
+    return file
+
+
+def open_sleepable_page(case: Case, name: str, *,
+                        filename: str | None = None, with_tune: bool = False) -> dict:
+    """Writes a sleepable local page, opens it via macOS LaunchServices, and waits until it loads."""
+    file = write_sleepable_page(case, name, filename=filename, with_tune=with_tune)
+    started = time.monotonic()
+    subprocess.run(["open", "-a", case.browser.app, file], check=True)
+    return case.browser.loaded_state(name, started)
 
 
 def open_tabs(case: Case, names: Iterable[str]) -> None:

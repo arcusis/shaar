@@ -20,7 +20,7 @@ from evidence import Evidence
 from scenarios.temporary_pages import LEFT, SLEEP_MINUTES, drag_to_window, is_beside, side_by_side
 from site_controls import click_entry, open_panel
 from steps import Case, run_cases, with_new_profile
-from tabs import click_tabs, quit_app, row
+from tabs import click_tabs, open_sleepable_page, quit_app, row
 
 
 TUNE, NEXT, FRONT, TARGET = "tune", "next", "front", "target"
@@ -109,8 +109,11 @@ def press_in_player(case: Case, wanted: str, where: str = "") -> None:
         raise BrowserError(f"{wanted} was not pressed")
 
 
-def play_and_mute(case: Case) -> None:
-    case.browser.open(f"/tune.html?name={TUNE}", TUNE, "l")
+def play_and_mute(case: Case, *, sleepable: bool = False) -> None:
+    if sleepable:
+        open_sleepable_page(case, TUNE, with_tune=True)
+    else:
+        case.browser.open(f"/tune.html?name={TUNE}", TUNE, "l")
     start(case, TUNE)
     case.check("control: the sound is heard before Mute", heard(case), case.desktop.sounding())
     case.browser.open(f"/titled.html?name={FRONT}", FRONT)
@@ -209,7 +212,7 @@ def sleeping_tab(case: Case) -> None:
     subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"],
                     "settingsSleepTimeoutMinutes", "-int", str(SLEEP_MINUTES)], check=True)
     case.browser.launch()
-    play_and_mute(case)
+    play_and_mute(case, sleepable=True)
     click_tabs(case, TUNE)
     case.browser.click_page(TUNE, "clip")
     if not wait_until(lambda: video(case, TUNE)["paused"], 5):

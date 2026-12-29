@@ -23,7 +23,7 @@ from evidence import Evidence
 from page_engine import CHROMIUM, WEBKIT, check_engine, open_ordinary, open_player, page_url, with_player_site
 from scenarios.save_and_open import shows_colour
 from steps import Case, run_cases, with_new_profile
-from tabs import CLOSE_BUTTON, ROW, quit_app, row
+from tabs import CLOSE_BUTTON, ROW, quit_app, row, row_with
 
 
 FRONT, BEHIND = "front", "behind"
@@ -36,6 +36,8 @@ WAIT_SECONDS = 4
 IN_FRONT = "[document.visibilityState, document.hasFocus()]"
 ENGINE_LETS_GO = 45  # Seconds. The engine ends it 30 seconds after the last command.
 SLEEP_MINUTES = 5
+EXAMPLE_TITLE = "Example Domain"
+EXAMPLE_TRIES = 3
 
 
 def page(case: Case, name: str) -> str:
@@ -385,15 +387,31 @@ def fullscreen(case: Case) -> None:
     check_window_in_use(case, window, "the window that waited for the end of fullscreen")
 
 
+def open_example_tab(case: Case) -> bool:
+    """Loads example.com with retries so a transient network hiccup does not fail the sleep test."""
+    url = f"https://example.com/?name={BEHIND}"
+    for _ in range(EXAMPLE_TRIES):
+        case.browser.enter_address(url, "l")
+        if wait_until(lambda: any(EXAMPLE_TITLE in node.get("label", "") for node in case.browser.elements(ROW)),
+                      15, 0.5):
+            return True
+    return False
+
+
 def sleeping(case: Case) -> None:
     quit_app(case)
     subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"],
                     "settingsSleepTimeoutMinutes", "-int", str(SLEEP_MINUTES)], check=True)
     case.browser.launch()
-    tool, behind, _ = two_tabs(case)
+    if not open_example_tab(case):
+        case.not_tested("a tab that sleeps can be used", "example.com did not load")
+        return
+    case.browser.open(f"/titled.html?name={FRONT}", FRONT)
+    tool = AgentTool(case.browser)
+    behind = tool.tab(BEHIND)
 
     def sleeps() -> bool:
-        return "Sleeping" in row(case, BEHIND)["label"]
+        return "Sleeping" in row_with(case, EXAMPLE_TITLE)["label"]
 
     if not wait_until(sleeps, (SLEEP_MINUTES + 4) * 60, 5):
         case.not_tested("a tab that sleeps can be used", "the tab did not go to sleep")
@@ -401,11 +419,16 @@ def sleeping(case: Case) -> None:
     case.look("asleep")
     started = time.monotonic()
     answer = tool.reply("eval", "--tab", behind, "1 + 1")
-    case.check("a tab that sleeps can be used", answer.get("result", {}).get("value") == 2,
+    used = answer.get("result", {}).get("value") == 2
+    case.check("a tab that sleeps can be used", used,
                {"answer": answer, "seconds": round(time.monotonic() - started, 1)})
     case.check("it is awake", wait_until(lambda: not sleeps(), 5))
+    title = tool.value(behind, "document.title") if used else None
+    row_text = next((node.get("label", "") for node in case.browser.elements(ROW)
+                     if EXAMPLE_TITLE in node.get("label", "")), "")
+    case.check("the real page came back after waking",
+               EXAMPLE_TITLE in row_text and title == EXAMPLE_TITLE, {"row": row_text, "title": title})
     check_still_in_front(case, "the user still sees the other tab after it woke")
-
 
 def check_question(case: Case, tool: AgentTool, tab: str) -> None:
     tool.value(tab, ASK)

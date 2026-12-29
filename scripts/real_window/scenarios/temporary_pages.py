@@ -20,7 +20,7 @@ from scenarios.pdf_viewer import drawn_sheet
 from scenarios.save_and_open import LOCAL_COLOUR, shows_colour
 from scenarios.session import RESTORE, choose_menu, find
 from steps import Case, run_cases, wait_for_control, with_new_profile
-from tabs import click_tabs, quit_app, row, titles, window_of_tab, window_rows
+from tabs import click_tabs, open_sleepable_page, quit_app, row, titles, window_of_tab, window_rows
 
 
 OPENER, KEPT = "opener", "kept"
@@ -258,7 +258,7 @@ def outlives_sleep(case: Case) -> None:
                     "settingsSleepTimeoutMinutes", "-int", str(SLEEP_MINUTES)], check=True)
     case.browser.launch()
     open_opener(case)
-    case.browser.open("/titled.html?name=sleeper", "sleeper")
+    open_sleepable_page(case, "sleeper")
     click_tabs(case, OPENER)
     if not open_temporary(case):
         return

@@ -44,7 +44,8 @@ class AgentTool:
     def tab(self, page: str) -> str:
         """The id of the tab with this test page."""
         found = wait_until(lambda: next((tab["id"] for tab in self.ask("tab", "list")
-                                         if f"name={page}" in tab["url"]), None), 10, 0.5)
+                                         if f"name={page}" in tab["url"]
+                                         or tab.get("title") == f"Page {page}"), None), 10, 0.5)
         if not found:
             raise BrowserError(f"shaar tab list has no tab with {page}")
         return found

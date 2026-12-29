@@ -631,5 +631,131 @@ class SettingTests(unittest.TestCase):
                 self.assertEqual(app.knows_setting(own.SETTING), expected)
 
 
+
+class RunCommandRetryTests(unittest.TestCase):
+    def _run(self, player, outcomes, *, field_opens=True):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        ev = evidence.Evidence(Path(directory.name))
+        app = mock.Mock()
+        app.window.return_value = {"frame": FRAME}
+        field_state = {"open": False, "value": ""}
+
+        def element(name):
+            if name == "command-search" and field_state["open"]:
+                return {"value": field_state["value"]}
+            return None
+
+        def key(name, modifiers=""):
+            if modifiers == "cmd" and name in ("l", "t"):
+                field_state["open"] = field_opens
+                field_state["value"] = ""
+            elif name == "escape":
+                field_state["open"] = False
+                field_state["value"] = ""
+
+        def type_text(text):
+            if field_state["open"]:
+                field_state["value"] += text
+
+        app.element.side_effect = element
+        app.desktop.key.side_effect = key
+        app.desktop.type.side_effect = type_text
+
+        case = mock.MagicMock(browser=app, desktop=app.desktop, evidence=ev, name="cmd-case")
+        case.check.side_effect = lambda name, passed, detail="": ev.check("cmd-case", name, passed, detail)
+        case.save.side_effect = lambda name, value: ev.save("cmd-case", name, value)
+        case.path.side_effect = lambda name: ev.path("cmd-case", name)
+
+        view = mock.MagicMock(home=HOME, player=player)
+        view.enter.return_value = True
+        view.is_fullscreen.return_value = False
+        view.restored.return_value = True
+        view.check.side_effect = lambda name, passed, detail="": ev.check("cmd-case", name, passed, detail)
+        view.not_tested.side_effect = lambda name, detail="": ev.not_tested("cmd-case", name, detail)
+
+        attempt_index = {"value": -1}
+
+        def enter_side_effect(label):
+            attempt_index["value"] += 1
+            return True
+
+        view.enter.side_effect = enter_side_effect
+
+        def events(_, event, since=0):
+            asked_n, refused_n = outcomes[attempt_index["value"]]
+            if event == "asks for fullscreen again":
+                return [{"data": {}}] * asked_n
+            if event == "fullscreen refused":
+                return [{"data": {"message": "no activation"}}] * refused_n
+            return []
+
+        view.site.events.side_effect = events
+
+        with (mock.patch.object(own, "started", return_value=view),
+              mock.patch.object(own, "HOLD_SECONDS", 0),
+              mock.patch("time.sleep"),
+              contextlib.redirect_stdout(io.StringIO())):
+            own.run_command(player, "l", case)
+        return ev, view, app, ev.path("cmd-case", "command-retries.json")
+
+    def test_asks_again_retries_on_missed_activation_and_stops_on_success(self):
+        ev, view, app, retries_file = self._run(own.ASKS_AGAIN, [(1, 1), (1, 0), (1, 0)])
+        self.assertEqual([call.args[0] for call in view.enter.call_args_list], ["Command-L", "Command-L (try 2)"])
+        escapes = [call for call in app.desktop.key.call_args_list if call.args == ("escape",)]
+        self.assertEqual(len(escapes), 1)
+        names = [item.name for item in ev.checks]
+        self.assertEqual(len(names), len(set(names)), f"duplicate checks emitted: {names}")
+        self.assertEqual(names, [
+            "Command-L opens the address field",
+            "Command-L ends the fullscreen",
+            "Command-L leaves the browser window as it was",
+            "typing goes to the field after Command-L",
+            "the page asked for fullscreen again in between",
+        ])
+        self.assertTrue(all(item.status == evidence.PASS for item in ev.checks))
+        self.assertTrue(retries_file.is_file())
+        saved = json.loads(retries_file.read_text(encoding="utf-8"))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["attempt"], 1)
+        self.assertEqual(saved[0]["asked"], 1)
+
+    def test_asks_again_falls_back_to_not_tested_after_three_misses(self):
+        ev, view, app, retries_file = self._run(own.ASKS_AGAIN, [(1, 1), (0, 0), (1, 1)])
+        self.assertEqual([call.args[0] for call in view.enter.call_args_list],
+                         ["Command-L", "Command-L (try 2)", "Command-L (try 3)"])
+        escapes = [call for call in app.desktop.key.call_args_list if call.args == ("escape",)]
+        self.assertEqual(len(escapes), 2)
+        names = [item.name for item in ev.checks]
+        self.assertEqual(len(names), len(set(names)), f"duplicate checks emitted: {names}")
+        statuses = {item.name: item.status for item in ev.checks}
+        self.assertEqual(statuses["the page asked for fullscreen again in between"], evidence.NOT_TESTED)
+        self.assertEqual(statuses["Command-L opens the address field"], evidence.PASS)
+        self.assertTrue(retries_file.is_file())
+        saved = json.loads(retries_file.read_text(encoding="utf-8"))
+        self.assertEqual([entry["attempt"] for entry in saved], [1, 2])
+
+    def test_asks_again_without_miss_writes_no_retries_file(self):
+        ev, view, app, retries_file = self._run(own.ASKS_AGAIN, [(1, 0)])
+        self.assertEqual([call.args[0] for call in view.enter.call_args_list], ["Command-L"])
+        self.assertFalse(retries_file.exists())
+        self.assertTrue(all(item.status == evidence.PASS for item in ev.checks))
+
+    def test_plain_command_does_not_retry(self):
+        ev, view, app, retries_file = self._run(own.DIV, [(0, 0)])
+        self.assertEqual([call.args[0] for call in view.enter.call_args_list], ["Command-L"])
+        self.assertFalse(retries_file.exists())
+        self.assertEqual(len(ev.checks), 4)
+        self.assertTrue(all(item.status == evidence.PASS for item in ev.checks))
+
+    def test_asks_again_does_not_retry_when_an_app_check_fails(self):
+        with mock.patch.object(own, "wait_until", lambda ask, *_: ask()):
+            ev, view, app, retries_file = self._run(own.ASKS_AGAIN, [(1, 1), (1, 0)], field_opens=False)
+        self.assertEqual([call.args[0] for call in view.enter.call_args_list], ["Command-L"])
+        self.assertFalse(retries_file.exists())
+        statuses = {item.name: item.status for item in ev.checks}
+        self.assertEqual(statuses["Command-L opens the address field"], evidence.FAIL)
+        self.assertEqual(statuses["the page asked for fullscreen again in between"], evidence.NOT_TESTED)
+
 if __name__ == "__main__":
     unittest.main()

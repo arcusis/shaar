@@ -230,5 +230,62 @@ class AgentTabsTests(unittest.TestCase):
                          [("agent tabs / the app contains the tool shaar", "fail")])
 
 
+
+class SleepingTabTests(unittest.TestCase):
+    def _run_sleeping(self, *, load_rows, title_after_wake="Example Domain", row_after_wake="Example Domain"):
+        with tempfile.TemporaryDirectory() as directory:
+            app = mock.Mock(desktop=fake_desktop(), pid=7, info={"CFBundleIdentifier": "org.example.shaar"})
+            rows_iter = iter(load_rows)
+            app.elements.side_effect = lambda *_: next(rows_iter, [{"label": row_after_wake}])
+            case = steps.Case(app, evidence.Evidence(Path(directory)), "case")
+            case.look = mock.Mock()
+            tool = mock.Mock(spec=AgentTool)
+            tool.tab.return_value = "tab-behind"
+            tool.reply.return_value = {"result": {"value": 2}}
+            tool.value.return_value = title_after_wake
+            sleep_labels = iter(["Example Domain, Sleeping", row_after_wake])
+
+            with (mock.patch.object(scenario, "quit_app"),
+                  mock.patch.object(scenario.subprocess, "run"),
+                  mock.patch.object(scenario, "AgentTool", return_value=tool),
+                  mock.patch.object(scenario, "row_with", side_effect=lambda *_: {"label": next(sleep_labels)}),
+                  mock.patch.object(scenario, "wait_until", side_effect=lambda ask, *_: ask()),
+                  mock.patch.object(scenario, "check_still_in_front"),
+                  mock.patch("time.sleep")):
+                scenario.sleeping(case)
+            return app, tool, {item.name: item.status for item in case.evidence.checks}
+
+    def test_example_tab_retries_and_succeeds_on_second_try(self):
+        app, tool, checks = self._run_sleeping(load_rows=[[{"label": "New Tab"}], [{"label": "Example Domain"}]])
+        self.assertEqual(app.enter_address.call_args_list, [
+            mock.call("https://example.com/?name=behind", "l"),
+            mock.call("https://example.com/?name=behind", "l"),
+        ])
+        app.open.assert_called_once_with("/titled.html?name=front", "front")
+        tool.tab.assert_called_once_with("behind")
+        self.assertEqual(checks, {
+            "a tab that sleeps can be used": evidence.PASS,
+            "it is awake": evidence.PASS,
+            "the real page came back after waking": evidence.PASS,
+        })
+
+    def test_sleeping_marks_not_tested_after_three_failed_loads(self):
+        app, tool, checks = self._run_sleeping(
+            load_rows=[[{"label": "New Tab"}], [{"label": "New Tab"}], [{"label": "New Tab"}]])
+        self.assertEqual(len(app.enter_address.call_args_list), 3)
+        app.open.assert_not_called()
+        tool.tab.assert_not_called()
+        self.assertEqual(checks, {"a tab that sleeps can be used": evidence.NOT_TESTED})
+
+    def test_sleeping_fails_when_error_page_returns_after_waking(self):
+        _, _, checks = self._run_sleeping(
+            load_rows=[[{"label": "Example Domain"}]],
+            title_after_wake="This site can't be reached",
+            row_after_wake="This site can't be reached",
+        )
+        self.assertEqual(checks["a tab that sleeps can be used"], evidence.PASS)
+        self.assertEqual(checks["it is awake"], evidence.PASS)
+        self.assertEqual(checks["the real page came back after waking"], evidence.FAIL)
+
 if __name__ == "__main__":
     unittest.main()

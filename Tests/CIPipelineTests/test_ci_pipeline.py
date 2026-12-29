@@ -2179,7 +2179,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertEqual(engine_shards(1), ["engine-1", "engine-2", "engine-3", "engine-4"])
         for iterations in range(1, 11):
             private = private_shards(iterations)
-            self.assertEqual(len(private), min(4, max(3, iterations)))
+            self.assertEqual(len(private), 1 if iterations <= 3 else min(4, (iterations + 2) // 3))
             for shard in private:
                 self.assertEqual([mode for mode, _ in shard_modes(shard, iterations)], ["private-window"])
                 self.assertEqual(shard_runners(shard, iterations, []), [])

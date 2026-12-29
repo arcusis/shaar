@@ -465,16 +465,24 @@ def run_basic_browsing(checks: Commands, *, reuse_local: bool = False) -> None:
 def run_probe_iterations(checks: Commands, mode: str, iterations: range) -> None:
     environment = dict(os.environ, SHAAR_PROBE_TIMEOUT_SCALE="3", ARCUSIS_PRIVATE_WINDOW_CI="1")
     for iteration in iterations:
-        flags = [] if mode == "baseline" else [f"--{mode}"]
+        if mode == "baseline":
+            flags = []
+        elif mode == "private-window":
+            flags = ["--private-window", "--private-only"]
+        elif mode == "private-window-combined":
+            flags = ["--private-window"]
+        else:
+            flags = [f"--{mode}"]
+        is_private = mode in {"private-window", "private-window-combined"}
         proof = ROOT / "build/private-window-evidence"
-        if mode == "private-window" and proof.exists():
+        if is_private and proof.exists():
             shutil.rmtree(proof)
         # Only the normal Find setup inside the fixture may retry, never a probe iteration.
         name = f"{mode}-{iteration}"
         checks.run(name, [sys.executable, "scripts/engine_fixture.py", *flags],
                    env=dict(environment, SHAAR_RETRY_DIRECTORY=str(checks.directory), SHAAR_RETRY_PROBE=name))
-        if mode == "private-window" and proof.is_dir():
-            shutil.copytree(proof, checks.directory / f"private-window-{iteration}")
+        if is_private and proof.is_dir():
+            shutil.copytree(proof, checks.directory / f"{mode}-{iteration}")
 
 
 def publish_engine_shards(iterations: int) -> None:
@@ -517,10 +525,15 @@ def run_probe_runner(checks: Commands, name: str) -> None:
     checks.run(f"runner-{name}", command)
 
 
-def run_engine_shard(checks: Commands, shard: str, iterations: int, runners: list[str] | None = None) -> None:
+def run_engine_shard(
+    checks: Commands, shard: str, iterations: int, runners: list[str] | None = None,
+    *, include_combined_private: bool = False,
+) -> None:
     require_hosted_mac()
-    modes = shard_modes(shard, iterations)
-    assigned_runners = shard_runners(shard, iterations, runners or [])
+    modes = shard_modes(shard, iterations, include_combined_private=include_combined_private)
+    assigned_runners = shard_runners(
+        shard, iterations, runners or [], include_combined_private=include_combined_private
+    )
     restore_bundle(ROOT, ROOT / "build/ci/engine-build")
     if checks.run("verification-signature", ["codesign", "--verify", "--deep", "--strict", "--verbose=2",
                                             f"build/{BUNDLE_NAME}"]):
@@ -745,6 +758,8 @@ def main() -> int:
     parser.add_argument("--iterations", type=int, choices=range(1, 11), default=1)
     parser.add_argument("--runners", type=parse_runner_names, default=[],
                         help="comma separated standalone probe runners selected by changed paths")
+    parser.add_argument("--include-combined-private", action="store_true",
+                        help="Also schedule the combined private-plus-general probe (nightly)")
     parser.add_argument("--sanitizer", choices=("address", "thread"), default="address")
     options = parser.parse_args()
     suffix = f"-{options.mode}" if options.stage == "engine" and options.mode != "all" else ""
@@ -775,7 +790,10 @@ def main() -> int:
         elif options.stage == "engine-build":
             build_engine_bundle(checks, options.iterations)
         elif options.stage == "engine-shard":
-            run_engine_shard(checks, options.shard, options.iterations, options.runners)
+            run_engine_shard(
+                checks, options.shard, options.iterations, options.runners,
+                include_combined_private=options.include_combined_private,
+            )
         elif options.stage == "basic-browsing":
             run_basic_browsing(checks, reuse_local=getattr(options, "reuse_local", False))
         elif options.stage == "debug-tests":

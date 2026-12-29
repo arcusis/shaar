@@ -552,6 +552,7 @@ jobs:
       shards: ${{ needs.engine-bundle.outputs.shards }}
       runners: ${{ needs.plan.outputs.engine_probes }}
       bundle_toolchain: ${{ needs.engine-bundle.outputs.toolchain }}
+      include_combined_private: ${{ github.event_name == 'schedule' }}
 
   private-probes:
     name: Private-window probes

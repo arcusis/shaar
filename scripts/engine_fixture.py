@@ -1139,6 +1139,8 @@ def argument_parser():
     parser.add_argument("--probe-phase", choices=("initial", "restart"),
                         help="Run one half of a baseline or private-window probe using a transferred profile")
     parser.add_argument("--probe-root", help="Marked temporary root used by a split probe phase")
+    parser.add_argument("--private-only", action="store_true",
+                        help="Stop after the private-window checks instead of running the general suite; requires --private-window")
     return parser
 
 
@@ -1279,7 +1281,7 @@ def ensure_private_failure_reports(root, phase, run_id, exit_code):
         }, indent=2, sort_keys=True) + '\n')
 
 
-def validate_private_window_report(root, phase, report):
+def validate_private_window_report(root, phase, report, *, private_only=False):
     path = root / f'{phase}-private-window.json'
     try:
         evidence = json.loads(path.read_text())
@@ -1330,6 +1332,8 @@ def validate_private_window_report(root, phase, report):
             or report.get('probeMode') != PRIVATE_WINDOW_MODE
             or report.get('privateWindowOnly') is not True
             or report.get('privateWindowProbe') is not True
+            or (private_only and report.get('privateWindowSuite') != 'private-only')
+            or (not private_only and report.get('privateWindowSuite') not in (None, 'combined'))
             or report.get('savedTabCapacityOnly') is not False
             or report.get('externalAppConsentOnly') is not False
             or report.get('bitwardenStoreProbe') is not False
@@ -1386,7 +1390,7 @@ def validate_private_window_report(root, phase, report):
     return evidence
 
 
-def record_private_window_summary(root, *, listener_closed, child_receipts, proof_directory):
+def record_private_window_summary(root, *, listener_closed, child_receipts, proof_directory, private_only=False):
     summaries = []
     for phase in ('initial', 'restart'):
         try:
@@ -1409,7 +1413,7 @@ def record_private_window_summary(root, *, listener_closed, child_receipts, proo
         except (OSError, ValueError):
             evidence = {}
         try:
-            validate_private_window_report(root, phase, report)
+            validate_private_window_report(root, phase, report, private_only=private_only)
             validation_error = None
         except (RuntimeError, OSError):
             validation_error = 'failed-or-mismatched-private-window-evidence'
@@ -1445,7 +1449,9 @@ def record_private_window_summary(root, *, listener_closed, child_receipts, proo
     passed = all(
         phase['passed'] and phase['overallFixturePassed'] for phase in summaries
     ) and listener_closed is True and children_closed
-    summary = dict(schema=1, mode=PRIVATE_WINDOW_MODE, phases=summaries,
+    summary = dict(schema=1, mode=PRIVATE_WINDOW_MODE,
+                   privateSuiteMode="private-only" if private_only else "combined",
+                   phases=summaries,
                    childProcesses=child_receipts, listenerClosed=listener_closed,
                    passed=passed, proofDirectory=str(proof_directory), scope=PRIVATE_WINDOW_SCOPE)
     (root / 'private-window-summary.json').write_text(json.dumps(summary, indent=2, sort_keys=True) + '\n')
@@ -1462,6 +1468,7 @@ def record_private_window_summary(root, *, listener_closed, child_receipts, proo
                       'savedTabCapacityProbe', 'bitwardenStoreProbe',
                       'bitwardenOnboardingControl', 'externalAppConsentOnly',
                       'externalAppConsentProbe', 'privateWindowOnly', 'privateWindowProbe',
+                      'privateWindowSuite',
                       'abruptRecoveryProbe', 'localFixturesPassed',
                       'nativeFavoritesPassed', 'bootstrapStage', 'fixtureStage', 'checkCount',
                       'checks', 'exitCode', 'scope')
@@ -2025,7 +2032,10 @@ def record_find_retry(root, phase):
 
 
 def main(argv=None):
-    options = argument_parser().parse_args(argv)
+    parser = argument_parser()
+    options = parser.parse_args(argv)
+    if options.private_only and not options.private_window:
+        parser.error("--private-only requires --private-window")
     split_phase = options.probe_phase is not None
     if split_phase and (options.bitwarden or options.bitwarden_onboarding_control or options.abrupt_restart
                         or options.abrupt_control or options.saved_tab_capacity or options.external_app_consent
@@ -2128,6 +2138,10 @@ def main(argv=None):
     (root / 'Downloads').mkdir(mode=0o700, exist_ok=True)
     # Probe state is scoped to the disposable test root and hidden harness.
     probe_env = dict(os.environ)
+    if options.private_only:
+        probe_env["SHAAR_PRIVATE_WINDOW_ONLY"] = "1"
+    else:
+        probe_env.pop("SHAAR_PRIVATE_WINDOW_ONLY", None)
     print(f"Probe evidence: {root}", flush=True)
     failures = []
     try:
@@ -2305,7 +2319,7 @@ def main(argv=None):
                 validate_dev_mode_report(report, evidence, phase, code)
             elif options.private_window:
                 try:
-                    validate_private_window_report(root, phase, report)
+                    validate_private_window_report(root, phase, report, private_only=options.private_only)
                 except RuntimeError as error:
                     failure = f"{phase}: {error}"
                     failures.append(failure)
@@ -2369,7 +2383,8 @@ def main(argv=None):
         summary = record_private_window_summary(
             root, listener_closed=verify_fixture_listener_closed(server.server_port),
             child_receipts=private_window_children,
-            proof_directory=Path('build/private-window-evidence') / private_window_run_id)
+            proof_directory=Path('build/private-window-evidence') / private_window_run_id,
+            private_only=options.private_only)
         print(f"Redacted private evidence: {summary['proofDirectory']}", flush=True)
         if not summary['passed']:
             raise RuntimeError('; '.join(failures) or 'Private-window cleanup gate failed')

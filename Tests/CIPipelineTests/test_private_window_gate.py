@@ -184,5 +184,26 @@ class PrivateWindowGateTests(unittest.TestCase):
         self.assertIsNotNone(ci_engine.SHARD_EVIDENCE.fullmatch("ci-engine-shard-private-1-50370280566-1"))
 
 
+    def test_three_private_only_rounds_run_sequentially_on_one_mac_and_nightly_keeps_combined(self):
+        self.assertEqual(ci_engine.private_shards(1), ["private-1"])
+        self.assertEqual(ci_engine.private_shards(3), ["private-1"])
+        self.assertEqual(ci_engine.private_shards(10), ["private-1", "private-2", "private-3", "private-4"])
+        self.assertEqual(ci_engine.shard_modes("private-1", 1), [("private-window", range(1, 4, 1))])
+        combined = [
+            (mode, list(indexes))
+            for shard in ci_engine.engine_shards(3)
+            for mode, indexes in ci_engine.shard_modes(shard, 3, include_combined_private=True)
+            if mode == "private-window-combined"
+        ]
+        self.assertEqual(combined, [("private-window-combined", [1])])
+        regular = [
+            mode
+            for shard in ci_engine.engine_shards(1)
+            for mode, _ in ci_engine.shard_modes(shard, 1, include_combined_private=False)
+            if mode == "private-window-combined"
+        ]
+        self.assertEqual(regular, [])
+
+
 if __name__ == "__main__":
     unittest.main()

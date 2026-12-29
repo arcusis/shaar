@@ -22,6 +22,10 @@ on:
         description: Identity of the toolchain that built the shared bundle
         type: string
         required: true
+      include_combined_private:
+        description: Run the combined private-plus-general suite on general shards (nightly)
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
@@ -56,7 +60,13 @@ jobs:
           CI_SHARD: ${{ matrix.shard }}
           CI_RUNNERS: ${{ inputs.runners }}
           CI_BUNDLE_TOOLCHAIN_ID: ${{ inputs.bundle_toolchain }}
-        run: .venv/bin/python scripts/ci-stage.py engine-shard --iterations "$CI_ITERATIONS" --shard "$CI_SHARD" --runners "$CI_RUNNERS"
+          CI_INCLUDE_COMBINED_PRIVATE: ${{ inputs.include_combined_private }}
+        run: |
+          extra=()
+          if [[ "$CI_INCLUDE_COMBINED_PRIVATE" == "true" ]]; then
+            extra+=(--include-combined-private)
+          fi
+          .venv/bin/python scripts/ci-stage.py engine-shard --iterations "$CI_ITERATIONS" --shard "$CI_SHARD" --runners "$CI_RUNNERS" "${extra[@]}"
       # Only the commands are consumed by the blocking private-window verdict.
       - name: Withhold raw memory dumps
         if: success() && startsWith(matrix.shard, 'private-') && github.event_name != 'schedule'

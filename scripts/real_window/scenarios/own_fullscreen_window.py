@@ -487,7 +487,8 @@ def run_command(player: Player, key: str, case: Case) -> None:
         if player.options == "asks-again" and attempt < tries:
             asked = view.site.events(view.player.page, "asks for fullscreen again", since=pressed)
             refused = view.site.events(view.player.page, "fullscreen refused", since=pressed)
-            if len(asked) <= len(refused):
+            missed = len(asked) <= len(refused)
+            if missed and still_open and ended and restored and typed:
                 retries.append({
                     "attempt": attempt, "asked": len(asked),
                     "refused by the browser": [item["data"] for item in refused],

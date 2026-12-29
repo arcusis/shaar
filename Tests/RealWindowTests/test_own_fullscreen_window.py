@@ -633,7 +633,7 @@ class SettingTests(unittest.TestCase):
 
 
 class RunCommandRetryTests(unittest.TestCase):
-    def _run(self, player, outcomes):
+    def _run(self, player, outcomes, *, field_opens=True):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         ev = evidence.Evidence(Path(directory.name))
@@ -648,7 +648,7 @@ class RunCommandRetryTests(unittest.TestCase):
 
         def key(name, modifiers=""):
             if modifiers == "cmd" and name in ("l", "t"):
-                field_state["open"] = True
+                field_state["open"] = field_opens
                 field_state["value"] = ""
             elif name == "escape":
                 field_state["open"] = False
@@ -747,6 +747,15 @@ class RunCommandRetryTests(unittest.TestCase):
         self.assertFalse(retries_file.exists())
         self.assertEqual(len(ev.checks), 4)
         self.assertTrue(all(item.status == evidence.PASS for item in ev.checks))
+
+    def test_asks_again_does_not_retry_when_an_app_check_fails(self):
+        with mock.patch.object(own, "wait_until", lambda ask, *_: ask()):
+            ev, view, app, retries_file = self._run(own.ASKS_AGAIN, [(1, 1), (1, 0)], field_opens=False)
+        self.assertEqual([call.args[0] for call in view.enter.call_args_list], ["Command-L"])
+        self.assertFalse(retries_file.exists())
+        statuses = {item.name: item.status for item in ev.checks}
+        self.assertEqual(statuses["Command-L opens the address field"], evidence.FAIL)
+        self.assertEqual(statuses["the page asked for fullscreen again in between"], evidence.NOT_TESTED)
 
 if __name__ == "__main__":
     unittest.main()

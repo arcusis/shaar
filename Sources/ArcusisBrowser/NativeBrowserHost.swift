@@ -13,22 +13,36 @@ import os
 final class NativeBrowserMenu: NSMenu {
   @preconcurrency override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-    if event.type == .keyDown, KeyboardLayoutKey.candidateKeys(for: event).contains("n"),
-      modifiers == .command || modifiers == [.command, .shift]
-        || modifiers == [.command, .option]
-    {
-      for section in items.compactMap(\.submenu) {
-        guard
-          let index = section.items.firstIndex(where: {
-            $0.keyEquivalent.lowercased() == "n"
-              && $0.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift])
-                == modifiers
-          }), section.items[index].isEnabled
-        else { continue }
-        section.performActionForItem(at: index)
-        return true
+    if event.type == .keyDown {
+      let keys = KeyboardLayoutKey.candidateKeys(for: event)
+      let directKey: String? =
+        if keys.contains("n"),
+          modifiers == .command || modifiers == [.command, .shift]
+            || modifiers == [.command, .option]
+        {
+          "n"
+        } else if keys.contains("w"), modifiers == [.command, .shift] {
+          // Dispatch Shift-Command-W without the ~200 ms menu-bar highlight flash so
+          // closing a window with hundreds of tabs leaves the screen within 500 ms.
+          "w"
+        } else {
+          nil
+        }
+      if let directKey {
+        for section in items.compactMap(\.submenu) {
+          section.update()
+          guard
+            let index = section.items.firstIndex(where: {
+              $0.keyEquivalent.lowercased() == directKey
+                && $0.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift])
+                  == modifiers
+            }), section.items[index].isEnabled
+          else { continue }
+          section.performActionForItem(at: index)
+          return true
+        }
+        return false
       }
-      return false
     }
     return super.performKeyEquivalent(with: event)
   }

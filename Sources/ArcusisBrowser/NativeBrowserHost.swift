@@ -500,9 +500,9 @@ final class NativeBrowserHost:
       for id in oldWindows { try workspace.removeWindow(id) }
     }
     if workspace.workspace.windows.isEmpty {
-      if !startsFresh, let lastClosed = workspace.lastClosedWindow {
-        _ = try workspace.restoreWindow(lastClosed)
-        workspace.popLastClosedWindow()
+      if !startsFresh, let lastClosed = workspace.lastClosedRegularWindowForAutoRestore {
+        _ = try workspace.restoreWindow(lastClosed, removeFromArchive: false)
+        workspace.finishRestoringLastClosedWindow(lastClosed)
         workspace.reconcileRecoveryBannerAfterLaunch()
       } else {
         try workspace.newWindow()
@@ -953,6 +953,7 @@ final class NativeBrowserHost:
   ]
 
   func perform(_ command: BrowserMenuCommand) {
+    if let active = activeContext { agentOpenedWindows.remove(active.id) }
     guard canPerform(command) else { return }
     if let window = activeAboutWindow, command == .closeTab || command == .closeWindow {
       window.close()
@@ -1056,13 +1057,17 @@ final class NativeBrowserHost:
     case .quit: quit()
     case .newWindow:
       do {
-        if humanOpenContexts.isEmpty, try restoreLastClosedRegularWindow() != nil {
+        if humanOpenContexts.isEmpty,
+          try restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: true) != nil
+        {
           return true
         }
         _ = try newWindow(from: activeContext?.id ?? workspace.workspace.focusedWindowID)
       } catch { report(error) }
     case .reopenClosedWindow:
-      do { _ = try restoreLastClosedRegularWindow() } catch { report(error) }
+      do {
+        _ = try restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: false)
+      } catch { report(error) }
     case .restorePreviousSession:
       if let backup = workspace.previousSessionBackup { restoreSessionBackup(backup) }
     case .bringAllToFront: NSApp.arrangeInFront(nil)
@@ -1102,10 +1107,13 @@ final class NativeBrowserHost:
     for window in windows { window.orderBack(nil) }
   }
 
-  private func restoreWindow(_ closedWindow: WorkspaceWindow) throws -> UUID {
+  private func restoreWindow(
+    _ closedWindow: WorkspaceWindow, removeFromArchive: Bool = true
+  ) throws -> UUID {
     guard started, !events.runtime.isQuitting else { throw WorkspaceError.invalidState }
     let source = activeContext
-    let id = try workspace.restoreWindow(closedWindow, from: source?.id)
+    let id = try workspace.restoreWindow(
+      closedWindow, from: source?.id, removeFromArchive: removeFromArchive)
     do {
       try attach(id, source: source?.window.frame)
     } catch {
@@ -1120,16 +1128,19 @@ final class NativeBrowserHost:
   }
 
   /// Restores the newest closed regular window (or brings back a window that is still closing)
-  /// and pops it from the closed-window list. Returns nil if no closed regular window is saved.
+  /// using crash-safe ordering: flush workspace.json -> pop last-closed-window -> clean archive.
   @discardableResult
-  private func restoreLastClosedRegularWindow() throws -> UUID? {
+  private func restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: Bool) throws -> UUID? {
     if let leavingContext {
       leavingContext.engine.bringWindowBack()
       return leavingContext.id
     }
-    guard let closedWindow = lastClosedWindowSnapshot else { return nil }
-    let id = try restoreWindow(closedWindow)
-    workspace.popLastClosedWindow()
+    let candidate =
+      onlyIfWasLastRegularWindow
+      ? workspace.lastClosedRegularWindowForAutoRestore : lastClosedWindowSnapshot
+    guard let closedWindow = candidate else { return nil }
+    let id = try restoreWindow(closedWindow, removeFromArchive: false)
+    workspace.finishRestoringLastClosedWindow(closedWindow)
     return id
   }
 
@@ -1771,7 +1782,7 @@ final class NativeBrowserHost:
         ?? humanOpenContexts.first
       {
         context = existing
-      } else if let id = try restoreLastClosedRegularWindow(), let restored = contexts[id] {
+      } else if let id = try restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: true), let restored = contexts[id] {
         context = restored
         context.store.sidebarIsVisible = true
       } else if let existing = lastContext {
@@ -1852,7 +1863,7 @@ final class NativeBrowserHost:
       return existing
     }
     do {
-      if let id = try restoreLastClosedRegularWindow(), let restored = contexts[id] {
+      if let id = try restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: true), let restored = contexts[id] {
         return restored
       }
       if let existing = currentContext, !existing.engine.isClosed {
@@ -2264,6 +2275,7 @@ final class NativeBrowserHost:
         MainActor.assumeIsolated {
           guard let self, let context else { return }
           if self.presentation == .visible { context.handoff.start(in: context.store) }
+          self.agentOpenedWindows.remove(context.id)
           context.mayTakeKeyboard = true
           context.staysBehind = false
           context.waitsForFullscreen = false
@@ -2345,7 +2357,15 @@ final class NativeBrowserHost:
       if let snapshot, !wasAgentWindow,
         Self.shouldRecordClosedWindow(snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
       {
-        workspace.recordClosedWindow(snapshot, closedAt: context.engine.offScreen.since ?? .now)
+        let otherPopulatedWindowOpen = humanOpenContexts.contains { other in
+          other.store.session.spaces.contains { space in
+            space.tabs.contains { !$0.isPinned }
+          }
+        }
+        workspace.recordClosedWindow(
+          snapshot,
+          wasLastRegularWindow: !otherPopulatedWindowOpen,
+          closedAt: context.engine.offScreen.since ?? .now)
       }
       do { try workspace.removeWindow(id) } catch { report(error) }
     }

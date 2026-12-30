@@ -713,4 +713,66 @@ struct WorkspaceSessionRecoveryTests {
     #expect(offer.tabCount == 10)
     #expect(offer.restorableTabCount == 10)
   }
+
+  @Test func intentionalBulkCloseInClosedTabArchiveDoesNotTriggerSharpDrop() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date()
+
+    let rich = try makeWorkspace(tabURLs: (1...10).map { "https://example.com/bulk\($0)" })
+    let allTabIDs = rich.ordinaryTabIDs
+    file.saveRollingBackupNow(rich, now: now.addingTimeInterval(-60))
+
+    // Simulate an intentional bulk close (e.g. closing 1 of 2 windows, deleting a Space, or
+    // Close Other Tabs): all 10 tabs share the exact same closedAt timestamp in closedTabArchive.
+    let closedAt = now.addingTimeInterval(-10)
+    let bulkTimestamps = Dictionary(uniqueKeysWithValues: allTabIDs.map { ($0, closedAt) })
+    let empty = try makeWorkspace(tabURLs: [])
+
+    #expect(
+      file.sharpDropRecoverableBackup(
+        comparedTo: empty, closedTabTimestamps: bulkTimestamps, now: now) == nil)
+  }
+
+  @Test func protectedBackupsAreCappedAtTenFiles() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let start = Date()
+    let rich = try makeWorkspace(tabURLs: (1...10).map { "https://example.com/p\($0)" })
+    let small = try makeWorkspace(tabURLs: ["https://example.com/one"])
+
+    for step in 0..<14 {
+      let t = start.addingTimeInterval(Double(step) * 60)
+      file.saveRollingBackupNow(rich, now: t)
+      file.saveRollingBackupNow(small, now: t.addingTimeInterval(10))
+    }
+
+    let protected = file.listProtectedBackups(now: start.addingTimeInterval(3600))
+    #expect(protected.count == WorkspaceFile.maxProtectedBackups)
+  }
+
+  @Test func startupSharpDropScanWithTwentyFiveHundredTabBackupsSkipsJsonDecode() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date()
+
+    let fiveHundred = try makeWorkspace(tabURLs: (1...500).map { "https://example.com/t\($0)" })
+    let encoded = try JSONEncoder().encode(fiveHundred)
+    try FileManager.default.createDirectory(
+      at: file.backupsDirectoryURL, withIntermediateDirectories: true)
+    for step in 1...WorkspaceFile.maxRollingBackups {
+      let ts = now.addingTimeInterval(-Double(step) * 60)
+      let epochMs = Int64((ts.timeIntervalSince1970 * 1000.0).rounded())
+      let name = "workspace-\(epochMs)-1w-500t.json"
+      try encoded.write(to: file.backupsDirectoryURL.appending(path: name))
+    }
+
+    let clock = ContinuousClock()
+    let elapsed = clock.measure {
+      let offer = file.sharpDropRecoverableBackup(comparedTo: fiveHundred, now: now)
+      #expect(offer == nil)
+    }
+    print("BENCHMARK_20x500_SHARP_DROP_SCAN: \(elapsed)")
+    #expect(elapsed < .milliseconds(50))
+  }
 }

@@ -586,6 +586,102 @@ struct WorkspaceQuitPersistenceTests {
     #expect(banner.restorableTabCount == 8)
     #expect(!file.listProtectedBackups().isEmpty)
   }
+
+  @Test func humanInteractionInAgentWindowPromotesItSoItsTabsAreSavedOnClose() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let first = try #require(fixture.host.contexts.values.first)
+    let spaceID = first.store.session.selectedSpaceID
+    fixture.runtime.onWindowClosed?(first.nativeID, false)
+
+    // Agent opens a window behind, then the human activates/focuses it (didBecomeKeyNotification).
+    let agentWindow = try fixture.host.openWindowBehind(showing: spaceID)
+    NotificationCenter.default.post(
+      name: NSWindow.didBecomeKeyNotification, object: agentWindow.window)
+    agentWindow.store.perform(.open(URL(string: "https://example.com/human-worked-here")!))
+
+    // Closing the window now MUST preserve the user's tabs.
+    fixture.runtime.onWindowClosed?(agentWindow.nativeID, false)
+    let savedURLs = fixture.workspace.lastClosedRegularWindowForAutoRestore?.session.spaces.flatMap {
+      $0.tabs.map(\.url.absoluteString)
+    }
+    #expect(savedURLs?.contains("https://example.com/human-worked-here") == true)
+  }
+
+  @Test func nonLastClosedWindowDoesNotAutoRestoreButStaysAvailableForReopenCommand() throws {
+    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    defer { fixture.cleanUp() }
+    let ordered = Array(fixture.host.contexts.values)
+    let w1 = ordered[0]
+    let w2 = ordered[1]
+    w1.store.perform(.open(URL(string: "https://example.com/old-window")!))
+    w2.store.perform(.open(URL(string: "https://example.com/active-window")!))
+
+    // Close w1 while w2 still has ordinary tabs -> recorded with wasLastRegularWindow == false.
+    fixture.runtime.onWindowClosed?(w1.nativeID, false)
+    #expect(fixture.workspace.lastClosedRegularWindowForAutoRestore == nil)
+    #expect(fixture.workspace.lastClosedWindow != nil)
+
+    // User closes all ordinary tabs in w2 individually, then closes empty w2.
+    for tab in w2.store.session.spaces.flatMap(\.tabs).filter({ !$0.isPinned }) {
+      w2.store.closeTab(tab.id)
+    }
+    fixture.runtime.onWindowClosed?(w2.nativeID, false)
+    #expect(fixture.host.contexts.isEmpty)
+
+    // Command-N must NOT auto-restore w1 (it was closed while another populated window was open).
+    fixture.host.perform(.newWindow)
+    let fresh = try #require(fixture.host.contexts.values.first)
+    #expect(
+      !fresh.store.session.spaces.flatMap(\.tabs).contains {
+        $0.url.absoluteString == "https://example.com/old-window"
+      })
+
+    // Explicit Reopen Last Closed Window still brings w1 back!
+    fixture.host.perform(.reopenClosedWindow)
+    let allURLs = fixture.host.contexts.values.flatMap {
+      $0.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    }
+    #expect(allURLs.contains("https://example.com/old-window"))
+  }
+
+  @Test func crashMidRestoreBeforePopStillPreservesAllTabsOnRestart() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "crash-mid-restore-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = WorkspaceFile(
+      url: root.appending(path: "workspace.json"),
+      legacySessionURL: root.appending(path: "session.json"))
+
+    var session = BrowserSession.fresh()
+    _ = session.open(URL(string: "https://example.com/survive-1")!)
+    _ = session.open(URL(string: "https://example.com/survive-2")!)
+    var ws = try BrowserWorkspace(session: session)
+    let win = try #require(ws.windows.first)
+    file.saveLastClosedWindowRecords([.init(window: win, wasLastRegularWindow: true)])
+    try ws.removeWindow(win.id)
+    try file.save(ws)
+
+    // Step 1: restore into workspace and flush workspace.json, then simulate crash BEFORE pop.
+    let store1 = try BrowserWorkspaceStore(file: file)
+    let candidate = try #require(store1.lastClosedRegularWindowForAutoRestore)
+    _ = try store1.restoreWindow(candidate, removeFromArchive: false)
+    store1.persistSnapshot()
+    // Crash before popLastClosedWindow(): workspace.json ALREADY has all tabs!
+
+    let store2 = try BrowserWorkspaceStore(file: file)
+    let runtime = WorkspaceQuitRuntime()
+    let host = NativeBrowserHost(
+      events: BrowserRuntimeEvents(runtime: runtime), workspace: store2, presentation: .hiddenProbe)
+    try host.restore()
+    defer { host.detach() }
+
+    let restoredURLs = host.contexts.values.flatMap {
+      $0.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    }
+    #expect(restoredURLs.contains("https://example.com/survive-1"))
+    #expect(restoredURLs.contains("https://example.com/survive-2"))
+  }
 }
 
 @MainActor

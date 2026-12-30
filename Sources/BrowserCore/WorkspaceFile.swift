@@ -53,7 +53,18 @@ public struct WorkspaceFile: Sendable {
     }
   }
 
+  public struct ClosedWindowRecord: Codable, Equatable, Sendable {
+    public let window: WorkspaceWindow
+    public let wasLastRegularWindow: Bool
+
+    public init(window: WorkspaceWindow, wasLastRegularWindow: Bool) {
+      self.window = window
+      self.wasLastRegularWindow = wasLastRegularWindow
+    }
+  }
+
   public static let maxRollingBackups = 20
+  public static let maxProtectedBackups = 10
   public static let maxClosedWindows = 5
   public static let sharpDropMinTabs = 5
   public static let protectedBackupRetention: TimeInterval = 7 * 24 * 3600
@@ -155,12 +166,13 @@ public struct WorkspaceFile: Sendable {
     try? FileManager.default.removeItem(at: sessionActiveMarkerURL)
   }
 
-  /// Persists up to `maxClosedWindows` closed regular windows (newest first). Empty/pinned-only
-  /// windows are never saved.
-  public func saveLastClosedWindows(_ windows: [WorkspaceWindow]) {
+  /// Persists up to `maxClosedWindows` closed regular window records (newest first). Empty or
+  /// pinned-only windows are never saved.
+  public func saveLastClosedWindowRecords(_ records: [ClosedWindowRecord]) {
     let fm = FileManager.default
     DurableFileWriter.removeStaleTemporaryFiles(of: lastClosedWindowURL)
-    let nonEmpty = Array(windows.filter { !$0.tabsOfItsOwn.isEmpty }.prefix(Self.maxClosedWindows))
+    let nonEmpty = Array(
+      records.filter { !$0.window.tabsOfItsOwn.isEmpty }.prefix(Self.maxClosedWindows))
     guard !nonEmpty.isEmpty else {
       try? fm.removeItem(at: lastClosedWindowURL)
       return
@@ -174,23 +186,41 @@ public struct WorkspaceFile: Sendable {
     try? DurableFileWriter.writeAtomically(data, to: lastClosedWindowURL)
   }
 
-  /// Loads persisted closed windows (newest first). Accepts both the current array format and the
-  /// 0.3.7 single-window object format.
-  public func loadLastClosedWindows() -> [WorkspaceWindow] {
+  /// Loads persisted closed window records (newest first). Accepts the current record-array format,
+  /// raw window arrays, and the 0.3.7 single-window object format.
+  public func loadLastClosedWindowRecords() -> [ClosedWindowRecord] {
     guard let data = try? Data(contentsOf: lastClosedWindowURL) else { return [] }
     let decoder = JSONDecoder()
-    let decoded: [WorkspaceWindow]
-    if let list = try? decoder.decode([WorkspaceWindow].self, from: data) {
-      decoded = list
+    let decoded: [ClosedWindowRecord]
+    if let records = try? decoder.decode([ClosedWindowRecord].self, from: data) {
+      decoded = records
+    } else if let list = try? decoder.decode([WorkspaceWindow].self, from: data) {
+      decoded = list.enumerated().map { index, window in
+        ClosedWindowRecord(window: window, wasLastRegularWindow: index == 0)
+      }
     } else if let single = try? decoder.decode(WorkspaceWindow.self, from: data) {
-      decoded = [single]
+      decoded = [ClosedWindowRecord(window: single, wasLastRegularWindow: true)]
     } else {
       return []
     }
     return Array(
-      decoded.filter { window in
-        (try? window.session.validate()) != nil && !window.tabsOfItsOwn.isEmpty
+      decoded.filter { record in
+        (try? record.window.session.validate()) != nil && !record.window.tabsOfItsOwn.isEmpty
       }.prefix(Self.maxClosedWindows))
+  }
+
+  /// Persists up to `maxClosedWindows` closed regular windows (newest first). Empty/pinned-only
+  /// windows are never saved.
+  public func saveLastClosedWindows(_ windows: [WorkspaceWindow]) {
+    saveLastClosedWindowRecords(
+      windows.enumerated().map { index, window in
+        ClosedWindowRecord(window: window, wasLastRegularWindow: index == 0)
+      })
+  }
+
+  /// Loads persisted closed windows (newest first).
+  public func loadLastClosedWindows() -> [WorkspaceWindow] {
+    loadLastClosedWindowRecords().map(\.window)
   }
 
   /// Single-window convenience wrapper. An empty/pinned-only window never replaces a saved record.
@@ -280,7 +310,9 @@ public struct WorkspaceFile: Sendable {
   }
 
   /// Finds the last sharp drop (>= 5 ordinary tabs AND >= 20%) between consecutive states, where
-  /// the missing tabs were not closed one by one, and returns the state directly before that drop.
+  /// the missing tabs were not closed by an intentional Shaar command (recorded in
+  /// `closedTabTimestamps`), and returns the state directly before that drop. Uses backup filename
+  /// tab counts to skip backups that cannot represent a sharp drop without decoding JSON.
   /// Returns nil if no sharp drop occurred or if that exact drop was already dismissed.
   public func sharpDropRecoverableBackup(
     comparedTo current: BrowserWorkspace,
@@ -290,54 +322,62 @@ public struct WorkspaceFile: Sendable {
   ) -> SessionBackup? {
     let backups = combinedBackups(maxAge: Self.recoveryWindow, now: now)
     guard !backups.isEmpty else { return nil }
-    let individuallyClosed = Self.individuallyClosedTabIDs(from: closedTabTimestamps)
+    let intentionallyClosed = Set(closedTabTimestamps.keys)
     let currentOrdinaryIDs = current.ordinaryTabIDs
+    let currentTotalTabs = current.totalTabCount
+    let currentPinnedTabs = currentTotalTabs - current.ordinaryTabCount
 
-    var newerWorkspace = current
+    var newerTabCount = currentTotalTabs
+    var newerBackup: SessionBackup?
+    var decodedNewer: BrowserWorkspace? = current
+
     for backup in backups {
-      guard let olderWorkspace = try? loadBackup(at: backup.url) else { continue }
-      let beforeOrdinary = olderWorkspace.ordinaryTabCount
-      let afterOrdinary = newerWorkspace.ordinaryTabCount
-      if Self.isSharpDrop(from: beforeOrdinary, to: afterOrdinary) {
-        let missingIDs = olderWorkspace.ordinaryTabIDs.subtracting(currentOrdinaryIDs)
-        let unexpectedMissing = missingIDs.subtracting(individuallyClosed)
-        if Self.isSharpDrop(
-          from: beforeOrdinary, to: beforeOrdinary - unexpectedMissing.count)
-        {
-          if backup.id == dismissedID { return nil }
-          let unrestored = current.unrestoredTabCount(in: olderWorkspace)
-          if unrestored > 0 {
-            return SessionBackup(
-              id: backup.id, url: backup.url, timestamp: backup.timestamp,
-              windowCount: backup.windowCount, tabCount: backup.tabCount,
-              restorableTabCount: unrestored)
+      let filenameDropped = backup.tabCount - newerTabCount
+      let estimatedBeforeOrdinary = max(0, backup.tabCount - currentPinnedTabs)
+      let couldBeSharpDrop =
+        filenameDropped >= Self.sharpDropMinTabs
+        && (estimatedBeforeOrdinary == 0
+          || filenameDropped * 5 >= estimatedBeforeOrdinary)
+
+      if couldBeSharpDrop, let olderWorkspace = try? loadBackup(at: backup.url) {
+        let newerWorkspace: BrowserWorkspace?
+        if let decoded = decodedNewer {
+          newerWorkspace = decoded
+        } else if let pending = newerBackup {
+          newerWorkspace = try? loadBackup(at: pending.url)
+        } else {
+          newerWorkspace = current
+        }
+        if let newerWorkspace {
+          let beforeOrdinary = olderWorkspace.ordinaryTabCount
+          let afterOrdinary = newerWorkspace.ordinaryTabCount
+          if Self.isSharpDrop(from: beforeOrdinary, to: afterOrdinary) {
+            let missingIDs = olderWorkspace.ordinaryTabIDs.subtracting(currentOrdinaryIDs)
+            let unexpectedMissing = missingIDs.subtracting(intentionallyClosed)
+            if Self.isSharpDrop(
+              from: beforeOrdinary, to: beforeOrdinary - unexpectedMissing.count)
+            {
+              if backup.id == dismissedID { return nil }
+              let unrestored = current.unrestoredTabCount(in: olderWorkspace)
+              if unrestored > 0 {
+                return SessionBackup(
+                  id: backup.id, url: backup.url, timestamp: backup.timestamp,
+                  windowCount: backup.windowCount, tabCount: backup.tabCount,
+                  restorableTabCount: unrestored)
+              }
+            }
           }
         }
+        newerTabCount = backup.tabCount
+        newerBackup = backup
+        decodedNewer = olderWorkspace
+      } else {
+        newerTabCount = backup.tabCount
+        newerBackup = backup
+        decodedNewer = nil
       }
-      newerWorkspace = olderWorkspace
     }
     return nil
-  }
-
-  /// Tabs in `closedTabTimestamps` that were closed one by one rather than in a single bulk batch
-  /// of `>= sharpDropMinTabs` tabs sharing the same timestamp (within 50ms).
-  static func individuallyClosedTabIDs(from timestamps: [UUID: Date]) -> Set<UUID> {
-    guard !timestamps.isEmpty else { return [] }
-    let sorted = timestamps.sorted { $0.value < $1.value }
-    var bulkIDs = Set<UUID>()
-    var batchStart = 0
-    for index in 1...sorted.count {
-      let split =
-        index == sorted.count
-        || sorted[index].value.timeIntervalSince(sorted[batchStart].value) > 0.05
-      if split {
-        if index - batchStart >= sharpDropMinTabs {
-          for item in sorted[batchStart..<index] { bulkIDs.insert(item.key) }
-        }
-        batchStart = index
-      }
-    }
-    return Set(timestamps.keys).subtracting(bulkIDs)
   }
 
   /// Takes something out of every rolling and protected backup, so that no older copy keeps what
@@ -486,7 +526,10 @@ public struct WorkspaceFile: Sendable {
 
   private func pruneProtectedBackups(now: Date) {
     let cutoff = now.addingTimeInterval(-Self.protectedBackupRetention)
-    for backup in listBackups(in: protectedBackupsDirectoryURL) where backup.timestamp < cutoff {
+    let all = listBackups(in: protectedBackupsDirectoryURL)
+    let recent = all.filter { $0.timestamp >= cutoff }
+    let kept = Set(recent.prefix(Self.maxProtectedBackups).map(\.id))
+    for backup in all where !kept.contains(backup.id) {
       try? FileManager.default.removeItem(at: backup.url)
     }
     try? removeUnfinishedBackups(in: protectedBackupsDirectoryURL)

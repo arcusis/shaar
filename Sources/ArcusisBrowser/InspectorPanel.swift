@@ -431,7 +431,7 @@ struct InspectorPanel: View {
   }
 
   private func tabs(width: CGFloat) -> some View {
-    HStack(spacing: 2) {
+    HStack(spacing: 4) {
       ForEach(InspectorModel.Tab.allCases, id: \.self) { value in
         Button {
           model.presentation.copyMenuOpen = false
@@ -440,9 +440,9 @@ struct InspectorPanel: View {
           Text(tabTitle(value))
             .font(.system(size: 11, weight: model.tab == value ? .semibold : .regular))
             .lineLimit(1)
-            .minimumScaleFactor(0.82)
+            .minimumScaleFactor(0.8)
             .foregroundStyle(model.tab == value ? .primary : .secondary)
-            .padding(.horizontal, 3)
+            .padding(.horizontal, 2)
             .frame(maxWidth: .infinity, minHeight: 32)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
@@ -463,7 +463,7 @@ struct InspectorPanel: View {
       }
     }
     .frame(maxWidth: .infinity)
-    .padding(.horizontal, 8)
+    .padding(.horizontal, 6)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(InspectorL10n.string("Inspector section"))
   }

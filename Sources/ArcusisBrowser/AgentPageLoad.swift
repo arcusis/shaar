@@ -81,6 +81,215 @@
       try Task.checkCancellation()
       return try isSo()
     }
+
+    /// Shares one observation registration and one timer across all concurrent waiters on the same
+    /// engine so 50 simultaneous reloads do not trigger an O(N^2) observation storm on MainActor.
+    static func wait(
+      _ patience: Duration, on engine: BrowserEngine, beginning: ContinuousClock.Instant? = nil,
+      until isSo: @escaping @MainActor () throws -> Bool
+    ) async throws -> Bool {
+      try Task.checkCancellation()
+      let end = ContinuousClock.now + patience
+      if try isSo() { return true }
+      guard .now < end else { return false }
+      return try await AgentEngineWaiters.shared(for: engine).wait(
+        until: end, beginning: beginning, predicate: isSo)
+    }
+  }
+
+  /// Coalesces observation wakes and fallback timers for all agent waiters sharing one engine.
+  @MainActor
+  final class AgentEngineWaiters {
+    static func shared(for engine: BrowserEngine) -> AgentEngineWaiters {
+      if let existing = engine.agentWaiters { return existing }
+      let hub = AgentEngineWaiters(engine: engine)
+      engine.agentWaiters = hub
+      return hub
+    }
+
+    static func poke(_ engine: BrowserEngine) {
+      engine.agentWaiters?.scheduleFlush()
+    }
+
+    /// Exposed for tests to verify observation coalescing.
+    static func activeObservationCount(for engine: BrowserEngine) -> Int {
+      engine.agentWaiters?.observationArmed == true ? 1 : 0
+    }
+
+    private final class Entry {
+      let deadline: ContinuousClock.Instant
+      let beginning: ContinuousClock.Instant?
+      let predicate: @MainActor () throws -> Bool
+      let continuation = CancellableContinuation<Bool, any Error>()
+      var backoff = AgentPageWait.Backoff()
+      var nextPoll: ContinuousClock.Instant
+
+      init(
+        deadline: ContinuousClock.Instant, beginning: ContinuousClock.Instant?,
+        predicate: @escaping @MainActor () throws -> Bool
+      ) {
+        self.deadline = deadline
+        self.beginning = beginning
+        self.predicate = predicate
+        let first = ContinuousClock.now + backoff.next()
+        nextPoll = beginning.map { min(first, $0) } ?? first
+      }
+    }
+
+    private weak var engine: BrowserEngine?
+    private var entries: [UUID: Entry] = [:]
+    private var observationArmed = false
+    private var flushScheduled = false
+    private var timer: Task<Void, Never>?
+    private var timerTarget: ContinuousClock.Instant?
+
+    private init(engine: BrowserEngine) {
+      self.engine = engine
+    }
+
+    func wait(
+      until deadline: ContinuousClock.Instant, beginning: ContinuousClock.Instant?,
+      predicate: @escaping @MainActor () throws -> Bool
+    ) async throws -> Bool {
+      let id = UUID()
+      let entry = Entry(deadline: deadline, beginning: beginning, predicate: predicate)
+      let cancelable = entry.continuation
+      return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          cancelable.install(continuation)
+          guard !Task.isCancelled else { return }
+          entries[id] = entry
+          armObservationIfNeeded()
+          rescheduleTimer()
+        }
+      } onCancel: {
+        cancelable.resume(throwing: CancellationError())
+        Task { @MainActor [weak self] in
+          self?.cancel(id)
+        }
+      }
+    }
+
+    private func cancel(_ id: UUID) {
+      guard entries.removeValue(forKey: id) != nil else { return }
+      tearDownIfEmpty()
+    }
+
+    private func armObservationIfNeeded() {
+      guard !observationArmed, !entries.isEmpty, let engine else { return }
+      observationArmed = true
+      withObservationTracking {
+        _ = engine.isClosed
+        _ = engine.pages.isEmpty
+        _ = engine.webKitTabs.ids.isEmpty
+        _ = engine.store?.rendererFailures.isEmpty
+        _ = engine.store?.session
+      } onChange: { [weak self] in
+        Task { @MainActor [weak self] in
+          guard let self else { return }
+          self.observationArmed = false
+          self.flush()
+        }
+      }
+    }
+
+    func scheduleFlush() {
+      guard !flushScheduled, !entries.isEmpty else { return }
+      flushScheduled = true
+      Task { @MainActor [weak self] in
+        self?.flush()
+      }
+    }
+
+    private func flush() {
+      flushScheduled = false
+      guard !entries.isEmpty else {
+        tearDownIfEmpty()
+        return
+      }
+      armObservationIfNeeded()
+      let now = ContinuousClock.now
+      var finished: [(UUID, Result<Bool, any Error>)] = []
+      for (id, entry) in entries {
+        do {
+          if try entry.predicate() {
+            finished.append((id, .success(true)))
+          } else if now >= entry.deadline {
+            finished.append((id, .success(false)))
+          } else if now >= entry.nextPoll {
+            var next = now + entry.backoff.next()
+            if let beginning = entry.beginning, beginning > now { next = min(next, beginning) }
+            entry.nextPoll = min(next, entry.deadline)
+          }
+        } catch {
+          finished.append((id, .failure(error)))
+        }
+      }
+      for (id, result) in finished {
+        guard let entry = entries.removeValue(forKey: id) else { continue }
+        switch result {
+        case .success(let value): entry.continuation.resume(returning: value)
+        case .failure(let error): entry.continuation.resume(throwing: error)
+        }
+      }
+      if entries.isEmpty {
+        tearDownIfEmpty()
+      } else {
+        rescheduleTimer()
+      }
+    }
+
+    private func rescheduleTimer() {
+      guard !entries.isEmpty else {
+        timer?.cancel()
+        timer = nil
+        timerTarget = nil
+        return
+      }
+      var earliest = ContinuousClock.Instant.now + .seconds(600)
+      for entry in entries.values {
+        earliest = min(earliest, min(entry.nextPoll, entry.deadline))
+      }
+      if timer != nil, let timerTarget, earliest >= timerTarget { return }
+      timer?.cancel()
+      timerTarget = earliest
+      timer = Task { @MainActor [weak self] in
+        do {
+          try await Task.sleep(until: earliest)
+        } catch {
+          return
+        }
+        guard let self else { return }
+        self.timer = nil
+        self.timerTarget = nil
+        self.flush()
+      }
+    }
+
+    func invalidate() {
+      timer?.cancel()
+      timer = nil
+      timerTarget = nil
+      observationArmed = false
+      flushScheduled = false
+      let pending = entries
+      entries.removeAll()
+      for entry in pending.values {
+        entry.continuation.resume(returning: false)
+      }
+    }
+
+    private func tearDownIfEmpty() {
+      guard entries.isEmpty else { return }
+      timer?.cancel()
+      timer = nil
+      timerTarget = nil
+      observationArmed = false
+      flushScheduled = false
+      if engine?.agentWaiters === self {
+        engine?.agentWaiters = nil
+      }
+    }
   }
 
   /// One loading of a page, from before it begins.
@@ -107,7 +316,7 @@
       var hasBegun = false
       let dom = DOMReadiness(deadline: .now + options.timeout)
       defer { dom.task?.cancel() }
-      _ = try await AgentPatience.wait(options.timeout, beginning: beginning) {
+      _ = try await AgentPatience.wait(options.timeout, on: engine, beginning: beginning) {
         if hasCrashed || !engine.holds(tab) { return true }
         guard let page = engine.pages[tab] else { return false }
         if page.loading {
@@ -136,10 +345,10 @@
 
   /// Watch the latest committed Chromium document. If scripting is unavailable, the normal
   /// load, crash, tab removal and timeout signals still end the wait.
-  @MainActor @Observable
+  @MainActor
   private final class DOMReadiness {
-    @ObservationIgnored var task: Task<Void, Never>?
-    @ObservationIgnored private var watching: UUID?
+    var task: Task<Void, Never>?
+    private var watching: UUID?
     private var ready: UUID?
     private let deadline: ContinuousClock.Instant
 
@@ -156,11 +365,12 @@
           tabID: tab.uuidString, profileID: profile.uuidString, windowID: engine.windowID)
         let page = AgentPageInput(
           engine: ChromiumAgentEngine(runtime: engine.runtime), target: target)
-        task = Task { [weak self, deadline] in
+        task = Task { [weak self, weak engine, deadline] in
           do {
             try await page.waitForScript(until: deadline, Self.script)
             try Task.checkCancellation()
             self?.ready = document
+            if let engine { AgentEngineWaiters.poke(engine) }
           } catch {
             // Cancellation or a permanent scripting error leaves the normal load signals.
           }

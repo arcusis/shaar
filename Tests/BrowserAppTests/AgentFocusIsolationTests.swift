@@ -22,7 +22,8 @@
       let (store, opener) = try makeStore()
       let runtime = AgentFocusTestRuntime()
       let engine = try BrowserEngine(
-        events: BrowserRuntimeEvents(runtime: runtime), windowID: "agent-focus-window", store: store,
+        events: BrowserRuntimeEvents(runtime: runtime), windowID: "agent-focus-window",
+        store: store,
         presentsNativePanels: false)
       store.library.onLoad = nil
       engine.reconcile()
@@ -43,7 +44,8 @@
       let agentChild = UUID()
       runtime.owners[agentChild.uuidString] = engine.windowID
       runtime.onNewTab?(
-        agentChild.uuidString, profile, "https://example.com/agent-child", opener.id.uuidString, true)
+        agentChild.uuidString, profile, "https://example.com/agent-child", opener.id.uuidString,
+        true)
       #expect(store.session.selectedPage?.tab.id == opener.id)
       #expect(AgentTabUse.shared.isLastInputByAgent(agentChild))
 
@@ -54,7 +56,8 @@
       let personChild = UUID()
       runtime.owners[personChild.uuidString] = engine.windowID
       runtime.onNewTab?(
-        personChild.uuidString, profile, "https://example.com/person-child", opener.id.uuidString, true)
+        personChild.uuidString, profile, "https://example.com/person-child", opener.id.uuidString,
+        true)
       #expect(store.session.selectedPage?.tab.id == personChild)
     }
 
@@ -175,7 +178,8 @@
         engine.suspensionTask?.cancel()
         AgentTabUse.shared.endAll()
       }
-      let root = FileManager.default.temporaryDirectory.appending(path: "agent-focus-host-\(UUID())")
+      let root = FileManager.default.temporaryDirectory.appending(
+        path: "agent-focus-host-\(UUID())")
       defer { try? FileManager.default.removeItem(at: root) }
       let host = NativeBrowserHost(
         events: BrowserRuntimeEvents(runtime: AgentFocusTestRuntime()),
@@ -203,7 +207,9 @@
       #expect(!AgentTabUse.shared.isLastInputByAgent(fullscreenTab))
     }
 
-    @Test func agentActivationRequestIsIgnoredWhileNotificationAndPiPBackToTabStillWork() async throws {
+    @Test func agentActivationRequestIsIgnoredWhileNotificationAndPiPBackToTabStillWork()
+      async throws
+    {
       let (store, first, runtime, engine) = try await makeFixture()
       defer {
         engine.suspensionTask?.cancel()

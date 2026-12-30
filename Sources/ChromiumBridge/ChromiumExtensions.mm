@@ -373,9 +373,7 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   if (!popupID) return;
   NSDictionary *info = state.popupInfo[popupID];
   NSString *popupProfileID = info[@"profileID"];
-  BOOL sameProfile = popupProfileID.length && profileID.length &&
-      [popupProfileID caseInsensitiveCompare:profileID] == NSOrderedSame;
-  if (sameProfile) {
+  if (ARCProfileIDsMatch(popupProfileID, profileID)) {
     if (tabID.length && ![info[@"tabID"] isEqualToString:tabID]) {
       // Atomic rebind: update popupInfo[popupID][@"tabID"] in the same step as
       // tab selection so shaarExtensionPopupOwnerForID: never points at the old tab.
@@ -394,7 +392,7 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   for (NSString *popupID in state.popupInfo.allKeys) {
     NSDictionary *info = state.popupInfo[popupID];
     if ([info[@"extensionID"] isEqualToString:extensionID] &&
-        [info[@"profileID"] caseInsensitiveCompare:profileID] == NSOrderedSame) {
+        ARCProfileIDsMatch(info[@"profileID"], profileID)) {
       [self closeExtensionPopupForWindowID:info[@"windowID"]];
     }
   }
@@ -413,8 +411,8 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   [state.popupInfo removeObjectForKey:popupID];
   NSString *profileID = info[@"profileID"];
   NSString *tabID = info[@"tabID"];
-  if (profileID && tabID) [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_POPUP_CLOSE
-      profileID:profileID tabID:tabID allowsProfileOnly:NO
+  if (profileID.length) [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_POPUP_CLOSE
+      profileID:profileID tabID:tabID allowsProfileOnly:(tabID.length == 0)
       payload:@{@"schemaVersion": @1, @"popupId": popupID}
       completion:nil];
   if (self.onExtensionPopupClosed) self.onExtensionPopupClosed(popupID);
@@ -451,12 +449,24 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
       if (![info[@"tabID"] isEqualToString:tabID]) continue;
       NSString *windowID = info[@"windowID"];
       NSString *profileID = info[@"profileID"];
-      NSString *replacement = [self shaarReplacementTabIDForClosedTabID:tabID
-                                                             windowID:windowID
-                                                            profileID:profileID];
-      if (replacement.length && [self shaarExtensionPopupViewForID:popupID windowID:windowID]) {
+      if (![self shaarExtensionPopupViewForID:popupID windowID:windowID]) {
+        [self closeExtensionPopupForWindowID:windowID];
+        continue;
+      }
+      NSString *selected = [self shaarSelectedTabIDForWindowID:windowID
+                                                     profileID:profileID
+                                                excludingTabID:tabID];
+      if (selected.length) {
         NSMutableDictionary *updated = [info mutableCopy];
-        updated[@"tabID"] = replacement;
+        updated[@"tabID"] = selected;
+        state.popupInfo[popupID] = [updated copy];
+      } else if ([self shaarHasRemainingTabInWindowID:windowID
+                                            profileID:profileID
+                                       excludingTabID:tabID]) {
+        // Never pick a random background tab: leave the popup unbound until the next
+        // tab of this profile is selected so nothing can fill or prompt in the meantime.
+        NSMutableDictionary *updated = [info mutableCopy];
+        [updated removeObjectForKey:@"tabID"];
         state.popupInfo[popupID] = [updated copy];
       } else {
         [self closeExtensionPopupForWindowID:windowID];

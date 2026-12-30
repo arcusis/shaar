@@ -3034,23 +3034,30 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   return popupView ? (__bridge NSView *)popupView(_shaarEngine, window, Bytes(popupID)) : nil;
 }
 
-- (nullable NSString *)shaarReplacementTabIDForClosedTabID:(NSString *)tabID
-                                                  windowID:(NSString *)windowID
-                                                 profileID:(NSString *)profileID {
+- (nullable NSString *)shaarSelectedTabIDForWindowID:(NSString *)windowID
+                                           profileID:(NSString *)profileID
+                                      excludingTabID:(NSString *)excludedTabID {
   if (!windowID.length || !profileID.length) return nil;
   NSString *selected = _shaarSelectedTabs[windowID];
-  if (selected.length && ![selected isEqualToString:tabID] && _shaarTabs[selected] &&
-      [_shaarTabProfiles[selected] isEqualToString:profileID]) {
+  if (selected.length && ![selected isEqualToString:excludedTabID] && _shaarTabs[selected] &&
+      ARCProfileIDsMatch(_shaarTabProfiles[selected], profileID)) {
     return selected;
   }
+  return nil;
+}
+
+- (BOOL)shaarHasRemainingTabInWindowID:(NSString *)windowID
+                             profileID:(NSString *)profileID
+                        excludingTabID:(NSString *)excludedTabID {
+  if (!windowID.length || !profileID.length) return NO;
   for (NSString *candidate in _shaarTabs.allKeys) {
-    if ([candidate isEqualToString:tabID]) continue;
+    if ([candidate isEqualToString:excludedTabID]) continue;
     if ([_shaarTabWindows[candidate] isEqualToString:windowID] &&
-        [_shaarTabProfiles[candidate] isEqualToString:profileID]) {
-      return candidate;
+        ARCProfileIDsMatch(_shaarTabProfiles[candidate], profileID)) {
+      return YES;
     }
   }
-  return nil;
+  return NO;
 }
 
 - (void)quit {

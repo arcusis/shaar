@@ -20,12 +20,17 @@ enum BrowserChromeLayout {
   static let extensionDrawerMaxWidth: CGFloat = 420
   static let extensionDrawerMinPageWidth: CGFloat = 320
 
+  /// Width of the docked extension drawer beside the active page.
+  /// When a leading pane (sidebar or Library drawer), the active page, and the extension drawer
+  /// would crowd a narrow window, the extension drawer gives way (width 0, staying alive without
+  /// closing) rather than shrinking below `extensionDrawerMinWidth` or crowding the page below
+  /// `extensionDrawerMinPageWidth`.
   static func extensionDrawerWidth(
     windowWidth: CGFloat, leadingWidth: CGFloat, preferredWidth: CGFloat = 380
   ) -> CGFloat {
     let available = max(0, windowWidth - leadingWidth)
-    guard available > extensionDrawerMinPageWidth else { return 0 }
-    let maxDrawer = max(0, available - extensionDrawerMinPageWidth)
+    let maxDrawer = available - extensionDrawerMinPageWidth
+    guard maxDrawer >= extensionDrawerMinWidth else { return 0 }
     let clampedPreferred = min(
       extensionDrawerMaxWidth, max(extensionDrawerMinWidth, preferredWidth))
     return min(clampedPreferred, maxDrawer)

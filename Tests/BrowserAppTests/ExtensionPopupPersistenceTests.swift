@@ -27,12 +27,15 @@ struct ExtensionPopupPersistenceTests {
     store.session.selectTab(tabA, in: store.session.selectedSpaceID)
     let profileID = store.session.selectedSpace.profileID
     let runtime = PopupTrackingRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
     let engine = try BrowserEngine(
-      events: BrowserRuntimeEvents(runtime: runtime), windowID: "popup-persistence-window",
+      events: events, windowID: "popup-persistence-window",
       store: store,
       webKitTabs: WebKitTabs(isEnabled: true, data: WebKitProfileData(savedStores: { [] })))
     engine.liveTabs.insert(tabA)
     engine.liveTabs.insert(tabB)
+    events.router.bindTab(tabA.uuidString, windowID: engine.windowID)
+    events.router.bindTab(tabB.uuidString, windowID: engine.windowID)
     store.engine = engine
     return (store, engine, runtime, profileID, tabA, tabB)
   }
@@ -194,6 +197,128 @@ struct ExtensionPopupPersistenceTests {
     #expect(!engine.isExtensionPopupHidden)
   }
 
+  @Test func hiddenPopupDoesNotDropSettingsUnpackedSplitViewOrEmptySpaceInstalls() throws {
+    let (store, engine, runtime, profileID, tabA, tabB) = try makeFixture()
+    defer { engine.suspensionTask?.cancel() }
+    _ = openPopup(in: engine, profileID: profileID, tabID: tabA)
+
+    // Hide the popup by selecting a WebKit tab in the same profile.
+    engine.liveTabs.remove(tabB)
+    let webKitURL = try #require(URL(string: "https://webkit.example"))
+    #expect(engine.webKitTabs.open(tabB, profileID: profileID, address: webKitURL))
+    store.session.selectTab(tabB, in: store.session.selectedSpaceID)
+    engine.reconcile()
+    #expect(engine.isExtensionPopupHidden)
+
+    let otherExtension = try #require(
+      BrowserExtension(
+        id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", name: "Other", version: "1.0.0"))
+    let sameExtension = try #require(
+      BrowserExtension(id: Self.extensionID, name: "Vault", version: "1.0.0"))
+
+    // (a) Installing from Settings (Web Store / re-enable of another extension) is NOT dropped.
+    let settingsURL = try #require(
+      URL(string: "chrome-extension://\(otherExtension.id)/options.html"))
+    let settingsInstall = try #require(
+      ExtensionInstallRequest(
+        id: "req-settings", profileID: profileID, tabID: tabB,
+        sourceURL: settingsURL,
+        browserExtension: otherExtension, kind: .reenable, permissions: []))
+    #expect(!engine.isRequestFromHiddenExtensionPopup(settingsInstall))
+
+    // (b) Local / Load Unpacked install is NOT dropped as a hidden popup request.
+    let unpackedURL = try #require(URL(string: "http://127.0.0.1:43129/unpacked"))
+    let unpackedInstall = try #require(
+      ExtensionInstallRequest(
+        id: "req-unpacked", profileID: profileID, tabID: tabB,
+        sourceURL: unpackedURL,
+        browserExtension: otherExtension, kind: .install, permissions: []))
+    #expect(!engine.isRequestFromHiddenExtensionPopup(unpackedInstall))
+
+    // (c) Chrome Web Store beside a WebKit page in split view is NOT dropped.
+    let storeURL = try #require(
+      URL(
+        string:
+          "https://chromewebstore.google.com/detail/example/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
+    let storeInstall = try #require(
+      ExtensionInstallRequest(
+        id: "req-cws-split", profileID: profileID, tabID: tabB,
+        sourceURL: storeURL,
+        browserExtension: otherExtension, kind: .install, permissions: []))
+    #expect(!engine.isRequestFromHiddenExtensionPopup(storeInstall))
+
+    // Delivering a Web Store install while the popup is hidden is NOT dropped by the hidden gate.
+    // Match tabB's session URL so BrowserStore.consentRejection accepts the tab/URL binding.
+    let liveSourceURL = try #require(store.session.selectedPage?.tab.url)
+    runtime.onInstallRequest?([
+      "requestId": "req-cws-live",
+      "windowID": engine.windowID,
+      "profileID": profileID.uuidString,
+      "tabID": tabB.uuidString,
+      "type": "install",
+      "id": otherExtension.id,
+      "name": otherExtension.name,
+      "version": otherExtension.version,
+      "sourceURL": liveSourceURL.absoluteString,
+      "permissions": ["Read your data"],
+      "permissionsComplete": true,
+    ])
+    #expect(!runtime.droppedInstallIDs.contains("req-cws-live"))
+    #expect(store.installationRequests.contains { $0.id == "req-cws-live" })
+
+    // Control: request from the hidden popup's own chrome-extension:// origin IS dropped.
+    _ = openPopup(in: engine, profileID: profileID, tabID: tabA)
+    let popupURL = try #require(URL(string: "chrome-extension://\(Self.extensionID)/popup.html"))
+    let hiddenPopupPrompt = try #require(
+      ExtensionInstallRequest(
+        id: "req-hidden-self", profileID: profileID, tabID: tabA,
+        sourceURL: popupURL,
+        browserExtension: sameExtension, kind: .permissions, permissions: []))
+    #expect(engine.isRequestFromHiddenExtensionPopup(hiddenPopupPrompt))
+
+    // (d) No page selected (empty Space) still allows non-popup installs.
+    let addedEmpty = store.session.addSpace(name: "Empty Same Profile", sharingProfile: profileID)
+    let emptySpaceID = try #require(addedEmpty)
+    store.session.selectSpace(emptySpaceID)
+    engine.reconcile()
+    #expect(store.session.selectedPage == nil)
+    #expect(!engine.isRequestFromHiddenExtensionPopup(settingsInstall))
+    #expect(!engine.isRequestFromHiddenExtensionPopup(unpackedInstall))
+  }
+
+  @Test func extensionDrawerGivesWayWhenThreePanesWouldCrowdSmallWindow() {
+    let library = BrowserChromeLayout.libraryWidth(windowWidth: 900, spaces: false)
+    // 900 - 388 (Library) - 320 (min page) = 192 < 340 (min drawer) -> drawer gives way (0).
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(
+        windowWidth: 900, leadingWidth: library, preferredWidth: 380) == 0)
+
+    // Smallest window (800) with sidebar (200): 800 - 200 - 320 = 280 < 340 -> drawer gives way.
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(
+        windowWidth: 800, leadingWidth: BrowserChromeLayout.sidebarWidth, preferredWidth: 380) == 0)
+
+    // Spaces overview leaves only the page sliver -> drawer gives way.
+    let spaces = BrowserChromeLayout.libraryWidth(windowWidth: 1280, spaces: true)
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(
+        windowWidth: 1280, leadingWidth: spaces, preferredWidth: 380) == 0)
+
+    // Exactly enough room for Library (388) + min page (320) + min drawer (340) = 1048 -> fits.
+    let libraryAt1048 = BrowserChromeLayout.libraryWidth(windowWidth: 1048, spaces: false)
+    let drawerAt1048 = BrowserChromeLayout.extensionDrawerWidth(
+      windowWidth: 1048, leadingWidth: libraryAt1048, preferredWidth: 380)
+    #expect(drawerAt1048 == BrowserChromeLayout.extensionDrawerMinWidth)
+    #expect(1048 - libraryAt1048 - drawerAt1048 >= BrowserChromeLayout.extensionDrawerMinPageWidth)
+
+    // Wide window (1280) with Library (388) -> all three fit at preferred width (380).
+    let libraryAt1280 = BrowserChromeLayout.libraryWidth(windowWidth: 1280, spaces: false)
+    let drawerAt1280 = BrowserChromeLayout.extensionDrawerWidth(
+      windowWidth: 1280, leadingWidth: libraryAt1280, preferredWidth: 380)
+    #expect(drawerAt1280 == 380)
+    #expect(1280 - libraryAt1280 - drawerAt1280 >= BrowserChromeLayout.extensionDrawerMinPageWidth)
+  }
+
   @Test func popupClosesOnDifferentProfileSpacePrivateWindowAndExplicitClose() throws {
     let (store, engine, runtime, profileID, tabA, _) = try makeFixture()
     defer { engine.suspensionTask?.cancel() }
@@ -242,6 +367,8 @@ private final class PopupTrackingRuntime: ARCChromiumRuntime, @unchecked Sendabl
   var droppedInstallIDs: [String] = []
 
   override func isWindowOpenID(_ windowID: String) -> Bool { true }
+
+  override func windowID(forTabID tabID: String) -> String? { "popup-persistence-window" }
 
   override func closeExtensionPopup(forWindowID windowID: String) {
     closedPopupWindows.append(windowID)

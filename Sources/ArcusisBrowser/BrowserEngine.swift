@@ -117,6 +117,17 @@ final class BrowserEngine: PageKeyboard {
     return visibleExtensionPopup == nil
   }
 
+  /// True when an extension install/permission request originates from the currently hidden
+  /// extension popup (for example while viewing a WebKit or native file tab). Requests from
+  /// Settings, Load Unpacked, or a visible Chrome Web Store tab are unaffected.
+  func isRequestFromHiddenExtensionPopup(_ request: ExtensionInstallRequest) -> Bool {
+    guard isExtensionPopupHidden, case .popup(let popup) = extensionPanel else { return false }
+    return request.profileID == popup.profileID
+      && request.browserExtension.id == popup.extensionID
+      && request.sourceURL.scheme == "chrome-extension"
+      && request.sourceURL.host == popup.extensionID
+  }
+
   private func reconcileExtensionPanel(for session: BrowserSession, store: BrowserStore) {
     guard let panel = extensionPanel else { return }
     switch panel {
@@ -127,7 +138,7 @@ final class BrowserEngine: PageKeyboard {
         extensionPanel = nil
         return
       }
-      if let nextTab = session.selectedPage?.tab.id, webKitTabs.page(nextTab) == nil,
+      if let nextTab = session.selectedPage?.tab.id, selectedPageIsChromium,
         popup.tabID != nextTab
       {
         extensionPanel = .popup(
@@ -2292,17 +2303,18 @@ final class BrowserEngine: PageKeyboard {
       events.dropInstall(payload, reason: "window is not available")
       return
     }
-    if isExtensionPopupHidden || !selectedPageIsChromium {
+    let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:))
+    guard let kind, let request = Self.installRequest(payload, kind: kind) else {
+      if kind != .permissions { extensionPanel = nil }
+      events.dropInstall(payload, reason: "invalid request details")
+      return
+    }
+    if isRequestFromHiddenExtensionPopup(request) {
       events.dropInstall(payload, reason: "extension popup is hidden")
       return
     }
-    let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:))
     if kind != .permissions {
       extensionPanel = nil
-    }
-    guard let kind, let request = Self.installRequest(payload, kind: kind) else {
-      events.dropInstall(payload, reason: "invalid request details")
-      return
     }
     if let rejection = store.consentRejection(for: .extensionInstall(request)) {
       events.dropInstall(payload, reason: rejection.rawValue)

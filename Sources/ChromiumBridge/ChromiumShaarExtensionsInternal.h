@@ -7,6 +7,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+static inline BOOL ARCProfileIDsMatch(NSString * _Nullable lhs, NSString * _Nullable rhs) {
+  return lhs.length > 0 && rhs.length > 0 &&
+         [lhs caseInsensitiveCompare:rhs] == NSOrderedSame;
+}
+
 // Access to the Shaar runtime's owned handles stays inside ChromiumShaarBackend.mm.
 @interface ARCShaarRuntime (ExtensionHandles)
 - (BOOL)shaarSubmitExtensionOperation:(shaar_operation)operation
@@ -41,9 +46,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)shaarReconcileExtensionPopupForWindowID:(NSString *)windowID
                                   selectedTabID:(nullable NSString *)tabID
                                       profileID:(nullable NSString *)profileID;
-- (nullable NSString *)shaarReplacementTabIDForClosedTabID:(NSString *)tabID
-                                                  windowID:(NSString *)windowID
-                                                 profileID:(NSString *)profileID;
+- (nullable NSString *)shaarSelectedTabIDForWindowID:(NSString *)windowID
+                                           profileID:(NSString *)profileID
+                                      excludingTabID:(NSString *)excludedTabID;
+- (BOOL)shaarHasRemainingTabInWindowID:(NSString *)windowID
+                             profileID:(NSString *)profileID
+                        excludingTabID:(NSString *)excludedTabID;
 - (void)shaarExtensionEvent:(const shaar_event *)event payload:(NSDictionary *)payload;
 /// `installCompleted` or `installFailed` for a global extension the engine installed on its own.
 - (void)shaarSharedExtensionInstallEvent:(nullable NSString *)kind

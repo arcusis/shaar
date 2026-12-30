@@ -138,6 +138,7 @@ extension BrowserEngine {
       guard let self, self.popupKeyboard == .checking(documentID) else { return }
       self.popupKeyboard = nil
       guard self.pages[id]?.documentID == documentID, self.webKitTabs.page(id) == nil,
+        self.nativeFileTabs.page(id) == nil,
         !self.isClosed, self.store?.keyboardHolder == .page
       else { return }
       guard let (page, window) = self.pageInFront(id), window.isKeyWindow,

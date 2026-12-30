@@ -8,8 +8,8 @@ import WebKit
 
 /// Sends the commands a WebKit page supports to it, and everything else to Chromium.
 extension BrowserEngine {
-  /// Pages this window can show, in either engine.
-  var shownTabs: Set<UUID> { liveTabs.union(webKitTabs.ids) }
+  /// Pages this window can show, in any engine.
+  var shownTabs: Set<UUID> { liveTabs.union(webKitTabs.ids).union(nativeFileTabs.ids) }
 
   /// Whether a tab of the window has a page, or gets a new one in a moment.
   var hasOpenPage: Bool {
@@ -18,7 +18,8 @@ extension BrowserEngine {
   }
 
   func engineView(of tabID: UUID) -> NSView? {
-    webKitTabs.page(tabID)?.view ?? runtime.view(forTabID: tabID.uuidString)
+    webKitTabs.page(tabID)?.view ?? nativeFileTabs.page(tabID)?.view
+      ?? runtime.view(forTabID: tabID.uuidString)
   }
 
   /// The page's view if the page belongs to this window.
@@ -27,15 +28,16 @@ extension BrowserEngine {
   /// Whether the selected page can run what only Chromium offers: extensions, printing and saving.
   var selectedPageIsChromium: Bool {
     guard let id = store?.session.selectedPage?.tab.id else { return false }
-    return webKitTabs.page(id) == nil
+    return webKitTabs.page(id) == nil && nativeFileTabs.page(id) == nil
   }
 
   func ownsPage(_ tabID: UUID) -> Bool {
-    webKitTabs.page(tabID) != nil || runtime.windowID(forTabID: tabID.uuidString) == windowID
+    webKitTabs.page(tabID) != nil || nativeFileTabs.page(tabID) != nil
+      || runtime.windowID(forTabID: tabID.uuidString) == windowID
   }
 
   func focusInEngine(_ tabID: UUID) {
-    guard let view = webKitTabs.page(tabID)?.view else {
+    guard let view = webKitTabs.page(tabID)?.view ?? nativeFileTabs.page(tabID)?.view else {
       runtime.focusTabID(tabID.uuidString)
       return
     }
@@ -44,6 +46,7 @@ extension BrowserEngine {
   }
 
   func stopPage(_ tabID: UUID, profileID: UUID) -> Bool {
+    if nativeFileTabs.page(tabID) != nil { return true }
     guard let page = webKitTabs.page(tabID) else {
       return runtime.stopTabID(tabID.uuidString, profileID: profileID.uuidString)
     }
@@ -52,6 +55,10 @@ extension BrowserEngine {
   }
 
   func goBack(_ tabID: UUID) {
+    if nativeFileTabs.page(tabID) != nil {
+      if tabEngines[tabID]?.earlier != nil { returnToEarlierPage(tabID) }
+      return
+    }
     let page = webKitTabs.page(tabID)
     let pageCanGoBack = page?.canGoBack ?? (tabEngines[tabID]?.pageCanGoBack == true)
     if !pageCanGoBack, tabEngines[tabID]?.earlier != nil { return returnToEarlierPage(tabID) }
@@ -60,6 +67,7 @@ extension BrowserEngine {
   }
 
   func goForward(_ tabID: UUID) {
+    if nativeFileTabs.page(tabID) != nil { return }
     guard let page = webKitTabs.page(tabID) else {
       runtime.goForward(inTabID: tabID.uuidString)
       return
@@ -68,6 +76,10 @@ extension BrowserEngine {
   }
 
   func find(_ request: PageFindState, forward: Bool) -> Bool {
+    if let nativePage = nativeFileTabs.page(request.tabID) {
+      nativePage.handleFindShortcut()
+      return false
+    }
     guard let page = webKitTabs.page(request.tabID) else {
       return runtime.find(
         inTabID: request.tabID.uuidString, profileID: request.profileID.uuidString,
@@ -82,6 +94,7 @@ extension BrowserEngine {
   }
 
   func stopFinding(_ tabID: UUID) {
+    if nativeFileTabs.page(tabID) != nil { return }
     guard let page = webKitTabs.page(tabID) else {
       runtime.stopFinding(inTabID: tabID.uuidString)
       return

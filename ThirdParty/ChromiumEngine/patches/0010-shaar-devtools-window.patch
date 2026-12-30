@@ -117,7 +117,7 @@ diff --git a/chrome/browser/devtools/devtools_window.cc b/chrome/browser/devtool
    if (inspected_web_contents) {
      inspected_web_contents->GetDelegate()->AddNewContents(
          source, std::move(new_contents), target_url, disposition,
-@@ -1889,6 +1936,11 @@ void DevToolsWindow::OpenInNewTab(const GURL& url) {
+@@ -2062,6 +2093,11 @@ void DevToolsWindow::OpenInNewTab(
            child_id, fixed_url)) {
      fixed_url = GURL(url::kAboutBlankURL);
    }
@@ -128,7 +128,7 @@ diff --git a/chrome/browser/devtools/devtools_window.cc b/chrome/browser/devtool
 +  }
    content::OpenURLParams params =
        content::OpenURLParams::CreateBrowserInitiated(
-           fixed_url, WindowOpenDisposition::NEW_FOREGROUND_TAB,
+           fixed_url, ui::mojom::WindowOpenDisposition::kNewForegroundTab,
 --- a/chrome/browser/devtools/devtools_window_views.cc
 +++ b/chrome/browser/devtools/devtools_window_views.cc
 @@ -2,6 +2,7 @@
@@ -197,10 +197,10 @@ diff --git a/chrome/browser/devtools/devtools_window.cc b/chrome/browser/devtool
  
  #include <stddef.h>
  
-@@ -254,6 +255,13 @@
- }
- 
- void DefaultBindingsDelegate::OpenInNewTab(const std::string& url) {
+@@ -278,6 +279,13 @@ void DefaultBindingsDelegate::ActivateWindow() {
+ void DefaultBindingsDelegate::OpenInNewTab(
+     const std::string& url,
+     const std::optional<std::string>& initiator_id) {
 +  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
 +    shaar::windows_tabs::RouteDevToolsOpenURL(
 +        web_contents_,
@@ -210,8 +210,8 @@ diff --git a/chrome/browser/devtools/devtools_window.cc b/chrome/browser/devtool
 +  }
    content::OpenURLParams params =
        content::OpenURLParams::CreateBrowserInitiated(
-           GURL(url), WindowOpenDisposition::NEW_FOREGROUND_TAB,
-@@ -271,6 +279,18 @@
+           GURL(url), ui::mojom::WindowOpenDisposition::kNewForegroundTab,
+@@ -305,6 +313,18 @@ void DefaultBindingsDelegate::OpenInNewTab(
  
  void DefaultBindingsDelegate::OpenSearchResultsInNewTab(
      const std::string& query) {
@@ -230,14 +230,14 @@ diff --git a/chrome/browser/devtools/devtools_window.cc b/chrome/browser/devtool
    BrowserWindowInterface* browser =
        GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(web_contents_);
    if (!browser) {
-@@ -1433,6 +1453,9 @@
+@@ -1475,6 +1495,9 @@ void DevToolsUIBindings::OpenInNewTab(
      gurl = GURL(url::kAboutBlankURL);
    }
  
 +  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&
 +      shaar::windows_tabs::RouteDevToolsOpenURL(web_contents_, profile_, gurl))
 +    return;
-   delegate_->OpenInNewTab(gurl.spec());
+   delegate_->OpenInNewTab(gurl.spec(), initiator_id);
  }
  
 --- a/chrome/browser/ui/webui/inspect/inspect_ui.cc
@@ -255,12 +255,14 @@ diff --git a/chrome/browser/devtools/devtools_window.cc b/chrome/browser/devtool
  void InspectMessageHandler::HandleLaunchUIDevToolsCommand(
 --- a/chrome/browser/devtools/devtools_ui_bindings.h
 +++ b/chrome/browser/devtools/devtools_ui_bindings.h
-@@ -137,6 +137,8 @@
+@@ -149,6 +149,10 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
    content::WebContents* web_contents() { return web_contents_; }
    Profile* profile() { return profile_; }
    content::DevToolsAgentHost* agent_host() { return agent_host_.get(); }
 +  // Shaar's testing-only route probe uses the same validated frontend method.
-+  void ShaarProbeOpenInNewTab(const std::string& url) { OpenInNewTab(url); }
- 
-   // Takes ownership over the |delegate|.
-   void SetDelegate(Delegate* delegate);
++  void ShaarProbeOpenInNewTab(const std::string& url) {
++    OpenInNewTab(url, std::nullopt);
++  }
+   bool IsTrustedLocalFrontend() const {
+     return frontend_host_ != nullptr && is_local_frontend_;
+   }

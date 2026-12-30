@@ -1166,10 +1166,10 @@ LocalFileLinkDecision ClassifyLocalFileLinkOpen(
     return LocalFileLinkDecision::kNotApplicable;
   if (!is_regular_non_otr || !source_committed_url.SchemeIsFile())
     return LocalFileLinkDecision::kBlock;
-  if (disposition == WindowOpenDisposition::CURRENT_TAB)
+  if (disposition == WindowOpenDisposition::kCurrentTab)
     return LocalFileLinkDecision::kAllowInCurrentTab;
-  if (disposition != WindowOpenDisposition::NEW_FOREGROUND_TAB &&
-      disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB) {
+  if (disposition != WindowOpenDisposition::kNewForegroundTab &&
+      disposition != WindowOpenDisposition::kNewBackgroundTab) {
     return LocalFileLinkDecision::kBlock;
   }
   if (!target_url.is_valid())
@@ -1187,7 +1187,7 @@ LocalFileLinkDecision ClassifyLocalFileLinkOpen(
   }
   if (normalized_target_url)
     *normalized_target_url = stripped;
-  return disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB
+  return disposition == WindowOpenDisposition::kNewBackgroundTab
              ? LocalFileLinkDecision::kRouteToAppBackground
              : LocalFileLinkDecision::kRouteToAppForeground;
 }
@@ -1501,10 +1501,10 @@ WindowOpenDisposition DispositionForNavigation(
     if (state && state->browser == browser)
       return DecidePrivateNavigation(!state->closing, url, disposition);
   }
-  if (disposition == WindowOpenDisposition::OFF_THE_RECORD &&
+  if (disposition == WindowOpenDisposition::kOffTheRecord &&
       !HasOpenPrivateWindow(browser->GetProfile())) {
     RequestPrivateWindow(browser, url);
-    return WindowOpenDisposition::IGNORE_ACTION;
+    return WindowOpenDisposition::kIgnoreAction;
   }
   return disposition;
 }
@@ -1622,11 +1622,11 @@ bool AdoptPageWebContents(content::WebContents* source,
     shaar_scope scope = {sizeof(shaar_scope), nullptr, opener_private_session};
     browser = BrowserForScope(opener_engine, destination, scope, otr);
   } else if (user_gesture &&
-             (disposition == WindowOpenDisposition::NEW_WINDOW ||
-              disposition == WindowOpenDisposition::NEW_POPUP ||
-              disposition == WindowOpenDisposition::SINGLETON_TAB)) {
+             (disposition == WindowOpenDisposition::kNewWindow ||
+              disposition == WindowOpenDisposition::kNewPopup ||
+              disposition == WindowOpenDisposition::kSingletonTab)) {
     std::string request_type =
-        disposition == WindowOpenDisposition::NEW_WINDOW ? "normal" : "popup";
+        disposition == WindowOpenDisposition::kNewWindow ? "normal" : "popup";
     std::string native_id;
     if (!shaar::RequestAppWindow(opener_engine, opener_profile_id,
                                  request_type, user_gesture,

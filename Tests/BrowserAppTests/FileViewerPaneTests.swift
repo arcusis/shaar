@@ -567,6 +567,93 @@ struct FileViewerPaneTests {
     #expect(!engine.fileViewerPane.showFindUnavailableNotice)
   }
 
+  @Test func cmdFRoutesToInspectorThenFileViewerPaneThenPageFindWhenBothAreOpen() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let pdfURL = dir.appending(path: "notes.pdf")
+    try Data("%PDF-1.4\n".utf8).write(to: pdfURL)
+
+    let window = NSWindow(
+      contentRect: NSRect(x: -20000, y: -20000, width: 1100, height: 600),
+      styleMask: [.borderless],
+      backing: .buffered,
+      defer: false)
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    let rootView = NSView(frame: NSRect(x: 0, y: 0, width: 1100, height: 600))
+    let paneHostView = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 600))
+    let embeddedViewerView = FocusableTestView(frame: NSRect(x: 0, y: 0, width: 300, height: 500))
+    let pageView = FocusableTestView(frame: NSRect(x: 300, y: 0, width: 460, height: 600))
+    let inspectorHostView = NSView(frame: NSRect(x: 760, y: 0, width: 340, height: 600))
+    let inspectorInnerView = FocusableTestView(frame: NSRect(x: 10, y: 10, width: 200, height: 40))
+    paneHostView.addSubview(embeddedViewerView)
+    inspectorHostView.addSubview(inspectorInnerView)
+    rootView.addSubview(paneHostView)
+    rootView.addSubview(pageView)
+    rootView.addSubview(inspectorHostView)
+    window.contentView = rootView
+    defer {
+      window.contentView = nil
+      window.close()
+    }
+
+    var session = BrowserSession.fresh()
+    let tabURL = try #require(URL(string: "https://example.test/"))
+    let openedTabID = session.open(tabURL)
+    let tabID = try #require(openedTabID)
+    let profileID = session.selectedSpace.profileID
+    let (store, engine, _) = try makeFixture(session: session)
+    engine.fileViewerPane.hostView = paneHostView
+
+    let inspector = InspectorModel(
+      target: .init(tabID: tabID, profileID: profileID, url: tabURL),
+      engine: nil)
+    inspector.open()
+    inspector.presentation.hostView = inspectorHostView
+    engine.inspectors[tabID] = inspector
+    defer {
+      inspector.presentation.hostView = nil
+      inspector.close()
+      engine.inspectors.removeValue(forKey: tabID)
+      engine.fileViewerPane.hostView = nil
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    #expect(store.showLibraryDrawer(.downloads))
+    let pdfItem = FileViewerItem(
+      id: "combined-cmdf-pdf", url: pdfURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(pdfItem, in: [pdfItem])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+    #expect(inspector.isOpen)
+    #expect(engine.fileViewerPane.isOpen)
+
+    // 1. Focus inside Inspector -> Cmd+F routes to Inspector search first.
+    let nonceBefore = inspector.presentation.searchFocusNonce
+    #expect(window.makeFirstResponder(inspectorInnerView))
+    store.showPageFind()
+    #expect(inspector.presentation.searchFocusNonce == nonceBefore + 1)
+    #expect(!engine.fileViewerPane.showFindUnavailableNotice)
+    #expect(store.pageFind == nil)
+
+    // 2. Focus inside File Viewer Pane -> Cmd+F routes to the pane.
+    #expect(window.makeFirstResponder(embeddedViewerView))
+    store.showPageFind()
+    #expect(engine.fileViewerPane.showFindUnavailableNotice)
+    #expect(engine.fileViewerPane.isOpen)
+    #expect(inspector.presentation.searchFocusNonce == nonceBefore + 1)
+    #expect(store.pageFind == nil)
+
+    // 3. Focus in the web page while BOTH Inspector and File Viewer Pane remain open -> opens Page Find.
+    engine.fileViewerPane.showFindUnavailableNotice = false
+    #expect(window.makeFirstResponder(pageView))
+    store.showPageFind()
+    #expect(store.pageFind != nil)
+    #expect(inspector.presentation.searchFocusNonce == nonceBefore + 1)
+    #expect(!engine.fileViewerPane.showFindUnavailableNotice)
+  }
+
   // MARK: - 9. Zero Network Requests & Zero Script Execution (.html, .svg, .xml, .md, .pdf, .docx)
 
   @Test func previewsWithScriptsAndLoopbackLinksMakeZeroNetworkRequests() async throws {

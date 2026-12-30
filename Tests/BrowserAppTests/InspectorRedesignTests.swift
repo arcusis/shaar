@@ -82,12 +82,12 @@ private final class InspectorRedesignClipboard: InspectorClipboard {
     let inspector = model()
     defer { inspector.close() }
     inspector.presentation.collapsedSections.insert("Design:Typography")
-    inspector.presentation.codeSections.insert("Design:Colors")
+    inspector.presentation.showCodeView = true
     inspector.documentChanged(url: URL(string: "https://example.com/next")!, committed: true)
     inspector.close()
     inspector.open()
     #expect(inspector.presentation.collapsedSections.contains("Design:Typography"))
-    #expect(inspector.presentation.codeSections.contains("Design:Colors"))
+    #expect(inspector.presentation.showCodeView)
     let other = model()
     defer { other.close() }
     #expect(!other.presentation.collapsedSections.contains("Design:Typography"))

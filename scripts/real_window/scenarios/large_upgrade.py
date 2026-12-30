@@ -354,11 +354,28 @@ def settings_window(case: UpdateCase) -> bool:
 
 def first_spaces(update: Update) -> tuple[list[str], list[str]]:
     """The names of the first two Spaces that the old version made, and their profiles."""
-    spaces = saved_data.read_json(update.data / "workspace.json")["catalog"]["spaces"][:2]
-    profiles = [space["profileID"] for space in spaces]
+    def read() -> tuple[list[str], list[str]]:
+        spaces = saved_data.read_json(update.data / "workspace.json")["catalog"]["spaces"][:2]
+        return [space["name"] for space in spaces], [space["profileID"] for space in spaces]
+
+    names, profiles = read()
+    if len(set(profiles)) < 2:
+        # 0.3.7 starts with one Space; creating a second Space with the default "New profile" adds a second profile.
+        browser = update.browser
+        press(browser, "Add Folder or Space")
+        press(browser, "New Space", "AXMenuItem")
+        press(browser, "Space name", "AXTextField")
+        browser.desktop.key("a", "cmd")
+        browser.desktop.type("Work")
+        time.sleep(0.5)
+        press(browser, "Create", "AXButton")
+        wait_until(lambda: len(set(read()[1])) == 2, 10, 0.5)
+        names, profiles = read()
+        press(browser, f"Switch to {names[0]}")
+        wait_until(lambda: text_of(browser.element(HEADER) or {}).startswith(names[0]), 8, 0.3)
     if len(set(profiles)) != 2:
         raise BrowserError("The old version did not start with two Spaces of two profiles")
-    return [space["name"] for space in spaces], profiles
+    return names, profiles
 
 
 def write_large_session(update: Update, profiles: list[str]) -> None:

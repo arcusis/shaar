@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/payments/chrome_payment_request_delegate.cc b/chrome/browser/payments/chrome_payment_request_delegate.cc
-index a191ebe..add2295 100644
+index 6b1023872f..21617c762e 100644
 --- a/chrome/browser/payments/chrome_payment_request_delegate.cc
 +++ b/chrome/browser/payments/chrome_payment_request_delegate.cc
 @@ -21,6 +21,7 @@
@@ -28,18 +28,18 @@ index a191ebe..add2295 100644
  }
  
 diff --git a/chrome/browser/ui/views/payments/payment_request_dialog_view.cc b/chrome/browser/ui/views/payments/payment_request_dialog_view.cc
-index 1b9ff47..cb6aeb5 100644
+index 8a05446a95..50b0d2cc15 100644
 --- a/chrome/browser/ui/views/payments/payment_request_dialog_view.cc
 +++ b/chrome/browser/ui/views/payments/payment_request_dialog_view.cc
-@@ -13,6 +13,7 @@
- #include "base/notimplemented.h"
+@@ -15,6 +15,7 @@
+ #include "base/numerics/clamped_math.h"
  #include "base/task/sequenced_task_runner.h"
  #include "chrome/browser/profiles/profile.h"
 +#include "chrome/browser/shaar/payments/shaar_payments.h"
  #include "chrome/browser/ui/dialogs/browser_dialogs.h"
  #include "chrome/browser/ui/views/extensions/security_dialog_tracker.h"
  #include "chrome/browser/ui/views/payments/contact_info_editor_view_controller.h"
-@@ -163,8 +164,11 @@ void PaymentRequestDialogView::ShowDialog() {
+@@ -179,8 +180,11 @@ void PaymentRequestDialogView::ShowDialog() {
      return;
    }
  
@@ -53,9 +53,9 @@ index 1b9ff47..cb6aeb5 100644
    extensions::SecurityDialogTracker::GetInstance()->AddSecurityDialog(widget);
    occlusion_observation_.Observe(widget);
  }
-@@ -822,6 +826,11 @@ void PaymentRequestDialogView::OnOcclusionStateChanged(bool occluded) {
- 
- void PaymentRequestDialogView::ResizeDialogWindow() {
+@@ -869,6 +873,11 @@ void PaymentRequestDialogView::ResizeDialogWindow(const gfx::Size& size) {
+   }
+   SetPreferredSize(size);
    content::WebContents* const web_contents = request_->web_contents();
 +  if (GetWidget() && web_contents &&
 +      shaar::payments::HostsPage(web_contents)) {
@@ -66,7 +66,7 @@ index 1b9ff47..cb6aeb5 100644
      constrained_window::UpdateWebContentsModalDialogPosition(
          GetWidget(),
 diff --git a/chrome/browser/ui/views/payments/secure_payment_confirmation_dialog_view.cc b/chrome/browser/ui/views/payments/secure_payment_confirmation_dialog_view.cc
-index 92bfe8c..31ed1f3 100644
+index 93967ec960..4fd56a675f 100644
 --- a/chrome/browser/ui/views/payments/secure_payment_confirmation_dialog_view.cc
 +++ b/chrome/browser/ui/views/payments/secure_payment_confirmation_dialog_view.cc
 @@ -9,6 +9,7 @@

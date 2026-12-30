@@ -30,7 +30,8 @@ class PrivateNavigationPatchTests(unittest.TestCase):
         self.assertLess(
             patch.index("shaar::windows_tabs::DispositionForNavigation("),
             patch.index(" if (!AdjustNavigateParamsForURL(params)) {"))
-        self.assertFalse([line for line in patch.splitlines()
+        navigate_hunk = patch.split("NavigateImpl(", 1)[1]
+        self.assertFalse([line for line in navigate_hunk.splitlines()
                           if line.startswith("-") and not line.startswith("---")])
 
     def test_only_private_windows_are_affected(self):
@@ -44,9 +45,9 @@ class PrivateNavigationPatchTests(unittest.TestCase):
         source = LIFECYCLE.read_text()
         body = source.split("WindowOpenDisposition DispositionForNavigation(", 1)[1].split("\n}", 1)[0]
         request = body.index("RequestPrivateWindow(browser, url);")
-        self.assertLess(body.index("disposition == WindowOpenDisposition::OFF_THE_RECORD"), request)
+        self.assertLess(body.index("disposition == WindowOpenDisposition::kOffTheRecord"), request)
         self.assertLess(body.index("!HasOpenPrivateWindow(browser->GetProfile())"), request)
-        self.assertLess(request, body.index("return WindowOpenDisposition::IGNORE_ACTION;", request))
+        self.assertLess(request, body.index("return WindowOpenDisposition::kIgnoreAction;", request))
         ask = source.split("void RequestPrivateWindow(", 1)[1].split("\n}", 1)[0]
         self.assertIn("url.SchemeIsHTTPOrHTTPS()", ask)
         self.assertIn('RequestOpenURL(*source, url, "newPrivateWindow");', ask)

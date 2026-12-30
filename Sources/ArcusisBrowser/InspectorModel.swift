@@ -180,6 +180,22 @@ final class InspectorModel {
     }
   }
 
+  func prepareSearchIfNeeded(loader: (() async -> Void)? = nil) async {
+    guard isOpen, presentation.isSearching, let selection, selection.locked else { return }
+    guard
+      presentation.beginSearchPreload(
+        selectionID: selection.id, generation: documentGeneration)
+    else { return }
+    if let loader {
+      await loader()
+      return
+    }
+    if styles.selectedID != selection.id {
+      await styles.refresh()
+    }
+    await details.preloadAllForSearch()
+  }
+
   func documentChanged(url: URL, committed: Bool = false) {
     let next = SiteControlTarget(tabID: target.tabID, profileID: target.profileID, url: url)
     if next != target || committed {

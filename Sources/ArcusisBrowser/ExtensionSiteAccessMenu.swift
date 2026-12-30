@@ -36,8 +36,13 @@ struct ExtensionSiteAccessMenu: View {
     } else if let summary = Self.hostSummary(item.hostPermissions) {
       summary
     } else {
-      Text(SettingsL10n.string("Site access"))
+      Text(SettingsL10n.string("Automatic"))
     }
+  }
+
+  /// Whether the extension asks for website access or already reports a site access mode.
+  static func applies(to item: ManagedExtension) -> Bool {
+    !item.hostPermissions.isEmpty || ExtensionSiteAccess.recognized(item.siteAccess) != nil
   }
 
   enum HostSummary: View, Equatable {

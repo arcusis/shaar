@@ -1,8 +1,10 @@
+diff --git a/chrome/browser/ui/views/permissions/permission_prompt_factory.cc b/chrome/browser/ui/views/permissions/permission_prompt_factory.cc
+index 45a6f3cc76..cee011aac4 100644
 --- a/chrome/browser/ui/views/permissions/permission_prompt_factory.cc
 +++ b/chrome/browser/ui/views/permissions/permission_prompt_factory.cc
-@@ -44,6 +44,12 @@
- #include "chrome/browser/web_applications/os_integration/mac/web_app_shortcut_mac.h"
- #endif
+@@ -39,6 +39,12 @@
+ #include "third_party/blink/public/common/features_generated.h"
+ #include "url/origin.h"
  
 +namespace shaar::permissions {
 +std::unique_ptr<::permissions::PermissionPrompt> CreateEmbedderPrompt(
@@ -13,7 +15,7 @@
  namespace {
  
  BrowserWindowInterface* GetBrowser(content::WebContents* web_contents) {
-@@ -292,6 +298,14 @@
+@@ -313,6 +319,14 @@ bool ShouldShowPermissionPromptEvenIfOmniboxEditedOrEmpty(
  std::unique_ptr<permissions::PermissionPrompt> CreatePermissionPrompt(
      content::WebContents* web_contents,
      permissions::PermissionPrompt::Delegate* delegate) {
@@ -28,9 +30,11 @@
    if (delegate->ShouldDropCurrentRequestIfCannotShowQuietly() &&
        IsFullScreenMode(web_contents)) {
      return nullptr;
+diff --git a/components/permissions/permission_request.h b/components/permissions/permission_request.h
+index 721eff44fd..6f632ee8b7 100644
 --- a/components/permissions/permission_request.h
 +++ b/components/permissions/permission_request.h
-@@ -88,6 +88,8 @@
+@@ -88,6 +88,8 @@ class PermissionRequest {
    const GURL& requesting_origin() const { return data_->requesting_origin; }
    const GURL& embedding_origin() const { return data_->embedding_origin; }
    RequestType request_type() const;
@@ -39,16 +43,18 @@
  
    // Whether |this| and |other_request| are duplicates and therefore don't both
    // need to be shown in the UI.
+diff --git a/components/permissions/permission_request.cc b/components/permissions/permission_request.cc
+index e021114a22..53e172f594 100644
 --- a/components/permissions/permission_request.cc
 +++ b/components/permissions/permission_request.cc
-@@ -56,6 +56,10 @@
- RequestType PermissionRequest::request_type() const {
-   CHECK(data_->request_type);
+@@ -59,6 +59,10 @@ RequestType PermissionRequest::request_type() const {
    return data_->request_type.value();
-+}
-+
-+std::optional<RequestType> PermissionRequest::request_type_if_present() const {
-+  return data_->request_type;
  }
  
++std::optional<RequestType> PermissionRequest::request_type_if_present() const {
++  return data_->request_type;
++}
++
  bool PermissionRequest::IsDuplicateOf(PermissionRequest* other_request) const {
+   return request_type() == other_request->request_type() &&
+          requesting_origin() == other_request->requesting_origin() &&

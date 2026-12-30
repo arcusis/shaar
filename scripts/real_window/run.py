@@ -105,6 +105,7 @@ def launch_for_scenario(name: str, browser: Browser, evidence: Evidence) -> None
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     """Each scenario starts with a new profile and the first-run window."""
     browser.ignored_clicks, browser.setup_clicks, browser.hidden_settings = [], [], ()
+    browser.stderr_log = None
     browser.looks_for_updates = name in LOOK_FOR_UPDATES
     browser.site.reset()
     try:

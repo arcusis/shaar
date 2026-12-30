@@ -140,94 +140,17 @@ final class InspectorDetailsModel {
     do {
       switch tab {
       case .component:
-        let next: InspectorComponentTree = try await packet("components()", inspector: inspector)
-        try validateTree(next)
-        let chosen =
-          !changed && next.nodes.contains(where: { $0.id == selectedComponent })
-          ? selectedComponent : next.selected
-        let data: InspectorComponentData? =
-          if let chosen { try await packet("componentData(\(chosen))", inspector: inspector) } else
-          { nil }
-        guard matches(inspector, id: selection.id, generation: generation, tab: tab) else { return }
-        if !changed && selectedComponent != chosen { return }
-        try validate(data)
-        guard data?.id == chosen else { throw CancellationError() }
-        try receive(.component(next, data), selectionID: selection.id, generation: generation)
+        try await loadComponent(
+          inspector: inspector, selection: selection, generation: generation, changed: changed,
+          requireActiveTab: true)
       case .accessibility:
-        var next: InspectorAccessibilityData = try await packet(
-          "accessibility()", inspector: inspector)
-        guard next.aria.count <= 64,
-          next.aria.allSatisfy({ $0.name.count <= 128 && $0.value.count <= 512 }),
-          next.warnings.count <= 16, next.warnings.allSatisfy({ $0.count <= 512 }),
-          next.tabOrder.map({ (1...5000).contains($0) }) ?? true
-        else {
-          throw InspectorFailure(
-            InspectorDetailsL10n.string("Accessibility data exceeds supported limits."))
-        }
-        let result = try await inspector.withSelectedNode { node in
-          let description = try await inspector.call("DOM.describeNode", params: ["nodeId": node])
-          let tree = try await inspector.call(
-            "Accessibility.getPartialAXTree", params: ["nodeId": node, "fetchRelatives": false])
-          return (description, tree)
-        }
-        let backend = (result.0["node"] as? [String: Any])?["backendNodeId"] as? Int
-        if let backend,
-          let node = (result.1["nodes"] as? [[String: Any]])?.first(where: {
-            ($0["backendDOMNodeId"] as? Int) == backend
-          })
-        {
-          next.role = axValue(node["role"]) ?? "Unavailable"
-          next.name = axValue(node["name"]) ?? ""
-          next.nameSource = InspectorAccessibleName.source(of: node["name"] as? [String: Any])
-          if next.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            next.nameSource = nil
-          }
-          next.ignored = node["ignored"] as? Bool ?? false
-          next.properties = ((node["properties"] as? [[String: Any]]) ?? []).prefix(64).compactMap {
-            row in
-            guard let name = row["name"] as? String, let value = axValue(row["value"]) else {
-              return nil
-            }
-            return .init(name: String(name.prefix(128)), value: value)
-          }
-          if ["button", "link", "textbox", "checkbox", "radio", "combobox", "switch"].contains(
-            next.role), next.name.isEmpty
-          {
-            next.warnings.append("Interactive element has no accessible name.")
-          }
-        }
-        if selection.contrastGrade == "Fail" {
-          next.warnings.append("Computed text contrast is below WCAG AA.")
-        }
-        guard matches(inspector, id: selection.id, generation: generation, tab: tab) else { return }
-        try receive(.accessibility(next), selectionID: selection.id, generation: generation)
+        try await loadAccessibility(
+          inspector: inspector, selection: selection, generation: generation,
+          requireActiveTab: true)
       case .assets:
-        let next: InspectorAssetsData = try await packet("assets()", inspector: inspector)
-        guard next.images.count <= 16, next.images.allSatisfy(\.valid),
-          (next.svg?.utf8.count ?? 0) <= 262_144
-        else {
-          throw InspectorFailure(
-            InspectorDetailsL10n.string("Asset data exceeds supported limits."))
-        }
-        let resources = try await resourceList(inspector)
-        var images = next.images
-        for index in images.indices {
-          images[index].mime = nil
-          images[index].frameID = nil
-          if let resource = resources.first(where: { $0.url == images[index].url }) {
-            images[index].mime = resource.mime
-            images[index].frameID = resource.frameID
-          }
-        }
-        var resolved = InspectorAssetsData(
-          images: images, svg: next.svg, svgTruncated: next.svgTruncated)
-        var seen = Set<String>()
-        resolved.fonts = resources.filter { $0.kind == "Font" && seen.insert($0.url).inserted }
-          .prefix(80).map {
-            .init(url: $0.url, mime: $0.mime, frameID: $0.frameID)
-          }
-        guard matches(inspector, id: selection.id, generation: generation, tab: tab) else { return }
-        try receive(.assets(resolved), selectionID: selection.id, generation: generation)
+        try await loadAssets(
+          inspector: inspector, selection: selection, generation: generation,
+          requireActiveTab: true)
       default: return
       }
     } catch {
@@ -237,6 +160,152 @@ final class InspectorDetailsModel {
         failure = Self.failureMessage(for: error)
       }
     }
+  }
+
+  /// Loads any missing component, accessibility, and asset snapshots once for panel-wide search,
+  /// without requiring the user to switch tabs first.
+  func preloadAllForSearch() async {
+    guard !Task.isCancelled, let inspector, inspector.isOpen,
+      let selection = inspector.selection, selection.locked
+    else { return }
+    let generation = inspector.documentGeneration
+    let needsReset = selectedID != selection.id || epoch != generation
+    if needsReset || tree == nil {
+      try? await loadComponent(
+        inspector: inspector, selection: selection, generation: generation, changed: needsReset,
+        requireActiveTab: false)
+    }
+    if needsReset || accessibility == nil {
+      try? await loadAccessibility(
+        inspector: inspector, selection: selection, generation: generation,
+        requireActiveTab: false)
+    }
+    if needsReset || assets == nil {
+      try? await loadAssets(
+        inspector: inspector, selection: selection, generation: generation,
+        requireActiveTab: false)
+    }
+  }
+
+  private func loadComponent(
+    inspector: InspectorModel, selection: InspectorSelection, generation: Int, changed: Bool,
+    requireActiveTab: Bool
+  ) async throws {
+    let next: InspectorComponentTree = try await packet("components()", inspector: inspector)
+    try validateTree(next)
+    let chosen =
+      !changed && next.nodes.contains(where: { $0.id == selectedComponent })
+      ? selectedComponent : next.selected
+    let data: InspectorComponentData? =
+      if let chosen { try await packet("componentData(\(chosen))", inspector: inspector) } else {
+        nil
+      }
+    guard matchesSelection(inspector, id: selection.id, generation: generation) else { return }
+    if requireActiveTab, inspector.tab != .component { return }
+    if !changed && selectedComponent != chosen { return }
+    try validate(data)
+    guard data?.id == chosen else { throw CancellationError() }
+    try receive(
+      .component(next, data), selectionID: selection.id, generation: generation,
+      requireActiveTab: requireActiveTab)
+  }
+
+  private func loadAccessibility(
+    inspector: InspectorModel, selection: InspectorSelection, generation: Int,
+    requireActiveTab: Bool
+  ) async throws {
+    var next: InspectorAccessibilityData = try await packet(
+      "accessibility()", inspector: inspector)
+    guard next.aria.count <= 64,
+      next.aria.allSatisfy({ $0.name.count <= 128 && $0.value.count <= 512 }),
+      next.warnings.count <= 16, next.warnings.allSatisfy({ $0.count <= 512 }),
+      next.tabOrder.map({ (1...5000).contains($0) }) ?? true
+    else {
+      throw InspectorFailure(
+        InspectorDetailsL10n.string("Accessibility data exceeds supported limits."))
+    }
+    let result = try await inspector.withSelectedNode { node in
+      let description = try await inspector.call("DOM.describeNode", params: ["nodeId": node])
+      let tree = try await inspector.call(
+        "Accessibility.getPartialAXTree", params: ["nodeId": node, "fetchRelatives": false])
+      return (description, tree)
+    }
+    let backend = (result.0["node"] as? [String: Any])?["backendNodeId"] as? Int
+    if let backend,
+      let node = (result.1["nodes"] as? [[String: Any]])?.first(where: {
+        ($0["backendDOMNodeId"] as? Int) == backend
+      })
+    {
+      next.role = axValue(node["role"]) ?? "Unavailable"
+      next.name = axValue(node["name"]) ?? ""
+      next.nameSource = InspectorAccessibleName.source(of: node["name"] as? [String: Any])
+      if next.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        next.nameSource = nil
+      }
+      next.ignored = node["ignored"] as? Bool ?? false
+      next.properties = ((node["properties"] as? [[String: Any]]) ?? []).prefix(64).compactMap {
+        row in
+        guard let name = row["name"] as? String, let value = axValue(row["value"]) else {
+          return nil
+        }
+        return .init(name: String(name.prefix(128)), value: value)
+      }
+      if ["button", "link", "textbox", "checkbox", "radio", "combobox", "switch"].contains(
+        next.role), next.name.isEmpty
+      {
+        next.warnings.append("Interactive element has no accessible name.")
+      }
+    }
+    if selection.contrastGrade == "Fail" {
+      next.warnings.append("Computed text contrast is below WCAG AA.")
+    }
+    guard matchesSelection(inspector, id: selection.id, generation: generation) else { return }
+    if requireActiveTab, inspector.tab != .accessibility { return }
+    try receive(
+      .accessibility(next), selectionID: selection.id, generation: generation,
+      requireActiveTab: requireActiveTab)
+  }
+
+  private func loadAssets(
+    inspector: InspectorModel, selection: InspectorSelection, generation: Int,
+    requireActiveTab: Bool
+  ) async throws {
+    let next: InspectorAssetsData = try await packet("assets()", inspector: inspector)
+    guard next.images.count <= 16, next.images.allSatisfy(\.valid),
+      (next.svg?.utf8.count ?? 0) <= 262_144
+    else {
+      throw InspectorFailure(
+        InspectorDetailsL10n.string("Asset data exceeds supported limits."))
+    }
+    let resources = try await resourceList(inspector)
+    var images = next.images
+    for index in images.indices {
+      images[index].mime = nil
+      images[index].frameID = nil
+      if let resource = resources.first(where: { $0.url == images[index].url }) {
+        images[index].mime = resource.mime
+        images[index].frameID = resource.frameID
+      }
+    }
+    var resolved = InspectorAssetsData(
+      images: images, svg: next.svg, svgTruncated: next.svgTruncated)
+    var seen = Set<String>()
+    resolved.fonts = resources.filter { $0.kind == "Font" && seen.insert($0.url).inserted }
+      .prefix(80).map {
+        .init(url: $0.url, mime: $0.mime, frameID: $0.frameID)
+      }
+    guard matchesSelection(inspector, id: selection.id, generation: generation) else { return }
+    if requireActiveTab, inspector.tab != .assets { return }
+    try receive(
+      .assets(resolved), selectionID: selection.id, generation: generation,
+      requireActiveTab: requireActiveTab)
+  }
+
+  private func matchesSelection(
+    _ inspector: InspectorModel, id: Int, generation: Int
+  ) -> Bool {
+    inspector.isOpen && inspector.documentGeneration == generation
+      && inspector.selection?.id == id && inspector.selection?.locked == true
   }
 
   enum Snapshot {
@@ -252,10 +321,24 @@ final class InspectorDetailsModel {
     }
   }
 
+  func hasData(for tab: InspectorModel.Tab, selectionID: Int) -> Bool {
+    guard selectedID == selectionID else { return false }
+    switch tab {
+    case .component: return tree != nil
+    case .accessibility: return accessibility != nil
+    case .assets: return assets != nil
+    default: return activeTab == tab
+    }
+  }
+
   /// Publish an enriched snapshot only for the document, selected element and tab that requested it.
-  func receive(_ snapshot: Snapshot, selectionID: Int, generation: Int) throws {
+  func receive(
+    _ snapshot: Snapshot, selectionID: Int, generation: Int, requireActiveTab: Bool = true
+  ) throws {
     guard let inspector,
-      matches(inspector, id: selectionID, generation: generation, tab: snapshot.tab)
+      requireActiveTab
+        ? matches(inspector, id: selectionID, generation: generation, tab: snapshot.tab)
+        : matchesSelection(inspector, id: selectionID, generation: generation)
     else { throw CancellationError() }
     switch snapshot {
     case .component(let tree, let data):
@@ -293,7 +376,9 @@ final class InspectorDetailsModel {
     }
     selectedID = selectionID
     epoch = generation
-    activeTab = snapshot.tab
+    if requireActiveTab || inspector.tab == snapshot.tab {
+      activeTab = snapshot.tab
+    }
     updated = Date()
     failure = nil
   }

@@ -52,7 +52,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("prompts", ("dialogs", "payments", "notifications", "permissions", "screen_sharing")),
     ("notifications_refused", ("notifications_refused",)),
     ("notifications_late", ("notifications_late",)),
-    ("state", ("session", "profiles", "private_windows")),
+    ("state", ("session", "profiles", "private_windows", "settings_profiles_strip")),
     ("stored_data", ("extensions", "clear_history", "clear_site_data", "long_history", "history_import")),
     ("updates", ("update", "upgrade_retention")),
     ("update_window", ("update_window",)),

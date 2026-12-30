@@ -1023,6 +1023,38 @@
         }
       }
     },
+    "More profiles": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More profiles"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרופילים נוספים"
+          }
+        }
+      }
+    },
+    "Previous profiles": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous profiles"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרופילים קודמים"
+          }
+        }
+      }
+    },
     "Search shortcuts": {
       "localizations": {
         "he": {

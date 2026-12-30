@@ -13,7 +13,8 @@ import Testing
 @Suite struct MCPSelfUpdateTests {
   /// Creates a temporary `.app` bundle with `Contents/Info.plist` and an executable `shaar` file.
   private static func makeAppBundle(
-    root: URL, shortVersion: String, buildVersion: String, binarySource: URL? = nil
+    root: URL, shortVersion: String, buildVersion: String, binarySource: URL? = nil,
+    scriptContents: String? = nil
   ) throws -> URL {
     let macOS = root.appending(path: "Contents/MacOS", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
@@ -28,6 +29,9 @@ import Testing
     let executable = macOS.appending(path: "shaar")
     if let binarySource {
       try FileManager.default.copyItem(at: binarySource, to: executable)
+    } else if let scriptContents {
+      try Data(scriptContents.utf8).write(to: executable)
+      chmod(executable.path, 0o755)
     } else {
       try Data("#!/bin/sh\necho \(shortVersion)\n".utf8).write(to: executable)
       chmod(executable.path, 0o755)
@@ -37,14 +41,15 @@ import Testing
 
   /// Atomically replaces `appRoot` with a newly staged bundle (mirroring Sparkle's swap).
   private static func swapAppBundle(
-    at appRoot: URL, shortVersion: String, buildVersion: String, binarySource: URL? = nil
+    at appRoot: URL, shortVersion: String, buildVersion: String, binarySource: URL? = nil,
+    scriptContents: String? = nil
   ) throws {
     let parent = appRoot.deletingLastPathComponent()
     let staged = parent.appending(path: "Staged-\(UUID().uuidString).app")
     let backup = parent.appending(path: "Backup-\(UUID().uuidString).app")
     _ = try makeAppBundle(
       root: staged, shortVersion: shortVersion, buildVersion: buildVersion,
-      binarySource: binarySource)
+      binarySource: binarySource, scriptContents: scriptContents)
     try FileManager.default.moveItem(at: appRoot, to: backup)
     try FileManager.default.moveItem(at: staged, to: appRoot)
     try? FileManager.default.removeItem(at: backup)
@@ -60,6 +65,10 @@ import Testing
       var fds: [Int32] = [-1, -1]
       guard Darwin.pipe(&fds) == 0 else {
         throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+      }
+      for fd in fds {
+        let flags = Darwin.fcntl(fd, F_GETFD)
+        if flags >= 0 { _ = Darwin.fcntl(fd, F_SETFD, flags | FD_CLOEXEC) }
       }
       readFD = fds[0]
       writeFD = fds[1]
@@ -201,6 +210,8 @@ import Testing
     let initReply = try #require(await Self.readJSONLine(from: stdoutRead, buffer: &outBuf))
     #expect(initReply["result"]?["serverInfo"]?["version"] == "0.3.7")
     #expect(initReply["result"]?["capabilities"] == ["tools": ["listChanged": true]])
+    // Verify MCPStdinStream leaves stdin blocking flags untouched (no O_NONBLOCK).
+    #expect((Darwin.fcntl(stdinRead, F_GETFL) & O_NONBLOCK) == 0)
 
     // Swap bundle on disk to 0.3.8 (build 2).
     try Self.swapAppBundle(at: appRoot, shortVersion: "0.3.8", buildVersion: "2")
@@ -364,6 +375,13 @@ import Testing
       })
     let v1Task = Task { await runnerV1.run() }
 
+    var outBuf = Data()
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"Codex"}}}"#
+        + "\n",
+      to: stdinWrite)
+    _ = try #require(await Self.readJSONLine(from: stdoutRead, buffer: &outBuf))
+
     // Start TWO concurrent running calls on different tabs.
     Self.writeAll(
       #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"shaar_back","arguments":{"tab":"tab-a"}}}"#
@@ -397,7 +415,6 @@ import Testing
     let handoffFD = try #require(handoffHappened.withLock { $0 })
 
     // Verify both Call 1 and Call 2 replied cleanly from v1 before handoff.
-    var outBuf = Data()
     let replyA = try #require(await Self.readJSONLine(from: stdoutRead, buffer: &outBuf))
     let replyB = try #require(await Self.readJSONLine(from: stdoutRead, buffer: &outBuf))
     let pairs: [(Int64, JSONValue)] = [replyA, replyB].compactMap { msg in
@@ -487,6 +504,10 @@ import Testing
     let task = Task { await runner.run() }
 
     var outBuf = Data()
+    // Synchronize so BinaryUpdateMonitor captures 0.3.8 before we swap the bundle on disk.
+    Self.writeAll(#"{"jsonrpc":"2.0","id":0,"method":"ping"}"# + "\n", to: stdinWrite)
+    _ = try #require(await Self.readJSONLine(from: stdoutRead, buffer: &outBuf))
+
     // Downgrade on disk: should NOT attempt handoff, should keep serving.
     try Self.swapAppBundle(at: appRoot2, shortVersion: "0.3.7", buildVersion: "45")
     Self.writeAll(
@@ -552,6 +573,15 @@ import Testing
 
     let stdinPipe = Pipe()
     let stdoutPipe = Pipe()
+    for fd in [
+      stdinPipe.fileHandleForReading.fileDescriptor,
+      stdinPipe.fileHandleForWriting.fileDescriptor,
+      stdoutPipe.fileHandleForReading.fileDescriptor,
+      stdoutPipe.fileHandleForWriting.fileDescriptor,
+    ] {
+      let flags = Darwin.fcntl(fd, F_GETFD)
+      if flags >= 0 { _ = Darwin.fcntl(fd, F_SETFD, flags | FD_CLOEXEC) }
+    }
     let process = Process()
     process.executableURL = executable
     process.arguments = ["mcp"]
@@ -604,7 +634,549 @@ import Testing
     let reinitReply = try #require(await Self.readJSONLine(from: outFD, buffer: &outBuf))
     #expect(reinitReply["result"]?["serverInfo"]?["version"] == "0.3.8")
 
+    // Confirm SIGTERM cleanly terminates the execv'd process (signal mask was reset before execv).
+    _ = Darwin.kill(process.processIdentifier, SIGTERM)
+    let exitDeadline = ContinuousClock.now + .seconds(3)
+    while process.isRunning, ContinuousClock.now < exitDeadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(!process.isRunning)
+    #expect(process.terminationReason == .uncaughtSignal)
+    #expect(process.terminationStatus == SIGTERM)
     try? stdinPipe.fileHandleForWriting.close()
-    process.waitUntilExit()
+  }
+
+  @Test func rejectsBrokenCandidateBinaryThenAcceptsLaterValidBinary() async throws {
+    let workDir = FileManager.default.temporaryDirectory
+      .appending(path: "shaar-4591-probe-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: workDir) }
+    let appRoot = workDir.appending(path: "Shaar.app")
+    let executable = try Self.makeAppBundle(
+      root: appRoot, shortVersion: "0.3.7", buildVersion: "1")
+
+    let stdinPipe = try TestPipe()
+    let stdoutPipe = try TestPipe()
+    defer {
+      stdinPipe.closeAll()
+      stdoutPipe.closeAll()
+    }
+    let stdoutHandle = FileHandle(fileDescriptor: stdoutPipe.writeFD, closeOnDealloc: false)
+    let handoffBox = Mutex<Int32?>(nil)
+
+    let runnerV1 = MCPServerRunner(
+      version: "0.3.7", instructions: "Short", guide: "Guide",
+      executablePath: executable.path, handoffFD: nil,
+      stdinFD: stdinPipe.readFD, stdoutFile: stdoutHandle,
+      execute: { _ in AgentResponse("still-v1") },
+      closeSession: {},
+      handoff: { _, fd in
+        handoffBox.withLock { $0 = fd }
+        return true
+      })
+    let v1Task = Task { await runnerV1.run() }
+
+    var outBuf = Data()
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#
+        + "\n",
+      to: stdinPipe.writeFD)
+    _ = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+
+    // 1. Candidate exits non-zero -> probe fails, old session stays working.
+    try Self.swapAppBundle(
+      at: appRoot, shortVersion: "0.3.8", buildVersion: "2", scriptContents: "#!/bin/sh\nexit 1\n")
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    let r2 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(r2["id"] == 2)
+    #expect(r2["result"]?["content"]?[0]?["text"] == "still-v1")
+    #expect(handoffBox.withLock { $0 } == nil)
+
+    // 2. Candidate prints wrong version -> probe fails, old session stays working.
+    try Self.swapAppBundle(
+      at: appRoot, shortVersion: "0.3.8", buildVersion: "3",
+      scriptContents: "#!/bin/sh\necho 0.3.7\n")
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    let r3 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(r3["id"] == 3)
+    #expect(r3["result"]?["content"]?[0]?["text"] == "still-v1")
+    #expect(handoffBox.withLock { $0 } == nil)
+
+    // 3. Truncated / empty executable -> probe fails, old session stays working.
+    try Self.swapAppBundle(
+      at: appRoot, shortVersion: "0.3.8", buildVersion: "4", scriptContents: "")
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    let r4 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(r4["id"] == 4)
+    #expect(r4["result"]?["content"]?[0]?["text"] == "still-v1")
+    #expect(handoffBox.withLock { $0 } == nil)
+
+    // 4. Later complete valid binary -> probe succeeds and handoff is taken.
+    try Self.swapAppBundle(at: appRoot, shortVersion: "0.3.8", buildVersion: "5")
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    await v1Task.value
+    let handoffFD = try #require(handoffBox.withLock { $0 })
+    Darwin.close(handoffFD)
+  }
+
+  @Test func omitsToolsListChangedBeforeInitializeAndEmitsAfterInitialize() async throws {
+    let workDir = FileManager.default.temporaryDirectory
+      .appending(path: "shaar-4591-init-gate-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: workDir) }
+
+    // Case A: handoff BEFORE initialize -> must NOT emit notifications/tools/list_changed.
+    let appA = workDir.appending(path: "ShaarA.app")
+    let execA = try Self.makeAppBundle(root: appA, shortVersion: "0.3.7", buildVersion: "1")
+    let stdinA = try TestPipe()
+    let stdoutA = try TestPipe()
+    defer {
+      stdinA.closeAll()
+      stdoutA.closeAll()
+    }
+    let handleA = FileHandle(fileDescriptor: stdoutA.writeFD, closeOnDealloc: false)
+    let handoffA = Mutex<Int32?>(nil)
+
+    let v1A = MCPServerRunner(
+      version: "0.3.7", instructions: "Short", guide: "Guide",
+      executablePath: execA.path, handoffFD: nil,
+      stdinFD: stdinA.readFD, stdoutFile: handleA,
+      execute: { _ in AgentResponse("v1") },
+      closeSession: {},
+      handoff: { _, fd in
+        handoffA.withLock { $0 = fd }
+        return true
+      })
+    let v1ATask = Task { await v1A.run() }
+
+    // Synchronize with ping (not initialize) so v1A has captured 0.3.7 in BinaryUpdateMonitor
+    // while keeping initialized == false.
+    var outBufA = Data()
+    Self.writeAll(#"{"jsonrpc":"2.0","id":0,"method":"ping"}"# + "\n", to: stdinA.writeFD)
+    let pingReplyA = try #require(await Self.readJSONLine(from: stdoutA.readFD, buffer: &outBufA))
+    #expect(pingReplyA["id"] == 0)
+
+    try Self.swapAppBundle(at: appA, shortVersion: "0.3.8", buildVersion: "2")
+    Self.writeAll(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"# + "\n", to: stdinA.writeFD)
+    await v1ATask.value
+    let fdA = try #require(handoffA.withLock { $0 })
+
+    let v2A = MCPServerRunner(
+      version: "0.3.8", instructions: "Short", guide: "Guide",
+      executablePath: execA.path, handoffFD: fdA,
+      stdinFD: stdinA.readFD, stdoutFile: handleA,
+      execute: { _ in AgentResponse("v2") },
+      closeSession: {})
+    let v2ATask = Task { await v2A.run() }
+
+    let firstMsgA = try #require(await Self.readJSONLine(from: stdoutA.readFD, buffer: &outBufA))
+    // First message MUST be the tools/list response, NOT a tools/list_changed notification.
+    #expect(firstMsgA["id"] == 1)
+    #expect(firstMsgA["method"] == nil)
+    stdinA.closeWrite()
+    await v2ATask.value
+
+    // Case B: handoff AFTER initialize -> MUST emit notifications/tools/list_changed.
+    let appB = workDir.appending(path: "ShaarB.app")
+    let execB = try Self.makeAppBundle(root: appB, shortVersion: "0.3.7", buildVersion: "1")
+    let stdinB = try TestPipe()
+    let stdoutB = try TestPipe()
+    defer {
+      stdinB.closeAll()
+      stdoutB.closeAll()
+    }
+    let handleB = FileHandle(fileDescriptor: stdoutB.writeFD, closeOnDealloc: false)
+    let handoffB = Mutex<Int32?>(nil)
+
+    let v1B = MCPServerRunner(
+      version: "0.3.7", instructions: "Short", guide: "Guide",
+      executablePath: execB.path, handoffFD: nil,
+      stdinFD: stdinB.readFD, stdoutFile: handleB,
+      execute: { _ in AgentResponse("v1") },
+      closeSession: {},
+      handoff: { _, fd in
+        handoffB.withLock { $0 = fd }
+        return true
+      })
+    let v1BTask = Task { await v1B.run() }
+
+    var outBufB = Data()
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#
+        + "\n",
+      to: stdinB.writeFD)
+    _ = try #require(await Self.readJSONLine(from: stdoutB.readFD, buffer: &outBufB))
+
+    try Self.swapAppBundle(at: appB, shortVersion: "0.3.8", buildVersion: "2")
+    Self.writeAll(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"# + "\n", to: stdinB.writeFD)
+    await v1BTask.value
+    let fdB = try #require(handoffB.withLock { $0 })
+
+    let v2B = MCPServerRunner(
+      version: "0.3.8", instructions: "Short", guide: "Guide",
+      executablePath: execB.path, handoffFD: fdB,
+      stdinFD: stdinB.readFD, stdoutFile: handleB,
+      execute: { _ in AgentResponse("v2") },
+      closeSession: {})
+    let v2BTask = Task { await v2B.run() }
+
+    let firstMsgB = try #require(await Self.readJSONLine(from: stdoutB.readFD, buffer: &outBufB))
+    #expect(firstMsgB == ["jsonrpc": "2.0", "method": "notifications/tools/list_changed"])
+    let secondMsgB = try #require(await Self.readJSONLine(from: stdoutB.readFD, buffer: &outBufB))
+    #expect(secondMsgB["id"] == 2)
+    stdinB.closeWrite()
+    await v2BTask.value
+  }
+
+  @Test func drainTimeoutResumesStdinForCancelAndRetriesWhenIdle() async throws {
+    let workDir = FileManager.default.temporaryDirectory
+      .appending(path: "shaar-4591-timeout-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: workDir) }
+    let appRoot = workDir.appending(path: "Shaar.app")
+    let executable = try Self.makeAppBundle(
+      root: appRoot, shortVersion: "0.3.7", buildVersion: "1")
+
+    let stdinPipe = try TestPipe()
+    let stdoutPipe = try TestPipe()
+    defer {
+      stdinPipe.closeAll()
+      stdoutPipe.closeAll()
+    }
+    let stdoutHandle = FileHandle(fileDescriptor: stdoutPipe.writeFD, closeOnDealloc: false)
+    let waitStarted = Mutex(false)
+    let handoffBox = Mutex<Int32?>(nil)
+
+    let runnerV1 = MCPServerRunner(
+      version: "0.3.7", instructions: "Short", guide: "Guide",
+      executablePath: executable.path, handoffFD: nil,
+      stdinFD: stdinPipe.readFD, stdoutFile: stdoutHandle,
+      execute: { request in
+        if request.method == .wait {
+          waitStarted.withLock { $0 = true }
+          try? await Task.sleep(for: .seconds(30))
+        }
+        return AgentResponse("v1-done")
+      },
+      closeSession: {},
+      drainTimeout: .milliseconds(80),
+      handoff: { _, fd in
+        handoffBox.withLock { $0 = fd }
+        return true
+      })
+    let v1Task = Task { await runnerV1.run() }
+
+    var outBuf = Data()
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"Codex"}}}"#
+        + "\n",
+      to: stdinPipe.writeFD)
+    _ = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+
+    // Start a long-running shaar_wait call.
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"shaar_wait","arguments":{"tab":"t1","text":"never"}}}"#
+        + "\n",
+      to: stdinPipe.writeFD)
+    let startDeadline = ContinuousClock.now + .seconds(2)
+    while !waitStarted.withLock({ $0 }), ContinuousClock.now < startDeadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(waitStarted.withLock { $0 })
+
+    // Swap binary while shaar_wait is running. Drain times out after 80ms and resumes stdin.
+    try Self.swapAppBundle(at: appRoot, shortVersion: "0.3.8", buildVersion: "2")
+    try await Task.sleep(for: .milliseconds(160))
+    #expect(handoffBox.withLock { $0 } == nil)
+
+    // Stdin must be responsive: ping is answered immediately while shaar_wait is still running.
+    Self.writeAll(#"{"jsonrpc":"2.0","id":3,"method":"ping"}"# + "\n", to: stdinPipe.writeFD)
+    let pingReply = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(pingReply["id"] == 3)
+    #expect(handoffBox.withLock { $0 } == nil)
+
+    // Cancel the long shaar_wait; once idle, v1 automatically retries and completes handoff.
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}"# + "\n",
+      to: stdinPipe.writeFD)
+    await v1Task.value
+    let handoffFD = try #require(handoffBox.withLock { $0 })
+
+    // Boot v2 and verify it emits list_changed and answers new calls.
+    let runnerV2 = MCPServerRunner(
+      version: "0.3.8", instructions: "Short", guide: "Guide",
+      executablePath: executable.path, handoffFD: handoffFD,
+      stdinFD: stdinPipe.readFD, stdoutFile: stdoutHandle,
+      execute: { AgentResponse(["version": "0.3.8", "agent": .string($0.agent ?? "")]) },
+      closeSession: {})
+    let v2Task = Task { await runnerV2.run() }
+
+    let notification = try #require(
+      await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(notification == ["jsonrpc": "2.0", "method": "notifications/tools/list_changed"])
+
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    let reply4 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(reply4["id"] == 4)
+    #expect(
+      reply4["result"]?["content"]?[0]?["text"]?.stringValue?.contains("version: 0.3.8") == true)
+
+    stdinPipe.closeWrite()
+    await v2Task.value
+  }
+
+  @Test func secondCheckMissingDoesNotBlacklistCandidateIdentity() async throws {
+    let workDir = FileManager.default.temporaryDirectory
+      .appending(path: "shaar-4591-second-check-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: workDir) }
+    let appRoot = workDir.appending(path: "Shaar.app")
+    let parkedRoot = workDir.appending(path: "Parked.app")
+    let executable = try Self.makeAppBundle(
+      root: appRoot, shortVersion: "0.3.7", buildVersion: "1")
+
+    let stdinPipe = try TestPipe()
+    let stdoutPipe = try TestPipe()
+    defer {
+      stdinPipe.closeAll()
+      stdoutPipe.closeAll()
+    }
+    let stdoutHandle = FileHandle(fileDescriptor: stdoutPipe.writeFD, closeOnDealloc: false)
+    let call1Started = Mutex(false)
+    let releaseCall1 = Mutex(false)
+    let movedOnce = Mutex(false)
+    let handoffBox = Mutex<Int32?>(nil)
+
+    let runnerV1 = MCPServerRunner(
+      version: "0.3.7", instructions: "Short", guide: "Guide",
+      executablePath: executable.path, handoffFD: nil,
+      stdinFD: stdinPipe.readFD, stdoutFile: stdoutHandle,
+      execute: { request in
+        if request.text("tab") == "hold" {
+          call1Started.withLock { $0 = true }
+          while !releaseCall1.withLock({ $0 }) {
+            try? await Task.sleep(for: .milliseconds(5))
+          }
+        }
+        return AgentResponse("v1-ok")
+      },
+      closeSession: {
+        let shouldMove = movedOnce.withLock { already -> Bool in
+          guard !already else { return false }
+          already = true
+          return true
+        }
+        if shouldMove {
+          try? FileManager.default.moveItem(at: appRoot, to: parkedRoot)
+        }
+      },
+      handoff: { _, fd in
+        handoffBox.withLock { $0 = fd }
+        return true
+      })
+    let v1Task = Task { await runnerV1.run() }
+
+    var outBuf = Data()
+    // Start Call 1 so performHandoff will drain it before calling closeSession() and second check().
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"shaar_back","arguments":{"tab":"hold"}}}"#
+        + "\n",
+      to: stdinPipe.writeFD)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while !call1Started.withLock({ $0 }), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(call1Started.withLock { $0 })
+
+    // Swap to 0.3.8 (build 2) and send Call 2; release Call 1 so closeSession() moves appRoot aside
+    // right before the second monitor.check() runs.
+    try Self.swapAppBundle(at: appRoot, shortVersion: "0.3.8", buildVersion: "2")
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    releaseCall1.withLock { $0 = true }
+
+    let r1 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    let r2 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(Set([r1["id"]?.intValue, r2["id"]?.intValue]) == [1, 2])
+    #expect(handoffBox.withLock { $0 } == nil)
+
+    // Restore the EXACT SAME 0.3.8 bundle (same inode/mtime/size); it must NOT be blacklisted.
+    try FileManager.default.moveItem(at: parkedRoot, to: appRoot)
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    await v1Task.value
+    let handoffFD = try #require(handoffBox.withLock { $0 })
+    Darwin.close(handoffFD)
+  }
+
+  @Test func verifiesCandidateCodeSignatureAndRejectsTamperedOrMismatched() throws {
+    let shaarBinary = try #require(Self.builtShaarExecutable())
+    let workDir = FileManager.default.temporaryDirectory
+      .appending(path: "shaar-4591-sig-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: workDir) }
+
+    func codesign(_ url: URL, identifier: String) throws {
+      let proc = Process()
+      proc.executableURL = URL(filePath: "/usr/bin/codesign")
+      proc.arguments = ["--force", "--sign", "-", "--identifier", identifier, url.path]
+      proc.standardOutput = FileHandle.nullDevice
+      proc.standardError = FileHandle.nullDevice
+      try proc.run()
+      proc.waitUntilExit()
+      #expect(proc.terminationStatus == 0)
+    }
+
+    let appRoot = workDir.appending(path: "Shaar.app")
+    let execV1 = try Self.makeAppBundle(
+      root: appRoot, shortVersion: "0.3.7", buildVersion: "1", binarySource: shaarBinary)
+    try codesign(execV1, identifier: "com.arcusis.shaar.test.cli")
+
+    let monitor = BinaryUpdateMonitor(executablePath: execV1.path) {}
+    let sig = try #require(BinaryUpdateMonitor.readCodeSignature(at: execV1.path))
+    #expect(sig.signingIdentifier == "com.arcusis.shaar.test.cli")
+
+    // 1. Valid candidate with matching ad-hoc signing identifier and bundle ID passes.
+    try Self.swapAppBundle(
+      at: appRoot, shortVersion: "0.3.8", buildVersion: "2", binarySource: shaarBinary)
+    try codesign(execV1, identifier: "com.arcusis.shaar.test.cli")
+    #expect(monitor.verifyCandidateSignature())
+
+    // 2. Candidate signed with a different signing identifier is rejected.
+    try codesign(execV1, identifier: "com.example.untrusted.cli")
+    #expect(!monitor.verifyCandidateSignature())
+
+    // 3. Re-sign properly, then flip a byte inside a signed code page -> SecStaticCodeCheckValidity rejects.
+    try codesign(execV1, identifier: "com.arcusis.shaar.test.cli")
+    #expect(monitor.verifyCandidateSignature())
+    var tampered = try Data(contentsOf: execV1)
+    let offset = min(4096, tampered.count / 2)
+    tampered[offset] ^= 0xFF
+    try tampered.write(to: execV1)
+    #expect(!monitor.verifyCandidateSignature())
+
+    // 4. Validly signed candidate with mismatched CFBundleIdentifier in Info.plist is rejected.
+    try Self.swapAppBundle(
+      at: appRoot, shortVersion: "0.3.8", buildVersion: "3", binarySource: shaarBinary)
+    try codesign(execV1, identifier: "com.arcusis.shaar.test.cli")
+    #expect(monitor.verifyCandidateSignature())
+    let wrongPlist: [String: Any] = [
+      "CFBundleIdentifier": "com.example.other",
+      "CFBundleShortVersionString": "0.3.8",
+      "CFBundleVersion": "3",
+    ]
+    let wrongPlistData = try PropertyListSerialization.data(
+      fromPropertyList: wrongPlist, format: .xml, options: 0)
+    try wrongPlistData.write(to: appRoot.appending(path: "Contents/Info.plist"))
+    #expect(!monitor.verifyCandidateSignature())
+
+    // 5. A team-signed release requirement rejects an ad-hoc signed candidate.
+    let releaseIdentity = CodeSignatureIdentity(
+      teamIdentifier: "TESTTEAM01", signingIdentifier: "com.arcusis.shaar.test.cli", isAdHoc: false)
+    #expect(
+      !BinaryUpdateMonitor.verifyCandidateSignature(
+        at: execV1.path, matching: releaseIdentity, expectedBundleIdentifier: nil))
+  }
+
+  @Test func decodesLegacyAndFutureOptionalHandoffFormats() throws {
+    // Today's format without `formatVersion` must decode cleanly with default formatVersion == 1.
+    let pending = Data(#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#.utf8)
+    let legacyJSON = """
+      {"agent":"Codex","protocolVersion":"2025-11-25","initialized":true,"pendingStdinBytes":"\(pending.base64EncodedString())"}
+      """
+    let decodedLegacy = try JSONDecoder().decode(MCPHandoffState.self, from: Data(legacyJSON.utf8))
+    #expect(decodedLegacy.formatVersion == 1)
+    #expect(decodedLegacy.agent == "Codex")
+    #expect(decodedLegacy.protocolVersion == "2025-11-25")
+    #expect(decodedLegacy.initialized == true)
+    #expect(decodedLegacy.pendingStdinBytes == pending)
+
+    // Optional fields omitted + unknown future keys ignored.
+    let minimalFutureJSON = """
+      {"formatVersion":1,"futureOptionalField":"hello"}
+      """
+    let decodedMinimal = try JSONDecoder().decode(
+      MCPHandoffState.self, from: Data(minimalFutureJSON.utf8))
+    #expect(decodedMinimal.formatVersion == 1)
+    #expect(decodedMinimal.agent == nil)
+    #expect(decodedMinimal.protocolVersion == nil)
+    #expect(decodedMinimal.initialized == false)
+    #expect(decodedMinimal.pendingStdinBytes.isEmpty)
+  }
+
+  @Test func unreadableHandoffAnswersWithErrorInsteadOfHanging() async throws {
+    func writeRawTempFD(_ data: Data) throws -> Int32 {
+      let template = FileManager.default.temporaryDirectory
+        .appending(path: "shaar-4591-bad-handoff-XXXXXX").path
+      var bytes = Array(template.utf8CString)
+      let fd = bytes.withUnsafeMutableBufferPointer { Darwin.mkstemp($0.baseAddress!) }
+      #expect(fd >= 0)
+      let path = bytes.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+      _ = Darwin.unlink(path)
+      data.withUnsafeBytes { raw in
+        if let base = raw.baseAddress, !data.isEmpty {
+          _ = Darwin.write(fd, base, raw.count)
+        }
+      }
+      _ = Darwin.lseek(fd, 0, SEEK_SET)
+      return fd
+    }
+
+    // Case A: completely corrupt handoff bytes -> answers JSON-RPC -32603 (id: null) and exits.
+    let stdinA = try TestPipe()
+    let stdoutA = try TestPipe()
+    defer {
+      stdinA.closeAll()
+      stdoutA.closeAll()
+    }
+    let badFDA = try writeRawTempFD(Data("not-valid-json".utf8))
+    let runnerA = MCPServerRunner(
+      version: "0.3.8", instructions: "Short", guide: "Guide",
+      executablePath: nil, handoffFD: badFDA,
+      stdinFD: stdinA.readFD,
+      stdoutFile: FileHandle(fileDescriptor: stdoutA.writeFD, closeOnDealloc: false),
+      execute: { _ in AgentResponse("unused") },
+      closeSession: {})
+    await runnerA.run()
+
+    var outBufA = Data()
+    let errA = try #require(await Self.readJSONLine(from: stdoutA.readFD, buffer: &outBufA))
+    #expect(errA["id"] == .null)
+    #expect(errA["error"]?["code"] == -32603)
+
+    // Case B: unsupported future formatVersion with a held request -> answers -32603 with request id 42.
+    let stdinB = try TestPipe()
+    let stdoutB = try TestPipe()
+    defer {
+      stdinB.closeAll()
+      stdoutB.closeAll()
+    }
+    let heldLine = Data(
+      (#"{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n")
+        .utf8)
+    let futureState = MCPHandoffState(
+      formatVersion: 99, agent: "Codex", protocolVersion: "2025-11-25",
+      initialized: true, pendingStdinBytes: heldLine)
+    let badFDB = try writeRawTempFD(try JSONEncoder().encode(futureState))
+    let runnerB = MCPServerRunner(
+      version: "0.3.8", instructions: "Short", guide: "Guide",
+      executablePath: nil, handoffFD: badFDB,
+      stdinFD: stdinB.readFD,
+      stdoutFile: FileHandle(fileDescriptor: stdoutB.writeFD, closeOnDealloc: false),
+      execute: { _ in AgentResponse("unused") },
+      closeSession: {})
+    await runnerB.run()
+
+    var outBufB = Data()
+    let errB = try #require(await Self.readJSONLine(from: stdoutB.readFD, buffer: &outBufB))
+    #expect(errB["id"] == 42)
+    #expect(errB["error"]?["code"] == -32603)
   }
 }

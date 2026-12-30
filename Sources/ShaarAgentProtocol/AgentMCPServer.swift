@@ -38,6 +38,8 @@ public actor AgentMCPServer {
   private var calls: [AgentMCPMessage.ID: Task<Void, Never>] = [:]
   /// The newest call for each tab.
   private var latest: [String: AgentMCPMessage.ID] = [:]
+  private var idleWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+  private var onIdle: (@Sendable () -> Void)?
 
   public init(
     version: String, instructions: String, guide: String, send: @escaping Send,
@@ -71,8 +73,39 @@ public actor AgentMCPServer {
     }
   }
 
+  public var hasActiveCalls: Bool {
+    !calls.isEmpty
+  }
+
   public func waitForCalls() async {
     while let call = calls.values.first { await call.value }
+  }
+
+  /// Waits until all in-flight calls complete, or returns `false` if `timeout` elapses first.
+  public func waitForCalls(timeout: Duration) async -> Bool {
+    if calls.isEmpty { return true }
+    let token = UUID()
+    let timeoutTask = Task {
+      try? await Task.sleep(for: timeout)
+      self.finishIdleWaiter(token, drained: false)
+    }
+    let drained = await withCheckedContinuation { continuation in
+      if calls.isEmpty {
+        continuation.resume(returning: true)
+      } else {
+        idleWaiters[token] = continuation
+      }
+    }
+    timeoutTask.cancel()
+    return drained
+  }
+
+  public func setOnIdle(_ handler: (@Sendable () -> Void)?) {
+    onIdle = handler
+  }
+
+  private func finishIdleWaiter(_ token: UUID, drained: Bool) {
+    idleWaiters.removeValue(forKey: token)?.resume(returning: drained)
   }
 
   public func cancelCalls() {
@@ -85,6 +118,13 @@ public actor AgentMCPServer {
 
   public func notifyToolsListChanged() {
     write(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"])
+  }
+
+  public func reportInternalError(id: JSONValue? = nil, message: String) {
+    write([
+      "jsonrpc": "2.0", "id": id ?? .null,
+      "error": ["code": -32603, "message": .string(message)],
+    ])
   }
 
   public static func method(in line: Data) -> String? {
@@ -217,6 +257,12 @@ public actor AgentMCPServer {
       // The program expects no answer to a call that it cancelled.
       if !Task.isCancelled {
         answer(id, Self.result(of: response, asJSON: name == "shaar_settings"))
+      }
+      if calls.isEmpty {
+        let waiters = idleWaiters
+        idleWaiters.removeAll()
+        for waiter in waiters.values { waiter.resume(returning: true) }
+        onIdle?()
       }
     }
   }

@@ -4,15 +4,58 @@
 
 import Darwin
 import Foundation
+import Security
 import ShaarAgentProtocol
 import Synchronization
 
 /// State transferred from an older `shaar mcp` process to the newly installed binary across `execv`.
 struct MCPHandoffState: Codable, Equatable, Sendable {
+  static let currentFormatVersion = 1
+
+  var formatVersion: Int
   var agent: String?
   var protocolVersion: String?
   var initialized: Bool
   var pendingStdinBytes: Data
+
+  init(
+    formatVersion: Int = Self.currentFormatVersion,
+    agent: String? = nil,
+    protocolVersion: String? = nil,
+    initialized: Bool = false,
+    pendingStdinBytes: Data = Data()
+  ) {
+    self.formatVersion = formatVersion
+    self.agent = agent
+    self.protocolVersion = protocolVersion
+    self.initialized = initialized
+    self.pendingStdinBytes = pendingStdinBytes
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case formatVersion
+    case agent
+    case protocolVersion
+    case initialized
+    case pendingStdinBytes
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    formatVersion = try container.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
+    agent = try container.decodeIfPresent(String.self, forKey: .agent)
+    protocolVersion = try container.decodeIfPresent(String.self, forKey: .protocolVersion)
+    initialized = try container.decodeIfPresent(Bool.self, forKey: .initialized) ?? false
+    pendingStdinBytes =
+      try container.decodeIfPresent(Data.self, forKey: .pendingStdinBytes) ?? Data()
+  }
+}
+
+/// Code signature metadata captured from the running executable at startup.
+struct CodeSignatureIdentity: Equatable, Sendable {
+  let teamIdentifier: String?
+  let signingIdentifier: String?
+  let isAdHoc: Bool
 }
 
 /// On-disk identity of an executable binary.
@@ -44,6 +87,8 @@ final class BinaryUpdateMonitor: Sendable {
   let executablePath: String
   private let initialIdentity: BinaryIdentity?
   private let initialVersion: BinaryVersion?
+  private let initialBundleIdentifier: String?
+  private let initialSignature: CodeSignatureIdentity?
   private let queue = DispatchQueue(label: "com.arcusis.shaar.binary-watch")
   private let onChange: @Sendable () -> Void
   private let sources = Mutex<[DispatchSourceFileSystemObject]>([])
@@ -52,6 +97,8 @@ final class BinaryUpdateMonitor: Sendable {
     self.executablePath = executablePath
     self.initialIdentity = Self.statIdentity(at: executablePath)
     self.initialVersion = Self.readBundleVersion(forExecutableAt: executablePath)
+    self.initialBundleIdentifier = Self.readBundleIdentifier(forExecutableAt: executablePath)
+    self.initialSignature = Self.readCodeSignature(at: executablePath)
     self.onChange = onChange
   }
 
@@ -137,6 +184,100 @@ final class BinaryUpdateMonitor: Sendable {
     return bundleDir
   }
 
+  /// Verifies that the candidate binary at `executablePath` matches the running binary's
+  /// code signature identity and bundle identifier.
+  func verifyCandidateSignature() -> Bool {
+    Self.verifyCandidateSignature(
+      at: executablePath,
+      matching: initialSignature,
+      expectedBundleIdentifier: initialBundleIdentifier)
+  }
+
+  static func readBundleIdentifier(forExecutableAt path: String) -> String? {
+    guard let bundleRoot = appBundleRoot(forExecutableAt: path) else { return nil }
+    let plistURL = bundleRoot.appending(path: "Contents/Info.plist")
+    guard let data = try? Data(contentsOf: plistURL),
+      let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
+        as? [String: Any]
+    else { return nil }
+    return plist["CFBundleIdentifier"] as? String
+  }
+
+  static func readCodeSignature(at path: String) -> CodeSignatureIdentity? {
+    var staticCode: SecStaticCode?
+    guard
+      SecStaticCodeCreateWithPath(URL(filePath: path) as CFURL, [], &staticCode) == errSecSuccess,
+      let staticCode
+    else { return nil }
+    var infoCF: CFDictionary?
+    guard
+      SecCodeCopySigningInformation(
+        staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &infoCF) == errSecSuccess,
+      let info = infoCF as? [String: Any]
+    else { return nil }
+    let teamID = info[kSecCodeInfoTeamIdentifier as String] as? String
+    let signingID = info[kSecCodeInfoIdentifier as String] as? String
+    let flags = info[kSecCodeInfoFlags as String] as? UInt32 ?? 0
+    let isAdHoc = (flags & SecCodeSignatureFlags.adhoc.rawValue) != 0
+    if teamID == nil, signingID == nil, flags == 0 { return nil }
+    return CodeSignatureIdentity(
+      teamIdentifier: teamID, signingIdentifier: signingID, isAdHoc: isAdHoc)
+  }
+
+  static func verifyCandidateSignature(
+    at candidatePath: String,
+    matching expected: CodeSignatureIdentity?,
+    expectedBundleIdentifier: String?
+  ) -> Bool {
+    if let expectedBundleIdentifier {
+      guard readBundleIdentifier(forExecutableAt: candidatePath) == expectedBundleIdentifier else {
+        return false
+      }
+    }
+    guard let expected else { return true }
+
+    var candidateCode: SecStaticCode?
+    guard
+      SecStaticCodeCreateWithPath(
+        URL(filePath: candidatePath) as CFURL, [], &candidateCode) == errSecSuccess,
+      let candidateCode
+    else { return false }
+
+    if let teamID = expected.teamIdentifier, !teamID.isEmpty, !expected.isAdHoc {
+      guard
+        let requirement = makeTeamRequirement(teamID: teamID, signingID: expected.signingIdentifier)
+      else { return false }
+      return SecStaticCodeCheckValidity(
+        candidateCode, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), requirement)
+        == errSecSuccess
+    }
+
+    guard SecStaticCodeCheckValidity(candidateCode, [], nil) == errSecSuccess else {
+      return false
+    }
+    if let expectedID = expected.signingIdentifier, !expectedID.isEmpty {
+      guard readCodeSignature(at: candidatePath)?.signingIdentifier == expectedID else {
+        return false
+      }
+    }
+    return true
+  }
+
+  private static func makeTeamRequirement(teamID: String, signingID: String?) -> SecRequirement? {
+    func escape(_ value: String) -> String {
+      value.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
+    }
+    var expression =
+      "anchor apple generic and certificate leaf[subject.OU] = \"\(escape(teamID))\""
+    if let signingID, !signingID.isEmpty {
+      expression += " and identifier \"\(escape(signingID))\""
+    }
+    var requirement: SecRequirement?
+    guard SecRequirementCreateWithString(expression as CFString, [], &requirement) == errSecSuccess
+    else { return nil }
+    return requirement
+  }
+
   static func readBundleVersion(forExecutableAt path: String) -> BinaryVersion? {
     guard let bundleRoot = appBundleRoot(forExecutableAt: path) else { return nil }
     let plistURL = bundleRoot.appending(path: "Contents/Info.plist")
@@ -180,7 +321,7 @@ final class BinaryUpdateMonitor: Sendable {
   }
 }
 
-/// Raw non-blocking line reader over a file descriptor using `DispatchSourceRead`.
+/// Raw line reader over a file descriptor using `DispatchSourceRead`.
 /// Preserves partial lines verbatim so no bytes are lost across an `execv` handoff.
 final class MCPStdinStream: Sendable {
   enum Event: Sendable {
@@ -200,7 +341,6 @@ final class MCPStdinStream: Sendable {
   }
 
   private let fd: Int32
-  private let originalFlags: Int32
   private let queue = DispatchQueue(label: "com.arcusis.shaar.stdin")
   private let state: Mutex<State>
   private let source: DispatchSourceRead
@@ -208,11 +348,6 @@ final class MCPStdinStream: Sendable {
 
   init(fd: Int32, initialBytes: Data = Data()) {
     self.fd = fd
-    let flags = Darwin.fcntl(fd, F_GETFL)
-    self.originalFlags = flags
-    if flags >= 0 {
-      _ = Darwin.fcntl(fd, F_SETFL, flags | O_NONBLOCK)
-    }
     self.state = Mutex(State(buffer: initialBytes))
     let readSource = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
     self.source = readSource
@@ -278,9 +413,6 @@ final class MCPStdinStream: Sendable {
 
   /// Resumes reading after a failed or aborted handoff, restoring `pendingBytes` at the front.
   func resume(with pendingBytes: Data) {
-    if originalFlags >= 0 {
-      _ = Darwin.fcntl(fd, F_SETFL, originalFlags | O_NONBLOCK)
-    }
     let delivery = state.withLock { state -> (CheckedContinuation<Event, Never>, Event)? in
       state.buffer = pendingBytes + state.buffer
       state.suspended = false
@@ -293,12 +425,6 @@ final class MCPStdinStream: Sendable {
       return (waiter, event)
     }
     if let (waiter, event) = delivery { waiter.resume(returning: event) }
-  }
-
-  func restoreBlockingFlags() {
-    if originalFlags >= 0 {
-      _ = Darwin.fcntl(fd, F_SETFL, originalFlags)
-    }
   }
 
   func close() {
@@ -317,7 +443,6 @@ final class MCPStdinStream: Sendable {
     guard shouldCancel else { return }
     source.cancel()
     cancelled.wait()
-    restoreBlockingFlags()
     waiter?.resume(returning: .eof)
   }
 
@@ -332,6 +457,7 @@ final class MCPStdinStream: Sendable {
       let count = Darwin.read(fd, &chunk, chunk.count)
       if count > 0 {
         received.append(contentsOf: chunk[0..<count])
+        break
       } else if count == 0 {
         reachedEOF = true
         break
@@ -391,6 +517,19 @@ final class MCPStdinStream: Sendable {
 final class MCPServerRunner: @unchecked Sendable {
   typealias Handoff = @Sendable (_ executablePath: String, _ handoffFD: Int32) -> Bool
 
+  private enum HandoffOutcome {
+    case handedOff
+    case timedOut
+    case aborted
+    case failed(BinaryIdentity)
+  }
+
+  private struct ProbeState {
+    var result: Bool?
+    var exited = false
+    var continuation: CheckedContinuation<Bool, Never>?
+  }
+
   private let version: String
   private let instructions: String
   private let guide: String
@@ -400,6 +539,8 @@ final class MCPServerRunner: @unchecked Sendable {
   private let stdoutFile: FileHandle
   private let execute: AgentMCPServer.Execute
   private let closeSession: @Sendable () async -> Void
+  private let drainTimeout: Duration
+  private let probeTimeout: Duration
   private let handoff: Handoff
 
   init(
@@ -412,6 +553,8 @@ final class MCPServerRunner: @unchecked Sendable {
     stdoutFile: FileHandle,
     execute: @escaping AgentMCPServer.Execute,
     closeSession: @escaping @Sendable () async -> Void,
+    drainTimeout: Duration = .seconds(10),
+    probeTimeout: Duration = .seconds(5),
     handoff: @escaping Handoff = MCPServerRunner.execSelf
   ) {
     self.version = version
@@ -423,11 +566,40 @@ final class MCPServerRunner: @unchecked Sendable {
     self.stdoutFile = stdoutFile
     self.execute = execute
     self.closeSession = closeSession
+    self.drainTimeout = drainTimeout
+    self.probeTimeout = probeTimeout
     self.handoff = handoff
   }
 
+  private enum HandoffReadResult {
+    case restored(MCPHandoffState)
+    case unreadable(heldRequestIDs: [JSONValue])
+  }
+
   func run() async {
-    let restored = handoffFD.flatMap(Self.readHandoffFile(fd:))
+    let handoffResult = handoffFD.map(Self.readHandoff(fd:))
+    let restored: MCPHandoffState?
+    switch handoffResult {
+    case .restored(let state):
+      restored = state
+    case .unreadable(let heldRequestIDs):
+      let writer = CLIWriter(stdoutFile)
+      let server = AgentMCPServer(
+        version: version, instructions: instructions, guide: guide,
+        send: writer.send, execute: execute)
+      let message = "Session handoff state could not be restored; please retry."
+      if heldRequestIDs.isEmpty {
+        await server.reportInternalError(id: nil, message: message)
+      } else {
+        for requestID in heldRequestIDs {
+          await server.reportInternalError(id: requestID, message: message)
+        }
+      }
+      await writer.drain()
+      return
+    case nil:
+      restored = nil
+    }
     let initialBytes = restored?.pendingStdinBytes ?? Data()
     let stdinStream = MCPStdinStream(fd: stdinFD, initialBytes: initialBytes)
     let writer = CLIWriter(stdoutFile) { stdinStream.close() }
@@ -442,7 +614,7 @@ final class MCPServerRunner: @unchecked Sendable {
           agent: $0.agent, protocolVersion: $0.protocolVersion, initialized: $0.initialized)
       })
 
-    if restored != nil {
+    if restored?.initialized == true {
       await server.notifyToolsListChanged()
     }
 
@@ -451,52 +623,88 @@ final class MCPServerRunner: @unchecked Sendable {
     }
     monitor?.start()
 
+    let deferredUpdate = Mutex(false)
+    await server.setOnIdle {
+      if deferredUpdate.withLock({ $0 }) {
+        stdinStream.signalUpdate()
+      }
+    }
+
     var failedIdentity: BinaryIdentity?
+    var waitingForIdle = false
     var handedOff = false
 
-    while true {
+    loop: while true {
       let event = await stdinStream.nextEvent()
       switch event {
       case .eof:
-        break
+        break loop
       case .updateSignaled:
+        if waitingForIdle {
+          if await server.hasActiveCalls { continue loop }
+          waitingForIdle = false
+          deferredUpdate.withLock { $0 = false }
+        }
         if let monitor, case .updated(let candidate) = monitor.check(),
           candidate != failedIdentity
         {
-          if await performHandoff(
-            prepending: nil, stdinStream: stdinStream, server: server, writer: writer,
-            monitor: monitor)
+          switch await attemptHandoff(
+            candidate: candidate, prepending: nil, stdinStream: stdinStream, server: server,
+            writer: writer, monitor: monitor)
           {
+          case .handedOff:
             handedOff = true
+            break loop
+          case .timedOut:
+            waitingForIdle = true
+            deferredUpdate.withLock { $0 = true }
+            if await !server.hasActiveCalls { stdinStream.signalUpdate() }
+          case .aborted:
             break
+          case .failed(let failed):
+            failedIdentity = failed
           }
-          failedIdentity = candidate
         }
-        continue
       case .line(let line):
-        if line.isEmpty { continue }
+        if line.isEmpty { continue loop }
+        if waitingForIdle {
+          if await server.hasActiveCalls {
+            await server.receive(line)
+            continue loop
+          }
+          waitingForIdle = false
+          deferredUpdate.withLock { $0 = false }
+        }
         if let monitor,
           let method = AgentMCPServer.method(in: line),
           method == "tools/list" || method == "tools/call",
           case .updated(let candidate) = monitor.check(),
           candidate != failedIdentity
         {
-          if await performHandoff(
-            prepending: line, stdinStream: stdinStream, server: server, writer: writer,
-            monitor: monitor)
+          switch await attemptHandoff(
+            candidate: candidate, prepending: line, stdinStream: stdinStream, server: server,
+            writer: writer, monitor: monitor)
           {
+          case .handedOff:
             handedOff = true
-            break
+            break loop
+          case .timedOut:
+            waitingForIdle = true
+            deferredUpdate.withLock { $0 = true }
+            if await !server.hasActiveCalls { stdinStream.signalUpdate() }
+            continue loop
+          case .aborted:
+            continue loop
+          case .failed(let failed):
+            failedIdentity = failed
+            continue loop
           }
-          failedIdentity = candidate
-          continue
         }
         await server.receive(line)
-        continue
       }
-      break
     }
 
+    await server.setOnIdle(nil)
     monitor?.stop()
     stdinStream.close()
     if !handedOff {
@@ -507,21 +715,70 @@ final class MCPServerRunner: @unchecked Sendable {
     }
   }
 
-  private func performHandoff(
+  /// Pre-flight probes `candidate` before suspending stdin, then drains and hands off if valid.
+  /// Always leaves `line` re-queued on `stdinStream` whenever a non-`.handedOff` outcome occurs
+  /// and `line` was provided, so the caller can simply `continue` the event loop.
+  private func attemptHandoff(
+    candidate: BinaryIdentity,
     prepending line: Data?,
     stdinStream: MCPStdinStream,
     server: AgentMCPServer,
     writer: CLIWriter,
     monitor: BinaryUpdateMonitor
-  ) async -> Bool {
+  ) async -> HandoffOutcome {
+    let expectedVersion = BinaryUpdateMonitor.readBundleVersion(
+      forExecutableAt: monitor.executablePath)?.shortVersion
+    guard monitor.verifyCandidateSignature(),
+      await Self.probeCandidate(
+        executablePath: monitor.executablePath,
+        expectedVersion: expectedVersion,
+        timeout: probeTimeout)
+    else {
+      if let line {
+        var requeued = line
+        requeued.append(0x0A)
+        stdinStream.resume(with: requeued)
+      }
+      return .failed(candidate)
+    }
+    return await performHandoff(
+      candidate: candidate, prepending: line, stdinStream: stdinStream, server: server,
+      writer: writer, monitor: monitor)
+  }
+
+  private func performHandoff(
+    candidate: BinaryIdentity,
+    prepending line: Data?,
+    stdinStream: MCPStdinStream,
+    server: AgentMCPServer,
+    writer: CLIWriter,
+    monitor: BinaryUpdateMonitor
+  ) async -> HandoffOutcome {
     let pendingBytes = stdinStream.suspendAndSnapshot(prepending: line)
-    await server.waitForCalls()
+    let drained = await server.waitForCalls(timeout: drainTimeout)
+    guard drained else {
+      stdinStream.resume(with: pendingBytes)
+      return .timedOut
+    }
     await writer.drain()
     await closeSession()
 
-    guard case .updated = monitor.check() else {
+    guard case .updated(let finalCandidate) = monitor.check() else {
       stdinStream.resume(with: pendingBytes)
-      return false
+      return .aborted
+    }
+    if finalCandidate != candidate {
+      let expectedVersion = BinaryUpdateMonitor.readBundleVersion(
+        forExecutableAt: monitor.executablePath)?.shortVersion
+      guard monitor.verifyCandidateSignature(),
+        await Self.probeCandidate(
+          executablePath: monitor.executablePath,
+          expectedVersion: expectedVersion,
+          timeout: probeTimeout)
+      else {
+        stdinStream.resume(with: pendingBytes)
+        return .failed(finalCandidate)
+      }
     }
 
     let serverState = await server.handoffState
@@ -532,19 +789,151 @@ final class MCPServerRunner: @unchecked Sendable {
       pendingStdinBytes: pendingBytes)
     guard let fd = Self.writeHandoffFile(state) else {
       stdinStream.resume(with: pendingBytes)
-      return false
+      return .aborted
     }
 
     monitor.stop()
-    stdinStream.restoreBlockingFlags()
     if handoff(monitor.executablePath, fd) {
-      return true
+      return .handedOff
     }
 
     Darwin.close(fd)
     monitor.start()
     stdinStream.resume(with: pendingBytes)
-    return false
+    return .failed(finalCandidate)
+  }
+
+  /// Spawns the candidate executable with `"version"` and verifies it exits `0` with stdout
+  /// matching `expectedVersion` (from `Contents/Info.plist`) within `timeout`.
+  static func probeCandidate(
+    executablePath: String,
+    expectedVersion: String?,
+    timeout: Duration = .seconds(5)
+  ) async -> Bool {
+    let process = Process()
+    process.executableURL = URL(filePath: executablePath)
+    process.arguments = ["version"]
+    process.standardInput = FileHandle.nullDevice
+    let stdoutPipe = Pipe()
+    Self.setCloseOnExec(stdoutPipe.fileHandleForReading.fileDescriptor)
+    Self.setCloseOnExec(stdoutPipe.fileHandleForWriting.fileDescriptor)
+    process.standardOutput = stdoutPipe
+    process.standardError = FileHandle.nullDevice
+
+    let state = Mutex(ProbeState())
+    process.terminationHandler = { proc in
+      let ok = proc.terminationReason == .exit && proc.terminationStatus == 0
+      let cont = state.withLock { s -> CheckedContinuation<Bool, Never>? in
+        s.exited = true
+        guard s.result == nil else { return nil }
+        s.result = ok
+        let c = s.continuation
+        s.continuation = nil
+        return c
+      }
+      cont?.resume(returning: ok)
+    }
+
+    do {
+      try process.run()
+    } catch {
+      return false
+    }
+
+    let pid = process.processIdentifier
+    try? stdoutPipe.fileHandleForWriting.close()
+    let readFD = Darwin.fcntl(stdoutPipe.fileHandleForReading.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+    try? stdoutPipe.fileHandleForReading.close()
+    guard readFD >= 0 else {
+      _ = Darwin.kill(pid, SIGKILL)
+      return false
+    }
+
+    let deadline = ContinuousClock.now + timeout
+    let readerTask = Task<Data, Never> {
+      await withCheckedContinuation { continuation in
+        DispatchQueue.global(qos: .utility).async {
+          defer { Darwin.close(readFD) }
+          var collected = Data()
+          var chunk = [UInt8](repeating: 0, count: 1024)
+          while collected.count < 4096 {
+            let remaining = deadline - ContinuousClock.now
+            let remainingMs = Int32(
+              max(
+                0,
+                min(
+                  Int64(Int32.max),
+                  remaining.components.seconds * 1000
+                    + remaining.components.attoseconds / 1_000_000_000_000_000)))
+            if remainingMs <= 0 { break }
+            var pfd = pollfd(fd: readFD, events: Int16(POLLIN), revents: 0)
+            let ready = Darwin.poll(&pfd, 1, remainingMs)
+            if ready < 0, errno == EINTR { continue }
+            guard ready > 0 else { break }
+            let count = Darwin.read(readFD, &chunk, min(chunk.count, 4096 - collected.count))
+            if count > 0 {
+              collected.append(contentsOf: chunk[0..<count])
+            } else if count < 0, errno == EINTR {
+              continue
+            } else {
+              break
+            }
+          }
+          continuation.resume(returning: collected)
+        }
+      }
+    }
+
+    let timeoutTask = Task {
+      try? await Task.sleep(for: timeout)
+      let shouldKill = state.withLock { s -> Bool in
+        guard s.result == nil else { return false }
+        s.result = false
+        return true
+      }
+      if shouldKill {
+        if !state.withLock({ $0.exited }) {
+          _ = Darwin.kill(pid, SIGTERM)
+          try? await Task.sleep(for: .milliseconds(100))
+          if !state.withLock({ $0.exited }) {
+            _ = Darwin.kill(pid, SIGKILL)
+          }
+        }
+        let cont = state.withLock { s -> CheckedContinuation<Bool, Never>? in
+          let c = s.continuation
+          s.continuation = nil
+          return c
+        }
+        cont?.resume(returning: false)
+      }
+    }
+
+    let exitedOK = await withCheckedContinuation { continuation in
+      let immediate = state.withLock { s -> Bool? in
+        if let result = s.result { return result }
+        s.continuation = continuation
+        return nil
+      }
+      if let immediate { continuation.resume(returning: immediate) }
+    }
+    timeoutTask.cancel()
+
+    guard exitedOK else { return false }
+
+    let rawOutput = await readerTask.value
+    let actual = String(decoding: rawOutput, as: UTF8.self)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    if let expectedVersion {
+      return actual == expectedVersion
+    }
+    return !actual.isEmpty
+  }
+
+  private static func setCloseOnExec(_ fd: Int32) {
+    let flags = Darwin.fcntl(fd, F_GETFD)
+    if flags >= 0 {
+      _ = Darwin.fcntl(fd, F_SETFD, flags | FD_CLOEXEC)
+    }
   }
 
   static func writeHandoffFile(_ state: MCPHandoffState) -> Int32? {
@@ -586,6 +975,13 @@ final class MCPServerRunner: @unchecked Sendable {
   }
 
   static func readHandoffFile(fd: Int32) -> MCPHandoffState? {
+    if case .restored(let state) = readHandoff(fd: fd) {
+      return state
+    }
+    return nil
+  }
+
+  private static func readHandoff(fd: Int32) -> HandoffReadResult {
     defer { Darwin.close(fd) }
     _ = Darwin.lseek(fd, 0, SEEK_SET)
     var data = Data()
@@ -596,7 +992,38 @@ final class MCPServerRunner: @unchecked Sendable {
       guard count > 0 else { break }
       data.append(contentsOf: chunk[0..<count])
     }
-    return try? JSONDecoder().decode(MCPHandoffState.self, from: data)
+    guard let state = try? JSONDecoder().decode(MCPHandoffState.self, from: data) else {
+      return .unreadable(heldRequestIDs: extractHeldRequestIDs(fromRawHandoff: data))
+    }
+    guard state.formatVersion >= 1, state.formatVersion <= MCPHandoffState.currentFormatVersion
+    else {
+      return .unreadable(
+        heldRequestIDs: extractRequestIDs(fromPendingStdin: state.pendingStdinBytes))
+    }
+    return .restored(state)
+  }
+
+  private static func extractHeldRequestIDs(fromRawHandoff data: Data) -> [JSONValue] {
+    guard let json = try? JSONDecoder().decode(JSONValue.self, from: data),
+      let base64 = json["pendingStdinBytes"]?.stringValue,
+      let pending = Data(base64Encoded: base64)
+    else { return [] }
+    return extractRequestIDs(fromPendingStdin: pending)
+  }
+
+  private static func extractRequestIDs(fromPendingStdin pending: Data) -> [JSONValue] {
+    var ids: [JSONValue] = []
+    for rawLine in pending.split(separator: 0x0A) {
+      var line = Data(rawLine)
+      if line.last == 0x0D { line.removeLast() }
+      guard !line.isEmpty,
+        let message = try? JSONDecoder().decode(JSONValue.self, from: line),
+        let id = message["id"],
+        id != .null
+      else { continue }
+      ids.append(id)
+    }
+    return ids
   }
 
   static func execSelf(executablePath: String, handoffFD: Int32) -> Bool {
@@ -606,10 +1033,17 @@ final class MCPServerRunner: @unchecked Sendable {
     defer {
       for ptr in cArgs where ptr != nil { free(ptr) }
     }
+    var empty = sigset_t()
+    sigemptyset(&empty)
+    var saved = sigset_t()
+    let masked = pthread_sigmask(SIG_SETMASK, &empty, &saved) == 0
     _ = executablePath.withCString { path in
       cArgs.withUnsafeMutableBufferPointer { argv in
         Darwin.execv(path, argv.baseAddress)
       }
+    }
+    if masked {
+      _ = pthread_sigmask(SIG_SETMASK, &saved, nil)
     }
     return false
   }

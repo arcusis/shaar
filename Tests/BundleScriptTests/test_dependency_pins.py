@@ -113,7 +113,7 @@ class DependencyPinTests(unittest.TestCase):
         self.assertEqual(pin["schemaVersion"], 1)
         self.assertEqual(pin["sourceKind"], "shaar")
         self.assertRegex(
-            pin["releaseTag"], r"^engine-157\.0\.8103\.51-shaar\.[1-9][0-9]*$"
+            pin["releaseTag"], r"^engine-[1-9][0-9]*\.0\.[1-9][0-9]*\.[1-9][0-9]*-shaar\.[1-9][0-9]*$"
         )
         self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$")
         self.assertIn('jq -er .sha256 "$pin"', fetch)

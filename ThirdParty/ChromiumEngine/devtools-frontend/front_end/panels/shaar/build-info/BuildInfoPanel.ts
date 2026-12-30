@@ -29,8 +29,8 @@ const str_ = i18n.i18n.registerUIStrings('panels/shaar/build-info/BuildInfoPanel
 const i18nString = i18n.i18n.getLocalizedString.bind(undefined, str_);
 
 export const OVERLAY_ID = 'shaar-devtools-frontend';
-export const CHROMIUM_VERSION = '157.0.8103.51';
-export const DEVTOOLS_FRONTEND_REVISION = '12ada949de6a27116dea47c600da5322f44c64f4';
+export const CHROMIUM_VERSION = '159.0.8154.113';
+export const DEVTOOLS_FRONTEND_REVISION = '40da9a2f224cd64c35cc55d804891e70885339ba';
 
 export class BuildInfoPanel extends UI.Panel.Panel {
   constructor() {

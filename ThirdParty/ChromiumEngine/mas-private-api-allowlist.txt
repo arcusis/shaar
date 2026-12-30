@@ -73,14 +73,14 @@ selector:noop:                                     # RenderWidgetHostViewCocoa d
 selector:closeAll:                                 # menu item action, main_menu_builder.mm
 
 # Chromium's own names, not Apple API.
-selector:_addWebContentsViewCocoasFromView:toArray:haltAfterFirst: # Chromium NSWindow category method
+selector:_addWebContentsViewCocoasFromView:toArray: # Chromium NSWindow category method
 selector:toI420                                    # WebRTC RTCVideoFrameBuffer protocol
 
 # Methods Chromium adds to SDK classes in categories. The names are Chromium's
 # own helpers (cr_ prefixes, string bridges, associated-object state). A
 # category method replaces an SDK method of the same name, so a new entry here
 # needs a check that AppKit has no private method by that name.
-category:NSWindow _addWebContentsViewCocoasFromView:toArray:haltAfterFirst: # web_contents_view_cocoa.mm
+category:NSWindow _addWebContentsViewCocoasFromView:toArray: # web_contents_view_cocoa.mm
 category:NSWindow webContentsViewCocoa             # web_contents_view_cocoa.mm
 category:NSWindow containsWebContentsViewCocoa     # web_contents_view_cocoa.mm
 category:NSWindow isOccluded                       # web_contents_occlusion_checker_mac.mm, associated object

@@ -9,6 +9,30 @@ enum KeyboardHolder {
   case sheet, libraryDrawer, commandPanel, findField, page
 }
 
+/// Shared responder-containment check: true when `responder` (including an active field editor's
+/// delegate or responder chain) lives inside `container`.
+@MainActor
+enum ResponderContainment {
+  static func contains(_ responder: NSResponder?, in container: NSView?) -> Bool {
+    guard let container, let responder else { return false }
+    if let view = responder as? NSView {
+      if view === container || view.isDescendant(of: container) { return true }
+      if let textView = view as? NSTextView,
+        let delegateView = textView.delegate as? NSView,
+        delegateView === container || delegateView.isDescendant(of: container)
+      {
+        return true
+      }
+    }
+    var current = responder.nextResponder
+    while let candidate = current {
+      if candidate === container { return true }
+      current = candidate.nextResponder
+    }
+    return false
+  }
+}
+
 extension BrowserStore {
   /// The one rule for who may take the keyboard. Whatever covers the most comes first.
   var keyboardHolder: KeyboardHolder {
@@ -114,6 +138,7 @@ extension BrowserEngine {
       guard let self, self.popupKeyboard == .checking(documentID) else { return }
       self.popupKeyboard = nil
       guard self.pages[id]?.documentID == documentID, self.webKitTabs.page(id) == nil,
+        self.nativeFileTabs.page(id) == nil,
         !self.isClosed, self.store?.keyboardHolder == .page
       else { return }
       guard let (page, window) = self.pageInFront(id), window.isKeyWindow,

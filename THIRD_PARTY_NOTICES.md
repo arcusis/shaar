@@ -6,7 +6,7 @@ Chromium dependencies. The build extracts their notices from the bundled engine.
 
 ## Chromium and bundled dependencies
 
-- **Component:** Chromium 157.0.8103.51 in Chromium Framework.
+- **Component:** Chromium 159.0.8154.113 in Chromium Framework.
 - **Source:** [Website download](ThirdParty/ChromiumEngine/pin.json) and [Mac App Store](ThirdParty/ChromiumEngine/appstore-pin.json) engine versions.
 - **License:** Chromium uses BSD-style terms and includes components under
   additional licenses. Preserve the framework's component credits with any

@@ -19,6 +19,10 @@ struct PageAddressField: View {
     if let website = url.flatMap(NavigationInput.websiteOfSourcePage) {
       return displayAddress(for: website).map { "view-source:\($0)" }
     }
+    if let url, NavigationInput.isLocalFileURL(url) {
+      let name = url.lastPathComponent
+      return name.isEmpty || name == "/" ? nil : name
+    }
     guard let url, let host = url.host(), !host.isEmpty else { return nil }
     return displayHost(host, port: url.port)
   }
@@ -30,9 +34,13 @@ struct PageAddressField: View {
 
   static func accessibilityLabel(for url: URL?) -> String {
     guard let url else { return CommandPanel.searchPrompt }
+    let shown =
+      NavigationInput.isLocalFileURL(url)
+      ? (displayAddress(for: url) ?? url.lastPathComponent)
+      : url.absoluteString
     let address = ShellL10n.format(
       "Current address: %@. Search or enter address",
-      arguments: [.string(url.absoluteString)])
+      arguments: [.string(shown)])
     return "\(CommandPanel.localizedDisplayName). \(address)"
   }
 
@@ -58,7 +66,11 @@ struct PageAddressField: View {
       HStack(spacing: 6) {
         Image(systemName: url == nil ? "magnifyingglass" : "link")
         Text(displayAddress(for: url))
-          .environment(\.layoutDirection, url == nil ? layoutDirection : .leftToRight)
+          .environment(
+            \.layoutDirection,
+            url == nil || url.map(NavigationInput.isLocalFileURL) == true
+              ? layoutDirection : .leftToRight
+          )
           .lineLimit(1)
           .truncationMode(.middle)
       }
@@ -71,7 +83,13 @@ struct PageAddressField: View {
     .accessibilityLabel(Self.accessibilityLabel(for: url))
     .browserChromeControl("browser.chrome.address")
     .background { WebShareAnchorView(anchor: shareAnchor).allowsHitTesting(false) }
-    .help(url?.absoluteString ?? CommandPanel.searchPrompt)
+    .help(
+      url.map {
+        NavigationInput.isLocalFileURL($0)
+          ? (Self.displayAddress(for: $0) ?? CommandPanel.searchPrompt)
+          : $0.absoluteString
+      } ?? CommandPanel.searchPrompt
+    )
     .onHover { hovering in
       if hovering { pasteboardChangeCount = NSPasteboard.general.changeCount }
     }
@@ -82,15 +100,15 @@ struct PageAddressField: View {
     }
     .contextMenu {
       let _ = pasteboardChangeCount
-      Button(ShellL10n.string("Copy URL")) {
+      Button(ShellL10n.string("Copy URL"), icon: .copyURL) {
         if let url { _ = store.copyURL(url) }
       }
       .disabled(!BrowserStore.canCopyURL(url))
-      Button(ShellL10n.string("Share Page…")) {
+      Button(ShellL10n.string("Share Page…"), icon: .share) {
         store.sharePage(tabID: tabID, from: shareAnchor)
       }
       .disabled(store.pageShare(tabID: tabID) == nil)
-      Button(ShellL10n.string("Paste and Go")) {
+      Button(ShellL10n.string("Paste and Go"), icon: .pasteAndGo) {
         _ = Self.pasteAndGo(in: store, tabID: tabID)
       }
       .disabled(!Self.canPasteAndGo(in: store, tabID: tabID))

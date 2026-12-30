@@ -23,7 +23,8 @@ struct InspectorPage: View {
           #endif
           ChromiumPage(
             engine: engine, tabID: tabID, autofocus: autofocus,
-            isInWebKit: engine.webKitTabs.page(tabID) != nil
+            isInWebKit: engine.webKitTabs.page(tabID) != nil,
+            isNativeFile: engine.nativeFileTabs.page(tabID) != nil
           )
           .overlay(alignment: .bottomTrailing) {
             if let state = engine.localhostErrorPills[tabID],
@@ -67,7 +68,8 @@ extension InspectorModel {
   var viewportTarget: TabPanelLeaseCenter.Target? {
     guard isOpen, !isPrivate, target.origin != nil, let engine, !engine.isClosed,
       engine.store?.session.profileID(forTabID: target.tabID) == target.profileID,
-      engine.webKitTabs.page(target.tabID) == nil
+      engine.webKitTabs.page(target.tabID) == nil,
+      engine.nativeFileTabs.page(target.tabID) == nil
     else { return nil }
     return TabPanelLeaseCenter.Target(
       tabID: target.tabID.uuidString, profileID: target.profileID.uuidString,
@@ -77,31 +79,38 @@ extension InspectorModel {
 
 extension DeveloperViewportModel: Identifiable {}
 
-struct InspectorViewportButton: View {
-  let engine: BrowserEngine
-  let target: TabPanelLeaseCenter.Target
-  @State private var workbench: DeveloperViewportModel?
+struct InspectorViewportSheet: ViewModifier {
+  @Binding var workbench: DeveloperViewportModel?
+  let target: TabPanelLeaseCenter.Target?
 
-  var body: some View {
+  func body(content: Content) -> some View {
     let title = InspectorToolsL10n.string("Multi-viewport workbench")
-    InspectorIconButton(title, symbol: "rectangle.split.3x1") {
-      // Create the owner only on demand. The stage releases its children on disappearance.
-      workbench = DeveloperViewportModel(runtime: engine.runtime, target: target)
-    }
-    .sheet(item: $workbench) { model in
-      VStack(spacing: 0) {
-        HStack {
-          Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-          Spacer()
-          Button(ShellL10n.string("Close")) { workbench = nil }
-        }.padding(12)
-        Divider()
-        MultiViewportStageView(model: model)
+    content
+      .onChange(of: target) { _, _ in workbench = nil }
+      .sheet(item: $workbench) { model in
+        VStack(spacing: 0) {
+          HStack {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(ShellL10n.string("Close")) { workbench = nil }
+          }.padding(12)
+          Divider()
+          MultiViewportStageView(model: model)
+        }
+        .frame(minWidth: 460, idealWidth: 980, minHeight: 320, idealHeight: 640)
+        .onExitCommand { workbench = nil }
+        .inspectorLocalization()
+        .id(target)
       }
-      .frame(minWidth: 460, idealWidth: 980, minHeight: 320, idealHeight: 640)
-      .onExitCommand { workbench = nil }
-      .inspectorLocalization()
-    }
+  }
+}
+
+extension View {
+  func inspectorViewportSheet(
+    workbench: Binding<DeveloperViewportModel?>,
+    target: TabPanelLeaseCenter.Target?
+  ) -> some View {
+    modifier(InspectorViewportSheet(workbench: workbench, target: target))
   }
 }
 

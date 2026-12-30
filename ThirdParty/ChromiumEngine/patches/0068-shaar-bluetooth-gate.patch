@@ -60,7 +60,7 @@ index f14537cc91..59cfc05a8a 100644
  };
  
 diff --git a/device/bluetooth/bluetooth_adapter_mac.mm b/device/bluetooth/bluetooth_adapter_mac.mm
-index 8940cda1ea..372d5fa9cb 100644
+index d893594be3..960e5b6f9d 100644
 --- a/device/bluetooth/bluetooth_adapter_mac.mm
 +++ b/device/bluetooth/bluetooth_adapter_mac.mm
 @@ -4,6 +4,12 @@
@@ -336,7 +336,7 @@ index 8940cda1ea..372d5fa9cb 100644
    BluetoothLowEnergyAdapterApple::LazyInitialize();
    connect_listener_bridge_ =
        base::MakeRefCounted<BluetoothDevicesConnectListenerBridge>(
-@@ -448,8 +560,10 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -450,8 +562,10 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  }
  
  BluetoothAdapterMac::HostControllerState
@@ -348,7 +348,7 @@ index 8940cda1ea..372d5fa9cb 100644
    IOBluetoothHostController* controller =
        [IOBluetoothHostController defaultController];
    if (controller != nil) {
-@@ -462,6 +576,17 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -464,6 +578,17 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
    return state;
  }
  
@@ -366,7 +366,7 @@ index 8940cda1ea..372d5fa9cb 100644
  void BluetoothAdapterMac::SetPresentForTesting(bool present) {
    is_present_for_testing_ = present;
  }
-@@ -473,6 +598,7 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -475,6 +600,7 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  
  void BluetoothAdapterMac::SetPowerStateFunctionForTesting(
      SetControllerPowerStateFunction power_state_function) {
@@ -374,10 +374,10 @@ index 8940cda1ea..372d5fa9cb 100644
    power_state_function_ = std::move(power_state_function);
  }
  
-@@ -602,18 +728,103 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
- }
+@@ -612,18 +738,103 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+     return;
+   }
  
- void BluetoothAdapterMac::AddPairedDevices() {
 +  if (ShaarBluetoothIOIsBlocked())
 +    return;
 +  SchedulePairedDeviceRefresh();
@@ -489,7 +489,7 @@ index 8940cda1ea..372d5fa9cb 100644
      BLUETOOTH_LOG(DEBUG) << "Paired devices: " << count;
      paired_count_ = count;
 diff --git a/device/bluetooth/bluetooth_adapter_mac_unittest.mm b/device/bluetooth/bluetooth_adapter_mac_unittest.mm
-index 3083f6804e..db8d805253 100644
+index 50f6412df8..d2137552bc 100644
 --- a/device/bluetooth/bluetooth_adapter_mac_unittest.mm
 +++ b/device/bluetooth/bluetooth_adapter_mac_unittest.mm
 @@ -4,16 +4,24 @@
@@ -537,7 +537,7 @@ index 3083f6804e..db8d805253 100644
      ON_CALL(*device, GetUUIDs).WillByDefault(Return(uuids));
      ON_CALL(*device, GetAddress).WillByDefault(Return(device_address));
      return device;
-@@ -166,4 +174,147 @@ void ClassicDeviceConnected(const std::string& device_address,
+@@ -164,4 +172,147 @@ void ClassicDeviceConnected(const std::string& device_address,
    EXPECT_EQ(1, observer_.device_changed_count());
  }
  
@@ -724,7 +724,7 @@ index 47bf5ef585..6d561601bc 100644
  };
  
 diff --git a/device/bluetooth/bluetooth_classic_device_mac.mm b/device/bluetooth/bluetooth_classic_device_mac.mm
-index 995445144e..752aa82c93 100644
+index b9fa7279da..752aa82c93 100644
 --- a/device/bluetooth/bluetooth_classic_device_mac.mm
 +++ b/device/bluetooth/bluetooth_classic_device_mac.mm
 @@ -5,6 +5,7 @@

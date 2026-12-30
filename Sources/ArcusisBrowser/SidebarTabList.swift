@@ -109,7 +109,7 @@ struct SidebarTabList: View, Equatable {
     }
     .animation(SidebarMotion.rows(reduceMotion: sidebarReduceMotion), value: draft?.newFolder)
     .contextMenu {
-      Button(ShellL10n.string("New Folder")) {
+      Button(ShellL10n.string("New Folder"), icon: .newFolder) {
         drafts.begin(parentID: nil, section: .today, in: store.session)
       }
     }

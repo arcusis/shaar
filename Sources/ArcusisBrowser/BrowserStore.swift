@@ -188,6 +188,9 @@ final class BrowserStore {
     htmlFullscreenFillsWindow =
       isHTMLFullscreen && fullscreenPresentation?.fillsBrowserWindow != false
     pageWindowTabID = fullscreenPresentation?.pageWindowTabID
+    if htmlFullscreenFillsWindow || isHTMLFullscreen {
+      engine?.fileViewerPane.close()
+    }
   }
 
   func receiveHTMLFullscreen(_ id: UUID, active: Bool) {
@@ -541,6 +544,8 @@ final class BrowserStore {
     libraryDrawerProfileID = section == .spaces ? nil : session.selectedSpace.profileID
     if section != .spaces {
       library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
+    } else {
+      engine?.fileViewerPane.close()
     }
     return true
   }
@@ -554,6 +559,8 @@ final class BrowserStore {
     if section != .spaces {
       library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
       engine?.runtime.refreshDownloads(forProfileID: session.selectedSpace.profileID.uuidString)
+    } else {
+      engine?.fileViewerPane.close()
     }
     return true
   }
@@ -561,6 +568,7 @@ final class BrowserStore {
   func closeLibraryDrawer() {
     if libraryDrawerSection != nil { libraryDrawerSection = nil }
     if libraryDrawerProfileID != nil { libraryDrawerProfileID = nil }
+    engine?.fileViewerPane.close()
   }
 
   @discardableResult
@@ -965,7 +973,9 @@ final class BrowserStore {
     return engine?.pages[id]?.loading == true || privatePage?.pages[id]?.loading == true
   }
 
-  func nativeTabChanged(_ id: UUID, url: URL, title: String) {
+  func nativeTabChanged(
+    _ id: UUID, url: URL, title: String, allowLocalFileTransition: Bool = false
+  ) {
     let existingPage = session.page(forTabID: id)
     if existingPage?.tab.url != url {
       if permissionFrames[id] != nil { permissionFrames[id] = nil }
@@ -983,7 +993,8 @@ final class BrowserStore {
       if existingTab.url == url && existingTab.title == effectiveTitle {
         updated = false
       } else {
-        updated = session.updateTab(id, url: url, title: title)
+        updated = session.updateTab(
+          id, url: url, title: title, allowLocalFileTransition: allowLocalFileTransition)
       }
       let rebookmarked =
         updated
@@ -1062,8 +1073,10 @@ final class BrowserStore {
   }
 
   /// Opens a tab in any space, and shows it only if it is selected.
-  func openTab(_ url: URL, in spaceID: UUID, isSelected: Bool) -> UUID? {
-    guard let tab = session.open(url, in: spaceID, foreground: isSelected) else { return nil }
+  func openTab(_ url: URL, in spaceID: UUID, fileBookmark: Data? = nil, isSelected: Bool) -> UUID? {
+    guard
+      let tab = session.open(url, in: spaceID, fileBookmark: fileBookmark, foreground: isSelected)
+    else { return nil }
     if isSelected { session.selectTab(tab, in: spaceID) }
     save()
     return tab

@@ -147,6 +147,7 @@
 
     func isReady(_ document: UUID, in engine: BrowserEngine, tab: UUID) -> Bool {
       if watching != document, engine.webKitTabs.page(tab) == nil,
+        engine.nativeFileTabs.page(tab) == nil,
         let profile = engine.store?.session.profileID(forTabID: tab)
       {
         watching = document

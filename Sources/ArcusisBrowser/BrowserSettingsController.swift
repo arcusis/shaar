@@ -34,6 +34,7 @@ final class BrowserSettingsState {
   private(set) var deletingProfileID: UUID?
   /// Said on the page of the profiles when a deletion left files on the Mac.
   private(set) var deletionNotice: String?
+  private(set) var installedExtensions: InstalledExtensionsModel?
   private var chosenProfileID: UUID?
   private(set) var downloadDirectoryRevision = 0
   private(set) var downloadDirectoryErrors: [UUID: String] = [:]
@@ -137,6 +138,14 @@ final class BrowserSettingsState {
       globalExtensions: sharedExtensions)
   }
 
+  func reloadInstalledExtensions() -> InstalledExtensionsModel {
+    let model = InstalledExtensionsModel(
+      profiles: profiles.map { ($0.id, $0.name) }, manager: extensionManager,
+      shared: sharedExtensions)
+    installedExtensions = model
+    return model
+  }
+
   func openExtensions(for profileID: UUID) {
     browserStore(showing: profileID)?.perform(.open(BrowserExtension.storeCatalogURL))
   }
@@ -206,6 +215,11 @@ final class BrowserSettingsState {
         message: SettingsL10n.string("Choose an unpacked extension folder."))
     else { return }
     extensionManager(for: profileID)?.loadUnpacked(at: url, tabID: selectedTabID(for: profileID))
+  }
+
+  func reloadUnpackedExtension(_ extensionID: String, for profileID: UUID) {
+    extensionManager(for: profileID)?.reloadUnpacked(
+      extensionID, tabID: selectedTabID(for: profileID))
   }
 
   /// The websites whose links always open in the Space that the user moved them to.

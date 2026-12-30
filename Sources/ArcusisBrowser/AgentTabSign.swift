@@ -32,9 +32,13 @@ struct AgentTabMenu: View {
     #if !SHAAR_APPSTORE
       let use = AgentTabUse.shared
       if use.stopped.contains(tabID) {
-        Button(ShellL10n.string("Let AI use this tab again")) { use.allow(tabID) }
+        Button(ShellL10n.string("Let AI use this tab again"), icon: .agentAllow) {
+          use.allow(tabID)
+        }
       } else if use.names[tabID] != nil {
-        Button(ShellL10n.string("Stop AI in this tab")) { use.stop(tabID) }
+        Button(ShellL10n.string("Stop AI in this tab"), icon: .agentStop) {
+          use.stop(tabID)
+        }
       }
     #endif
   }

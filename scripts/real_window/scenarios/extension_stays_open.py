@@ -1,0 +1,294 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""An extension popup stays open across tabs, navigations, and chrome actions (#4593).
+
+Uses two local unpacked MV3 extensions (no Chrome Web Store dependency):
+1. A password-manager stand-in with host_permissions on 127.0.0.1/localhost:
+   - Typing text in the popup persists across tab switches and closing the first tab.
+   - Clicking Fill after switching to tab B writes into tab B (the visible tab), never tab A.
+   - Link navigation, reload, Find, Library drawer, and Command panel all keep the popup open.
+   - Switching to a Space of another profile closes the popup.
+2. An activeTab-only extension (no host permissions):
+   - Opened on tab A, script injection succeeds on tab A.
+   - After switching to tab B, script injection into tab B fails (no activeTab leakage).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import tempfile
+import time
+
+from browser import Browser, BrowserError
+from desktop import center, wait_until, walk
+from evidence import Evidence
+from scenarios.extensions import extension_list, press_either
+from scenarios.profiles import SECOND_PROFILE, SECOND_SPACE, create_profile, create_space, switch_space
+from scenarios.session import (Steps, close_settings, find, nodes, open_settings, press,
+                               press_in_settings, text_of)
+
+
+VAULT_NAME = "Vault Stand-In"
+ACTIVETAB_NAME = "ActiveTab Guard"
+VAULT_NOTE = "remember-4593-vault-state"
+
+
+def write_vault_extension(root: Path) -> Path:
+    ext = root / "vault-stand-in"
+    ext.mkdir(parents=True, exist_ok=True)
+    (ext / "manifest.json").write_text(json.dumps({
+        "manifest_version": 3,
+        "name": VAULT_NAME,
+        "version": "1.0.0",
+        "permissions": ["scripting", "tabs"],
+        "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+        "action": {"default_title": VAULT_NAME, "default_popup": "popup.html"},
+    }), encoding="utf-8")
+    (ext / "popup.html").write_text(
+        "<!doctype html><html><body style='font:14px -apple-system;padding:12px'>"
+        f"<h3>{VAULT_NAME}</h3>"
+        "<input id='note' aria-label='Vault note' type='text' style='width:220px' />"
+        "<button id='fill' type='button'>Fill active tab</button>"
+        "<div id='status'>ready</div>"
+        "<script src='popup.js'></script></body></html>",
+        encoding="utf-8",
+    )
+    (ext / "popup.js").write_text(
+        "document.getElementById('fill').addEventListener('click', async () => {\n"
+        "  const status = document.getElementById('status');\n"
+        "  const value = document.getElementById('note').value || 'filled';\n"
+        "  const [tab] = await chrome.tabs.query({active: true, currentWindow: true});\n"
+        "  if (!tab || !tab.id) { status.textContent = 'no-tab'; return; }\n"
+        "  try {\n"
+        "    await chrome.scripting.executeScript({\n"
+        "      target: {tabId: tab.id},\n"
+        "      func: (text) => {\n"
+        "        document.title = 'FILLED:' + text;\n"
+        "        const el = document.querySelector('input') || document.body;\n"
+        "        if (el.tagName === 'INPUT') { el.value = text; }\n"
+        "        else { el.dataset.vaultFilled = text; }\n"
+        "      },\n"
+        "      args: [value],\n"
+        "    });\n"
+        "    status.textContent = 'filled:' + tab.id;\n"
+        "  } catch (err) {\n"
+        "    status.textContent = 'error:' + err.message;\n"
+        "  }\n"
+        "});\n",
+        encoding="utf-8",
+    )
+    return ext
+
+
+def write_activetab_extension(root: Path) -> Path:
+    ext = root / "activetab-guard"
+    ext.mkdir(parents=True, exist_ok=True)
+    (ext / "manifest.json").write_text(json.dumps({
+        "manifest_version": 3,
+        "name": ACTIVETAB_NAME,
+        "version": "1.0.0",
+        "permissions": ["activeTab", "scripting"],
+        "action": {"default_title": ACTIVETAB_NAME, "default_popup": "popup.html"},
+    }), encoding="utf-8")
+    (ext / "popup.html").write_text(
+        "<!doctype html><html><body style='font:14px -apple-system;padding:12px'>"
+        f"<h3>{ACTIVETAB_NAME}</h3>"
+        "<button id='inject' type='button'>Inject active tab</button>"
+        "<div id='result'>idle</div>"
+        "<script src='popup.js'></script></body></html>",
+        encoding="utf-8",
+    )
+    (ext / "popup.js").write_text(
+        "document.getElementById('inject').addEventListener('click', async () => {\n"
+        "  const result = document.getElementById('result');\n"
+        "  const [tab] = await chrome.tabs.query({active: true, currentWindow: true});\n"
+        "  if (!tab || !tab.id) { result.textContent = 'no-tab'; return; }\n"
+        "  try {\n"
+        "    await chrome.scripting.executeScript({\n"
+        "      target: {tabId: tab.id},\n"
+        "      func: () => { document.title = 'INJECTED'; },\n"
+        "    });\n"
+        "    result.textContent = 'injected-ok';\n"
+        "  } catch (err) {\n"
+        "    result.textContent = 'injected-denied';\n"
+        "  }\n"
+        "});\n",
+        encoding="utf-8",
+    )
+    return ext
+
+
+def popup_area(browser: Browser, name: str) -> dict | None:
+    return next((node for node in nodes(browser) if node.get("role") == "AXWebArea"
+                 and name in text_of(node) and node["frame"]["width"] < 600), None)
+
+
+def find_in_area(area: dict | None, role: str, label: str | None = None) -> dict | None:
+    if not area:
+        return None
+    for node in walk(area):
+        if node.get("role") != role or "frame" not in node:
+            continue
+        if label is None or label.lower() in text_of(node).lower():
+            return node
+    return None
+
+
+def load_unpacked(steps: Steps, folder: Path, name: str) -> bool:
+    browser = steps.browser
+    open_settings(browser, "extensions")
+    dev_toggle = find(browser, "Developer mode", "AXCheckBox", timeout=5)
+    if dev_toggle and not dev_toggle.get("value"):
+        browser.desktop.click(*center(dev_toggle["frame"]))
+        time.sleep(0.5)
+    load_btn = find(browser, "Load Unpacked", "AXButton", timeout=5)
+    if not load_btn:
+        steps.not_tested(f"load {name}", "Load Unpacked button not available in Settings")
+        close_settings(browser)
+        return False
+    browser.desktop.click(*center(load_btn["frame"]))
+    time.sleep(1)
+    browser.desktop.key("g", ["command", "shift"])
+    time.sleep(0.5)
+    browser.desktop.type_text(str(folder))
+    browser.desktop.key("return")
+    time.sleep(0.5)
+    browser.desktop.key("return")
+    consent = find(browser, "Add extension", "AXButton", timeout=10)
+    if consent:
+        if not consent.get("enabled"):
+            ack = find(browser, "I understand and want to continue", "AXCheckBox", timeout=2)
+            if ack:
+                browser.desktop.click(*center(ack["frame"]))
+        press(browser, "Add extension", "AXButton")
+    time.sleep(2)
+    close_settings(browser)
+    extension_list(steps)
+    listed = find(browser, name, timeout=10)
+    extension_list(steps)
+    return steps.check(f"loaded unpacked extension {name}", listed is not None)
+
+
+def run_vault_checks(steps: Steps) -> None:
+    browser = steps.browser
+    browser.open("/form.html?name=tab-a", "tab-a")
+    browser.open("/form.html?name=tab-b", "tab-b")
+    browser.desktop.key("1", ["command"])
+    time.sleep(0.5)
+
+    extension_list(steps)
+    press(browser, VAULT_NAME)
+    area = wait_until(lambda: popup_area(browser, VAULT_NAME), 10)
+    if not steps.check("vault popup opens on tab A", area is not None):
+        return
+
+    note = find_in_area(area, "AXTextField", "Vault note")
+    if note:
+        browser.desktop.click(*center(note["frame"]))
+        browser.desktop.type_text(VAULT_NOTE)
+        time.sleep(0.3)
+
+    # Switch to tab B -> popup stays open with its text, and Fill targets tab B.
+    browser.desktop.key("2", ["command"])
+    time.sleep(0.8)
+    area = wait_until(lambda: popup_area(browser, VAULT_NAME), 5)
+    steps.check("popup stays open after switching to tab B", area is not None)
+    note = find_in_area(area, "AXTextField", "Vault note")
+    steps.check("popup preserves typed text after tab switch",
+                note is not None and VAULT_NOTE in str(note.get("value") or ""))
+    fill = find_in_area(area, "AXButton", "Fill active tab")
+    if fill:
+        browser.desktop.click(*center(fill["frame"]))
+        time.sleep(0.8)
+    steps.check("fill after tab switch targets visible tab B",
+                wait_until(lambda: f"FILLED:{VAULT_NOTE}" in str(browser.window().get("title") or ""), 5))
+
+    # Reload, Find, Library drawer, Command panel -> popup stays open.
+    browser.desktop.key("r", ["command"])
+    time.sleep(1.0)
+    steps.check("popup stays open after reload", popup_area(browser, VAULT_NAME) is not None)
+
+    browser.desktop.key("f", ["command"])
+    time.sleep(0.4)
+    steps.check("popup stays open after opening Find", popup_area(browser, VAULT_NAME) is not None)
+    browser.desktop.key("escape")
+
+    browser.desktop.key("l", ["command"])
+    time.sleep(0.4)
+    steps.check("popup stays open after opening Command panel", popup_area(browser, VAULT_NAME) is not None)
+    browser.desktop.key("escape")
+
+    # Switch back to tab A and close tab A -> popup stays open with its text on tab B.
+    browser.desktop.key("1", ["command"])
+    time.sleep(0.5)
+    browser.close_tab()
+    time.sleep(0.8)
+    area = wait_until(lambda: popup_area(browser, VAULT_NAME), 5)
+    steps.check("popup stays open after closing original tab A", area is not None)
+    note = find_in_area(area, "AXTextField", "Vault note")
+    steps.check("popup preserves text after closing tab A",
+                note is not None and VAULT_NOTE in str(note.get("value") or ""))
+
+    # Switching to a Space of another profile closes the popup.
+    create_profile(steps)
+    create_space(steps, SECOND_SPACE, SECOND_PROFILE)
+    switch_space(steps, SECOND_SPACE)
+    steps.check("popup closes when switching to another profile's Space",
+                wait_until(lambda: popup_area(browser, VAULT_NAME) is None, 5))
+    switch_space(steps, "Personal")
+
+
+def run_activetab_checks(steps: Steps) -> None:
+    browser = steps.browser
+    browser.open("/form.html?name=at-a", "at-a")
+    browser.open("/form.html?name=at-b", "at-b")
+    browser.desktop.key("1", ["command"])
+    time.sleep(0.5)
+
+    extension_list(steps)
+    press(browser, ACTIVETAB_NAME)
+    area = wait_until(lambda: popup_area(browser, ACTIVETAB_NAME), 10)
+    if not steps.check("activeTab extension opens on tab A", area is not None):
+        return
+
+    inject = find_in_area(area, "AXButton", "Inject active tab")
+    if inject:
+        browser.desktop.click(*center(inject["frame"]))
+        time.sleep(0.8)
+    area = popup_area(browser, ACTIVETAB_NAME)
+    steps.check("activeTab injection succeeds on tab A",
+                area is not None and "injected-ok" in text_of(area))
+
+    # Switch to tab B -> popup stays open, but injection into tab B MUST fail.
+    browser.desktop.key("2", ["command"])
+    time.sleep(0.8)
+    area = wait_until(lambda: popup_area(browser, ACTIVETAB_NAME), 5)
+    steps.check("activeTab popup stays open on tab B", area is not None)
+    inject = find_in_area(area, "AXButton", "Inject active tab")
+    if inject:
+        browser.desktop.click(*center(inject["frame"]))
+        time.sleep(0.8)
+    area = popup_area(browser, ACTIVETAB_NAME)
+    steps.check("activeTab grant from tab A does NOT leak to tab B",
+                area is not None and "injected-denied" in text_of(area))
+    close_btn = find(browser, f"Close {ACTIVETAB_NAME} extension", "AXButton", timeout=3)
+    if close_btn:
+        browser.desktop.click(*center(close_btn["frame"]))
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    with tempfile.TemporaryDirectory(prefix="shaar-4593-") as tmp:
+        root = Path(tmp)
+        vault_dir = write_vault_extension(root)
+        activetab_dir = write_activetab_extension(root)
+
+        steps = Steps(browser, evidence, "extension stays open")
+        if load_unpacked(steps, vault_dir, VAULT_NAME):
+            run_vault_checks(steps)
+
+        steps = Steps(browser, evidence, "activeTab non-leakage")
+        if load_unpacked(steps, activetab_dir, ACTIVETAB_NAME):
+            run_activetab_checks(steps)

@@ -15,7 +15,7 @@ extension BrowserStore {
     guard canFindCurrentPage, let tab = session.selectedPage?.tab else { return }
     closeLibraryDrawer()
     dismissCommand()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     if var current = pageFind, current.matches(session) {
       current.focusRequest = UUID()
       pageFind = current

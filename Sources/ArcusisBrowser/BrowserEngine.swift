@@ -93,6 +93,50 @@ final class BrowserEngine: PageKeyboard {
       if extensionPanel == nil { runtime.closeExtensionPopup(forWindowID: windowID) }
     }
   }
+
+  /// Closes the Extensions toolbar popover list while leaving a docked extension popup open.
+  func dismissExtensionList() {
+    if case .list = extensionPanel { extensionPanel = nil }
+  }
+
+  /// The docked extension popup when it should be shown beside the current page.
+  /// Returns `nil` (hiding the drawer without closing the popup) while a WebKit tab
+  /// or empty page of the same profile is selected.
+  var visibleExtensionPopup: ExtensionPopupContext? {
+    guard case .popup(let context) = extensionPanel,
+      let store, !store.isPrivate,
+      store.session.selectedSpace.profileID == context.profileID,
+      selectedPageIsChromium
+    else { return nil }
+    return context
+  }
+
+  /// True when an extension popup is alive in this window but hidden (for example on a WebKit tab).
+  var isExtensionPopupHidden: Bool {
+    guard case .popup = extensionPanel else { return false }
+    return visibleExtensionPopup == nil
+  }
+
+  private func reconcileExtensionPanel(for session: BrowserSession, store: BrowserStore) {
+    guard let panel = extensionPanel else { return }
+    switch panel {
+    case .list:
+      extensionPanel = nil
+    case .popup(let popup):
+      guard !store.isPrivate, session.selectedSpace.profileID == popup.profileID else {
+        extensionPanel = nil
+        return
+      }
+      if let nextTab = session.selectedPage?.tab.id, webKitTabs.page(nextTab) == nil,
+        popup.tabID != nextTab
+      {
+        extensionPanel = .popup(
+          ExtensionPopupContext(
+            id: popup.id, profileID: popup.profileID, tabID: nextTab,
+            extensionID: popup.extensionID, name: popup.name))
+      }
+    }
+  }
   @ObservationIgnored private(set) weak var store: BrowserStore?
   @ObservationIgnored private var backgroundProfilesReady = false
   @ObservationIgnored private var loadedProfiles: Set<UUID> = []
@@ -1589,7 +1633,7 @@ final class BrowserEngine: PageKeyboard {
     }
     let session = store.session
     if lastSpaceID != session.selectedSpaceID || lastTabID != session.selectedPage?.tab.id {
-      extensionPanel = nil
+      reconcileExtensionPanel(for: session, store: store)
       lastSpaceID = session.selectedSpaceID
       lastTabID = session.selectedPage?.tab.id
       #if !SHAAR_APPSTORE
@@ -2246,6 +2290,10 @@ final class BrowserEngine: PageKeyboard {
   private func requestInstallation(_ payload: [String: Any]) {
     guard payload["windowID"] as? String == windowID, let store else {
       events.dropInstall(payload, reason: "window is not available")
+      return
+    }
+    if isExtensionPopupHidden || !selectedPageIsChromium {
+      events.dropInstall(payload, reason: "extension popup is hidden")
       return
     }
     let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:))

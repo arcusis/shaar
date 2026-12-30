@@ -87,7 +87,7 @@ extension BrowserStore {
     else { return false }
     closeLibraryDrawer()
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     save(deferred: true)
     return true
   }
@@ -119,7 +119,7 @@ extension BrowserStore {
     else { return false }
     closeLibraryDrawer()
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     save(deferred: true)
     return true
   }

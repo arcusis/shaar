@@ -2164,9 +2164,14 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   if (!window || !tab) return;
   shaar_error error = EmptyError();
   if (_symbols.tab_view_attach(_shaarEngine, window, tab, &error) != SHAAR_OK) return;
-  if (![_shaarSelectedTabs[windowID] isEqualToString:tabID])
-    [self closeExtensionPopupForWindowID:windowID];
+  NSString *previousTabID = _shaarSelectedTabs[windowID];
+  NSString *nextProfileID = _shaarTabProfiles[tabID];
   _shaarSelectedTabs[windowID] = tabID;
+  if (![previousTabID isEqualToString:tabID]) {
+    [self shaarReconcileExtensionPopupForWindowID:windowID
+                                    selectedTabID:tabID
+                                        profileID:nextProfileID];
+  }
   [_shaarClearedActiveTabs removeObject:tabID];
   // Native notifications must unwind before reentering TabStripModel. Host
   // actions can activate immediately, without waiting behind Chromium's pump.
@@ -2342,6 +2347,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (void)activateProfileID:(NSString *)profileID windowID:(NSString *)windowID {
   NSString *canonicalID = ARCCanonicalProfileID(profileID);
   if (!canonicalID) return;
+  [self shaarReconcileExtensionPopupForWindowID:windowID
+                                  selectedTabID:nil
+                                      profileID:profileID];
   [self submitWindowID:windowID profileID:profileID
              operation:SHAAR_OP_WINDOW_SET_ACTIVE_PROFILE
                payload:@{@"schemaVersion": @1, @"profileID": canonicalID}];
@@ -3024,6 +3032,25 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   auto popupView = _shaarLibrary ? reinterpret_cast<decltype(&shaar_extension_popup_view)>(
       dlsym(_shaarLibrary, "shaar_extension_popup_view")) : nullptr;
   return popupView ? (__bridge NSView *)popupView(_shaarEngine, window, Bytes(popupID)) : nil;
+}
+
+- (nullable NSString *)shaarReplacementTabIDForClosedTabID:(NSString *)tabID
+                                                  windowID:(NSString *)windowID
+                                                 profileID:(NSString *)profileID {
+  if (!windowID.length || !profileID.length) return nil;
+  NSString *selected = _shaarSelectedTabs[windowID];
+  if (selected.length && ![selected isEqualToString:tabID] && _shaarTabs[selected] &&
+      [_shaarTabProfiles[selected] isEqualToString:profileID]) {
+    return selected;
+  }
+  for (NSString *candidate in _shaarTabs.allKeys) {
+    if ([candidate isEqualToString:tabID]) continue;
+    if ([_shaarTabWindows[candidate] isEqualToString:windowID] &&
+        [_shaarTabProfiles[candidate] isEqualToString:profileID]) {
+      return candidate;
+    }
+  }
+  return nil;
 }
 
 - (void)quit {

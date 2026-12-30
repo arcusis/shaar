@@ -536,7 +536,7 @@ final class BrowserStore {
     if isPrivate && section != .spaces { return false }
     guard canUseLibraryDrawer else { return false }
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     libraryDrawerSection = section
     libraryDrawerProfileID = section == .spaces ? nil : session.selectedSpace.profileID
     if section != .spaces {
@@ -615,7 +615,7 @@ final class BrowserStore {
     guard sheet == nil else { return }
     dismissCommand()
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     sheet = .downloads(profileID: session.selectedSpace.profileID)
     engine?.runtime.refreshDownloads(forProfileID: session.selectedSpace.profileID.uuidString)
   }
@@ -920,7 +920,7 @@ final class BrowserStore {
   func reloadCurrentPage(_ mode: PageReloadMode = .normal) -> Bool {
     guard canReloadCurrentPage, let tab = session.selectedPage?.tab else { return false }
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     reloadCount += 1
     return reloadPage(tab.id, mode: mode)
   }

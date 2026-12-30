@@ -38,6 +38,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSURL *)shaarProfileDirectoryForID:(NSString *)profileID;
 - (nullable NSView *)shaarExtensionPopupViewForID:(NSString *)popupID
                                          windowID:(NSString *)windowID;
+- (void)shaarReconcileExtensionPopupForWindowID:(NSString *)windowID
+                                  selectedTabID:(nullable NSString *)tabID
+                                      profileID:(nullable NSString *)profileID;
+- (nullable NSString *)shaarReplacementTabIDForClosedTabID:(NSString *)tabID
+                                                  windowID:(NSString *)windowID
+                                                 profileID:(NSString *)profileID;
 - (void)shaarExtensionEvent:(const shaar_event *)event payload:(NSDictionary *)payload;
 /// `installCompleted` or `installFailed` for a global extension the engine installed on its own.
 - (void)shaarSharedExtensionInstallEvent:(nullable NSString *)kind

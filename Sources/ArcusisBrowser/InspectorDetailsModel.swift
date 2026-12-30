@@ -321,6 +321,16 @@ final class InspectorDetailsModel {
     }
   }
 
+  func hasData(for tab: InspectorModel.Tab, selectionID: Int) -> Bool {
+    guard selectedID == selectionID else { return false }
+    switch tab {
+    case .component: return tree != nil
+    case .accessibility: return accessibility != nil
+    case .assets: return assets != nil
+    default: return activeTab == tab
+    }
+  }
+
   /// Publish an enriched snapshot only for the document, selected element and tab that requested it.
   func receive(
     _ snapshot: Snapshot, selectionID: Int, generation: Int, requireActiveTab: Bool = true

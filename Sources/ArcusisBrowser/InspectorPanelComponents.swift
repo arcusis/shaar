@@ -130,33 +130,32 @@ struct InspectorSection<Content: View>: View {
 }
 
 extension View {
-  func inspectorScrollToTarget(
+  func inspectorScrollToTarget<T: Equatable>(
     presentation: InspectorPresentation,
     proxy: ScrollViewProxy,
-    trigger: Int = 0
+    trigger: T = 0
   ) -> some View {
     self
       .onAppear {
-        guard let target = presentation.scrollTarget else { return }
-        Task { @MainActor in
-          await Task.yield()
-          proxy.scrollTo(target.sectionID, anchor: .top)
-        }
+        scheduleScroll(presentation: presentation, proxy: proxy)
       }
-      .onChange(of: presentation.scrollTarget) { _, target in
-        guard let target else { return }
-        Task { @MainActor in
-          await Task.yield()
-          proxy.scrollTo(target.sectionID, anchor: .top)
-        }
+      .onChange(of: presentation.scrollTarget) { _, _ in
+        scheduleScroll(presentation: presentation, proxy: proxy)
       }
       .onChange(of: trigger) { _, _ in
-        guard let target = presentation.scrollTarget else { return }
-        Task { @MainActor in
-          await Task.yield()
-          proxy.scrollTo(target.sectionID, anchor: .top)
-        }
+        scheduleScroll(presentation: presentation, proxy: proxy)
       }
+  }
+
+  private func scheduleScroll(presentation: InspectorPresentation, proxy: ScrollViewProxy) {
+    guard let target = presentation.scrollTarget else { return }
+    Task { @MainActor in
+      await Task.yield()
+      proxy.scrollTo(target.sectionID, anchor: .top)
+      try? await Task.sleep(for: .milliseconds(80))
+      guard presentation.scrollTarget == target else { return }
+      proxy.scrollTo(target.sectionID, anchor: .top)
+    }
   }
 }
 

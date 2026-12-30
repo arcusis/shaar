@@ -38,7 +38,8 @@ struct InspectorDetailsView: View {
               .system(size: 12)
             )
             .foregroundStyle(.secondary).padding(24)
-          } else if model.selectedID != inspector.selection?.id || model.activeTab != inspector.tab
+          } else if let selectionID = inspector.selection?.id,
+            !model.hasData(for: inspector.tab, selectionID: selectionID)
           {
             ProgressView(InspectorDetailsL10n.string("Reading details…")).controlSize(.small)
               .font(.system(size: 11)).padding(24)
@@ -60,7 +61,8 @@ struct InspectorDetailsView: View {
         }
       }.scrollBounceBehavior(.basedOnSize)
         .inspectorScrollToTarget(
-          presentation: inspector.presentation, proxy: proxy, trigger: model.selectedID ?? -1
+          presentation: inspector.presentation, proxy: proxy,
+          trigger: "\(model.selectedID ?? -1):\(inspector.tab.rawValue):\(model.activeTab.rawValue)"
         )
         .task(id: inspector.documentGeneration) {
           while !Task.isCancelled {

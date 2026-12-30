@@ -653,7 +653,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0233-shaar-first-notification-alert.patch",
-      "sha256": "a40b3646af91a2bff6850fbbd5d46041af25816f935cc16c41bf3dbd0dd1c3b6"
+      "sha256": "677ffc3f9cbdc845ca830feba4bc65cf090eacec647729e751a10df5d3e17ba1"
     }
   ],
   "devtoolsFrontend157": {

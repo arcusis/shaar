@@ -1,5 +1,430 @@
+diff --git a/chrome/browser/notifications/mac/notification_platform_bridge_mac.cc b/chrome/browser/notifications/mac/notification_platform_bridge_mac.cc
+index 49af479e94..e5f5560f20 100644
+--- a/chrome/browser/notifications/mac/notification_platform_bridge_mac.cc
++++ b/chrome/browser/notifications/mac/notification_platform_bridge_mac.cc
+@@ -42,6 +42,21 @@ void RecordAttributionOutcome(MacNotificationAttributionOutcome outcome) {
+                                 outcome);
+ }
+ 
++void NotifyNotificationShown(base::WeakPtr<Profile> profile,
++                             NotificationHandler::Type notification_type,
++                             const std::string& notification_id) {
++  if (!profile) {
++    return;
++  }
++  if (auto* display_service =
++          NotificationDisplayServiceImpl::GetForProfile(profile.get())) {
++    if (auto* handler =
++            display_service->GetNotificationHandler(notification_type)) {
++      handler->OnShow(profile.get(), notification_id);
++    }
++  }
++}
++
+ base::RepeatingCallback<void(std::set<std::string>, bool)>
+ CreateGetDisplayedBarrierCallback(
+     size_t num_callbacks,
+@@ -150,6 +165,7 @@ void NotificationPlatformBridgeMac::Display(
+   MacNotificationIdentifier identifier = {
+       notification.id(), GetProfileId(profile), profile->IsOffTheRecord()};
+   pending_displays_.erase(identifier);
++  pending_alert_displays_.erase(identifier);
+ 
+   if (notification.notifier_id().web_app_id.has_value()) {
+     const webapps::AppId& web_app_id = *notification.notifier_id().web_app_id;
+@@ -177,11 +193,81 @@ void NotificationPlatformBridgeMac::Display(
+   }
+ 
+   bool is_alert = IsAlertNotificationMac(notification);
+-  NotificationDispatcherMac* dispatcher =
+-      is_alert ? alert_dispatcher_.get() : banner_dispatcher_.get();
+-  dispatcher->DisplayNotification(notification_type, profile, notification,
+-                                  base::DoNothing());
+-  CloseImpl(profile, notification.id(), {dispatcher});
++  if (is_alert) {
++    uint64_t display_request_id = ++next_display_request_id_;
++    pending_alert_displays_[identifier] = display_request_id;
++    CloseImpl(profile, notification.id(), {alert_dispatcher_.get()});
++    alert_dispatcher_->DisplayNotification(
++        notification_type, profile, notification,
++        base::BindOnce(
++            &NotificationPlatformBridgeMac::OnAlertNotificationDisplayed,
++            weak_factory_.GetWeakPtr(), notification_type,
++            profile->GetWeakPtr(), notification, identifier,
++            display_request_id));
++  } else {
++    CloseImpl(profile, notification.id(), {banner_dispatcher_.get()});
++    banner_dispatcher_->DisplayNotification(
++        notification_type, profile, notification,
++        base::BindOnce(
++            &NotificationPlatformBridgeMac::OnBannerNotificationDisplayed,
++            weak_factory_.GetWeakPtr(), notification_type,
++            profile->GetWeakPtr(), notification.id()));
++  }
++}
++
++bool NotificationPlatformBridgeMac::ReportsOnShowAsynchronously() const {
++  return true;
++}
++
++void NotificationPlatformBridgeMac::OnBannerNotificationDisplayed(
++    NotificationHandler::Type notification_type,
++    base::WeakPtr<Profile> profile,
++    const std::string& notification_id,
++    mac_notifications::mojom::DisplayNotificationResult result) {
++  if (result == mac_notifications::mojom::DisplayNotificationResult::kSuccess) {
++    NotifyNotificationShown(std::move(profile), notification_type,
++                            notification_id);
++  }
++}
++
++void NotificationPlatformBridgeMac::OnAlertNotificationDisplayed(
++    NotificationHandler::Type notification_type,
++    base::WeakPtr<Profile> profile,
++    const message_center::Notification& notification,
++    const MacNotificationIdentifier& identifier,
++    uint64_t display_request_id,
++    mac_notifications::mojom::DisplayNotificationResult result) {
++  auto it = pending_alert_displays_.find(identifier);
++  if (it == pending_alert_displays_.end() || it->second != display_request_id) {
++    return;
++  }
++  pending_alert_displays_.erase(it);
++
++  using DisplayNotificationResult =
++      mac_notifications::mojom::DisplayNotificationResult;
++  switch (result) {
++    case DisplayNotificationResult::kSuccess:
++      NotifyNotificationShown(std::move(profile), notification_type,
++                              notification.id());
++      return;
++    case DisplayNotificationResult::kDeliveryFailed:
++    case DisplayNotificationResult::kConnectionFailed:
++      if (!profile) {
++        return;
++      }
++      banner_dispatcher_->DisplayNotification(
++          notification_type, profile.get(), notification,
++          base::BindOnce(
++              &NotificationPlatformBridgeMac::OnBannerNotificationDisplayed,
++              weak_factory_.GetWeakPtr(), notification_type, profile,
++              notification.id()));
++      CloseImpl(profile.get(), notification.id(), {banner_dispatcher_.get()});
++      return;
++    case DisplayNotificationResult::kPermissionDenied:
++    case DisplayNotificationResult::kPermissionNotDetermined:
++    case DisplayNotificationResult::kPermissionPromptPending:
++      return;
++  }
+ }
+ 
+ void NotificationPlatformBridgeMac::OnAttributedNotificationDisplayed(
+@@ -282,17 +368,36 @@ void NotificationPlatformBridgeMac::OnAttributedNotificationDisplayed(
+   // AppShim display attempt finishes.
+   if (!should_fallback) {
+     CloseImpl(profile.get(), notification.id(), {web_app_dispatcher});
++    if (result == DisplayNotificationResult::kSuccess) {
++      NotifyNotificationShown(std::move(profile), notification_type,
++                              notification.id());
++    }
+   } else {
+     bool is_alert = IsAlertNotificationMac(notification);
+     NotificationDispatcherMac* fallback_dispatcher =
+         is_alert ? alert_dispatcher_.get() : banner_dispatcher_.get();
+-    fallback_dispatcher->DisplayNotification(notification_type, profile.get(),
+-                                             notification, base::DoNothing());
+     // Avoid calling `CloseNotificationWithId` on `web_app_dispatcher` when the
+     // AppShim lacks OS permission or failed to connect (any prior notifications
+     // are already gone or unreachable without relaunching).
+     CloseImpl(profile.get(), notification.id(),
+               {fallback_dispatcher, web_app_dispatcher});
++    if (is_alert) {
++      uint64_t alert_request_id = ++next_display_request_id_;
++      pending_alert_displays_[identifier] = alert_request_id;
++      alert_dispatcher_->DisplayNotification(
++          notification_type, profile.get(), notification,
++          base::BindOnce(
++              &NotificationPlatformBridgeMac::OnAlertNotificationDisplayed,
++              weak_factory_.GetWeakPtr(), notification_type, profile,
++              notification, identifier, alert_request_id));
++    } else {
++      banner_dispatcher_->DisplayNotification(
++          notification_type, profile.get(), notification,
++          base::BindOnce(
++              &NotificationPlatformBridgeMac::OnBannerNotificationDisplayed,
++              weak_factory_.GetWeakPtr(), notification_type, profile,
++              notification.id()));
++    }
+   }
+ }
+ 
+@@ -317,6 +422,7 @@ void NotificationPlatformBridgeMac::CloseImpl(
+         {notification_id, profile_id, incognito});
+   }
+   if (!std::ranges::contains(excluded_dispatchers, alert_dispatcher_.get())) {
++    pending_alert_displays_.erase({notification_id, profile_id, incognito});
+     alert_dispatcher_->CloseNotificationWithId(
+         {notification_id, profile_id, incognito});
+   }
+@@ -446,6 +552,10 @@ void NotificationPlatformBridgeMac::CloseAllNotificationsForProfile(
+     return entry.first.profile_id == profile_id &&
+            entry.first.incognito == incognito;
+   });
++  base::EraseIf(pending_alert_displays_, [&](const auto& entry) {
++    return entry.first.profile_id == profile_id &&
++           entry.first.incognito == incognito;
++  });
+ 
+   banner_dispatcher_->CloseNotificationsWithProfileId(profile_id, incognito);
+   alert_dispatcher_->CloseNotificationsWithProfileId(profile_id, incognito);
+diff --git a/chrome/browser/notifications/mac/notification_platform_bridge_mac.h b/chrome/browser/notifications/mac/notification_platform_bridge_mac.h
+index 3aa173a2ca..b75ad98b1c 100644
+--- a/chrome/browser/notifications/mac/notification_platform_bridge_mac.h
++++ b/chrome/browser/notifications/mac/notification_platform_bridge_mac.h
+@@ -53,6 +53,7 @@ class NotificationPlatformBridgeMac : public NotificationPlatformBridge {
+       GetDisplayedNotificationsCallback callback) const override;
+   void SetReadyCallback(NotificationBridgeReadyCallback callback) override;
+   void DisplayServiceShutDown(Profile* profile) override;
++  bool ReportsOnShowAsynchronously() const override;
+ 
+   // Called when an app shim for `web_app_id` is terminating gracefully. This
+   // is used by NotificationDispatcherMac to correctly distinguish graceful from
+@@ -60,6 +61,18 @@ class NotificationPlatformBridgeMac : public NotificationPlatformBridge {
+   void AppShimWillTerminate(const webapps::AppId& web_app_id);
+ 
+  private:
++  void OnBannerNotificationDisplayed(
++      NotificationHandler::Type notification_type,
++      base::WeakPtr<Profile> profile,
++      const std::string& notification_id,
++      mac_notifications::mojom::DisplayNotificationResult result);
++  void OnAlertNotificationDisplayed(
++      NotificationHandler::Type notification_type,
++      base::WeakPtr<Profile> profile,
++      const message_center::Notification& notification,
++      const MacNotificationIdentifier& identifier,
++      uint64_t display_request_id,
++      mac_notifications::mojom::DisplayNotificationResult result);
+   void OnAttributedNotificationDisplayed(
+       const webapps::AppId& web_app_id,
+       NotificationHandler::Type notification_type,
+@@ -119,6 +132,7 @@ class NotificationPlatformBridgeMac : public NotificationPlatformBridge {
+   };
+   uint64_t next_display_request_id_ = 0;
+   base::flat_map<MacNotificationIdentifier, PendingDisplay> pending_displays_;
++  base::flat_map<MacNotificationIdentifier, uint64_t> pending_alert_displays_;
+ 
+   base::WeakPtrFactory<NotificationPlatformBridgeMac> weak_factory_{this};
+ };
+diff --git a/chrome/browser/notifications/mac/notification_platform_bridge_mac_unittest.cc b/chrome/browser/notifications/mac/notification_platform_bridge_mac_unittest.cc
+index 612cb3017e..6b67c00192 100644
+--- a/chrome/browser/notifications/mac/notification_platform_bridge_mac_unittest.cc
++++ b/chrome/browser/notifications/mac/notification_platform_bridge_mac_unittest.cc
+@@ -18,6 +18,7 @@
+ #include "base/test/test_future.h"
+ #include "chrome/browser/notifications/mac/notification_utils.h"
+ #include "chrome/browser/notifications/mac/stub_notification_dispatcher_mac.h"
++#include "chrome/browser/notifications/notification_display_service_impl.h"
+ #include "chrome/browser/notifications/notification_test_util.h"
+ #include "chrome/browser/web_applications/os_integration/mac/app_shim_registry.h"
+ #include "chrome/browser/web_applications/test/web_app_install_test_utils.h"
+@@ -48,6 +49,18 @@ class MockNotificationDispatcherMac : public StubNotificationDispatcherMac {
+               (override));
+ };
+ 
++class RecordingNotificationHandler : public NotificationHandler {
++ public:
++  explicit RecordingNotificationHandler(std::vector<std::string>* shown_ids)
++      : shown_ids_(shown_ids) {}
++  void OnShow(Profile* profile, const std::string& notification_id) override {
++    shown_ids_->push_back(notification_id);
++  }
++
++ private:
++  raw_ptr<std::vector<std::string>> shown_ids_;
++};
++
+ }  // namespace
+ 
+ class NotificationPlatformBridgeMacTest : public testing::Test {
+@@ -1183,3 +1196,109 @@ TEST_F(NotificationPlatformBridgeMacTestWithNotificationAttribution,
+   bridge->DisplayServiceShutDown(profile());
+   EXPECT_FALSE(dispatcher_for_web_app(installed_app_id_));
+ }
++
++TEST_F(NotificationPlatformBridgeMacTest,
++       AlertHelperErrorFallsBackToBannerAndReportsShown) {
++  std::vector<std::string> shown_ids;
++  NotificationDisplayServiceImpl::GetForProfile(profile())
++      ->OverrideNotificationHandlerForTesting(
++          NotificationHandler::Type::WEB_NON_PERSISTENT,
++          std::make_unique<RecordingNotificationHandler>(&shown_ids));
++
++  auto bridge = std::make_unique<NotificationPlatformBridgeMac>(
++      CreateBannerDispatcher(), CreateAlertDispatcher(),
++      CreateWebAppDispatcherFactory());
++  alert_dispatcher()->set_display_result(
++      mac_notifications::mojom::DisplayNotificationResult::kDeliveryFailed);
++  banner_dispatcher()->set_display_result(
++      mac_notifications::mojom::DisplayNotificationResult::kSuccess);
++
++  std::unique_ptr<Notification> alert = CreateAlert(
++      "Title", "Context", "https://example.com", nullptr, nullptr);
++  bridge->Display(NotificationHandler::Type::WEB_NON_PERSISTENT, profile(),
++                  *alert, nullptr);
++
++  EXPECT_EQ(0u, alert_dispatcher()->notifications().size());
++  EXPECT_EQ(1u, banner_dispatcher()->notifications().size());
++  EXPECT_EQ(std::vector<std::string>{"id1"}, shown_ids);
++}
++
++TEST_F(NotificationPlatformBridgeMacTest,
++       AlertPermissionDeniedStaysSilentWithoutShown) {
++  std::vector<std::string> shown_ids;
++  NotificationDisplayServiceImpl::GetForProfile(profile())
++      ->OverrideNotificationHandlerForTesting(
++          NotificationHandler::Type::WEB_NON_PERSISTENT,
++          std::make_unique<RecordingNotificationHandler>(&shown_ids));
++
++  auto bridge = std::make_unique<NotificationPlatformBridgeMac>(
++      CreateBannerDispatcher(), CreateAlertDispatcher(),
++      CreateWebAppDispatcherFactory());
++  alert_dispatcher()->set_display_result(
++      mac_notifications::mojom::DisplayNotificationResult::kPermissionDenied);
++
++  std::unique_ptr<Notification> alert = CreateAlert(
++      "Title", "Context", "https://example.com", nullptr, nullptr);
++  bridge->Display(NotificationHandler::Type::WEB_NON_PERSISTENT, profile(),
++                  *alert, nullptr);
++
++  EXPECT_EQ(0u, alert_dispatcher()->notifications().size());
++  EXPECT_EQ(0u, banner_dispatcher()->notifications().size());
++  EXPECT_TRUE(shown_ids.empty());
++}
++
++TEST_F(NotificationPlatformBridgeMacTest,
++       AlertPermissionGrantedDeliversAndReportsShown) {
++  std::vector<std::string> shown_ids;
++  NotificationDisplayServiceImpl::GetForProfile(profile())
++      ->OverrideNotificationHandlerForTesting(
++          NotificationHandler::Type::WEB_NON_PERSISTENT,
++          std::make_unique<RecordingNotificationHandler>(&shown_ids));
++
++  auto bridge = std::make_unique<NotificationPlatformBridgeMac>(
++      CreateBannerDispatcher(), CreateAlertDispatcher(),
++      CreateWebAppDispatcherFactory());
++  alert_dispatcher()->set_display_result(
++      mac_notifications::mojom::DisplayNotificationResult::kSuccess);
++
++  std::unique_ptr<Notification> alert = CreateAlert(
++      "Title", "Context", "https://example.com", nullptr, nullptr);
++  bridge->Display(NotificationHandler::Type::WEB_NON_PERSISTENT, profile(),
++                  *alert, nullptr);
++
++  EXPECT_EQ(1u, alert_dispatcher()->notifications().size());
++  EXPECT_EQ(0u, banner_dispatcher()->notifications().size());
++  EXPECT_EQ(std::vector<std::string>{"id1"}, shown_ids);
++}
++
++TEST_F(NotificationPlatformBridgeMacTest,
++       AlertClosedWhilePendingDoesNotFallbackToBanner) {
++  std::vector<std::string> shown_ids;
++  NotificationDisplayServiceImpl::GetForProfile(profile())
++      ->OverrideNotificationHandlerForTesting(
++          NotificationHandler::Type::WEB_NON_PERSISTENT,
++          std::make_unique<RecordingNotificationHandler>(&shown_ids));
++
++  auto bridge = std::make_unique<NotificationPlatformBridgeMac>(
++      CreateBannerDispatcher(), CreateAlertDispatcher(),
++      CreateWebAppDispatcherFactory());
++  NotificationDispatcherMac::DisplayNotificationCallback pending_callback;
++  alert_dispatcher()->set_on_display_callback(base::BindLambdaForTesting(
++      [&](NotificationDispatcherMac::DisplayNotificationCallback callback) {
++        pending_callback = std::move(callback);
++      }));
++
++  std::unique_ptr<Notification> alert = CreateAlert(
++      "Title", "Context", "https://example.com", nullptr, nullptr);
++  bridge->Display(NotificationHandler::Type::WEB_NON_PERSISTENT, profile(),
++                  *alert, nullptr);
++  ASSERT_TRUE(pending_callback);
++
++  bridge->Close(profile(), alert->id());
++  std::move(pending_callback)
++      .Run(mac_notifications::mojom::DisplayNotificationResult::kDeliveryFailed);
++
++  EXPECT_EQ(0u, alert_dispatcher()->notifications().size());
++  EXPECT_EQ(0u, banner_dispatcher()->notifications().size());
++  EXPECT_TRUE(shown_ids.empty());
++}
+diff --git a/chrome/browser/notifications/notification_display_service_impl.cc b/chrome/browser/notifications/notification_display_service_impl.cc
+index 9713a64533..052e261a49 100644
+--- a/chrome/browser/notifications/notification_display_service_impl.cc
++++ b/chrome/browser/notifications/notification_display_service_impl.cc
+@@ -246,9 +246,11 @@ void NotificationDisplayServiceImpl::Display(
+                                std::move(metadata));
+   }
+ 
+-  NotificationHandler* handler = GetNotificationHandler(notification_type);
+-  if (handler)
+-    handler->OnShow(profile_, notification.id());
++  if (!bridge_delegator_->ReportsOnShowAsynchronously(notification_type)) {
++    NotificationHandler* handler = GetNotificationHandler(notification_type);
++    if (handler)
++      handler->OnShow(profile_, notification.id());
++  }
+ }
+ 
+ void NotificationDisplayServiceImpl::Close(
+diff --git a/chrome/browser/notifications/notification_platform_bridge.h b/chrome/browser/notifications/notification_platform_bridge.h
+index 5646953eee..fbf92974ee 100644
+--- a/chrome/browser/notifications/notification_platform_bridge.h
++++ b/chrome/browser/notifications/notification_platform_bridge.h
+@@ -82,6 +82,11 @@ class NotificationPlatformBridge {
+   // notification display service is being shutdown.
+   virtual void DisplayServiceShutDown(Profile* profile) = 0;
+ 
++  // Returns true if this bridge invokes NotificationHandler::OnShow once the
++  // OS accepts the notification rather than NotificationDisplayServiceImpl
++  // invoking it synchronously before delivery completes.
++  virtual bool ReportsOnShowAsynchronously() const { return false; }
++
+  protected:
+   NotificationPlatformBridge() = default;
+ };
+diff --git a/chrome/browser/notifications/notification_platform_bridge_delegator.cc b/chrome/browser/notifications/notification_platform_bridge_delegator.cc
+index 5104af14b9..b16866f1d9 100644
+--- a/chrome/browser/notifications/notification_platform_bridge_delegator.cc
++++ b/chrome/browser/notifications/notification_platform_bridge_delegator.cc
+@@ -122,6 +122,12 @@ void NotificationPlatformBridgeDelegator::Display(
+                   std::move(metadata));
+ }
+ 
++bool NotificationPlatformBridgeDelegator::ReportsOnShowAsynchronously(
++    NotificationHandler::Type notification_type) {
++  NotificationPlatformBridge* bridge = GetBridgeForType(notification_type);
++  return bridge && bridge->ReportsOnShowAsynchronously();
++}
++
+ void NotificationPlatformBridgeDelegator::Close(
+     NotificationHandler::Type notification_type,
+     const std::string& notification_id) {
+diff --git a/chrome/browser/notifications/notification_platform_bridge_delegator.h b/chrome/browser/notifications/notification_platform_bridge_delegator.h
+index 20d0fe6e4f..10463dde5b 100644
+--- a/chrome/browser/notifications/notification_platform_bridge_delegator.h
++++ b/chrome/browser/notifications/notification_platform_bridge_delegator.h
+@@ -39,6 +39,9 @@ class NotificationPlatformBridgeDelegator {
+                        const message_center::Notification& notification,
+                        std::unique_ptr<NotificationCommon::Metadata> metadata);
+ 
++  virtual bool ReportsOnShowAsynchronously(
++      NotificationHandler::Type notification_type);
++
+   virtual void Close(NotificationHandler::Type notification_type,
+                      const std::string& notification_id);
+ 
 diff --git a/chrome/services/mac_notifications/mac_notification_provider_impl.mm b/chrome/services/mac_notifications/mac_notification_provider_impl.mm
-index df78bba..c716756 100644
+index df78bba0cd..c71675648e 100644
 --- a/chrome/services/mac_notifications/mac_notification_provider_impl.mm
 +++ b/chrome/services/mac_notifications/mac_notification_provider_impl.mm
 @@ -4,7 +4,6 @@
@@ -63,20 +488,20 @@ index df78bba..c716756 100644
  
  }  // namespace mac_notifications
 diff --git a/chrome/services/mac_notifications/mac_notification_service_un.h b/chrome/services/mac_notifications/mac_notification_service_un.h
-index a85ccab..e23288a 100644
+index 13ad34c076..fb6e892976 100644
 --- a/chrome/services/mac_notifications/mac_notification_service_un.h
 +++ b/chrome/services/mac_notifications/mac_notification_service_un.h
-@@ -55,6 +55,9 @@ class MacNotificationServiceUN : public mojom::MacNotificationService {
-   using RequestPermissionCallback =
+@@ -57,6 +57,9 @@ class MacNotificationServiceUN : public mojom::MacNotificationService {
        base::OnceCallback<void(mojom::RequestPermissionResult)>;
    void RequestPermission(RequestPermissionCallback callback);
-+
+ 
 +  // Hold alerts in the helper until macOS answers its own question.
 +  void RequireAlertPermission() { needs_alert_permission_ = true; }
- 
++
    // Overrides the default behavior of opening macOS System Settings during
    // `RequestPermission()` in tests.
-@@ -91,4 +94,12 @@ class MacNotificationServiceUN : public mojom::MacNotificationService {
+   static void SetOpenSystemSettingsCallbackForTesting(
+@@ -92,6 +95,14 @@ class MacNotificationServiceUN : public mojom::MacNotificationService {
        SynchronizePermissionStatusCallback callback = base::NullCallback());
  
   private:
@@ -89,11 +514,30 @@ index a85ccab..e23288a 100644
 +  std::vector<PendingAlert> pending_alerts_;
 +
    // Holds state for an in-flight notification delivery request (including its
+   // temporary icon file and attachment-retry state) across asynchronous
+   // `UNUserNotificationCenter` completion callbacks.
+@@ -149,7 +160,7 @@ class MacNotificationServiceUN : public mojom::MacNotificationService {
+       std::vector<mojom::NotificationIdentifierPtr>& notifications) const;
+ 
+   void ReportRequestPermissionResult(mojom::RequestPermissionResult result);
+-  void DoRequestPermission();
++  void DoRequestPermission(UNAuthorizationStatus status_before);
+   void OpenSystemSettings();
+ 
+   // Initializes the |delivered_notifications_| with notifications currently
 diff --git a/chrome/services/mac_notifications/mac_notification_service_un.mm b/chrome/services/mac_notifications/mac_notification_service_un.mm
-index 950822d..aa25167 100644
+index a954e3dbbf..4913072a01 100644
 --- a/chrome/services/mac_notifications/mac_notification_service_un.mm
 +++ b/chrome/services/mac_notifications/mac_notification_service_un.mm
-@@ -227,11 +227,58 @@ void MacNotificationServiceUN::Bind(
+@@ -24,6 +24,7 @@
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/logging.h"
+ #include "base/mac/mac_util.h"
+ #include "base/memory/ref_counted_memory.h"
+ #include "base/memory/scoped_refptr.h"
+@@ -227,11 +228,61 @@ bool IsAttachmentError(NSError* _Nullable error) {
    binding_.Bind(std::move(service));
  }
  
@@ -103,9 +547,12 @@ index 950822d..aa25167 100644
 +  auto alerts = std::exchange(pending_alerts_, {});
 +  if (result != mojom::RequestPermissionResult::kPermissionGranted &&
 +      result != mojom::RequestPermissionResult::kPermissionPreviouslyGranted) {
++    auto display_result =
++        result == mojom::RequestPermissionResult::kRequestFailed
++            ? mojom::DisplayNotificationResult::kDeliveryFailed
++            : mojom::DisplayNotificationResult::kPermissionDenied;
 +    for (auto& alert : alerts) {
-+      std::move(alert.callback)
-+          .Run(mojom::DisplayNotificationResult::kPermissionDenied);
++      std::move(alert.callback).Run(display_result);
 +    }
 +    return;
 +  }
@@ -152,7 +599,7 @@ index 950822d..aa25167 100644
    // Fail fast when OS notification permission is undecided (`kPromptPending`
    // or `kNotDetermined`). On macOS, `addNotificationRequest:` completes with
    // `error == nil` while `usernoted` silently drops the notification whenever
-@@ -630,6 +673,15 @@ void MacNotificationServiceUN::CloseNotification(
+@@ -631,6 +682,15 @@ bool IsAttachmentError(NSError* _Nullable error) {
      mojom::NotificationIdentifierPtr identifier) {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
    std::string notification_id = DeriveMacNotificationId(identifier);
@@ -168,7 +615,7 @@ index 950822d..aa25167 100644
    NSString* notification_id_ns = base::SysUTF8ToNSString(notification_id);
    [notification_center_
        removeDeliveredNotificationsWithIdentifiers:@[ notification_id_ns ]];
-@@ -639,6 +691,15 @@ void MacNotificationServiceUN::CloseNotification(
+@@ -640,6 +700,15 @@ bool IsAttachmentError(NSError* _Nullable error) {
  void MacNotificationServiceUN::CloseNotificationsForProfile(
      mojom::ProfileIdentifierPtr profile) {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
@@ -184,7 +631,7 @@ index 950822d..aa25167 100644
    NSString* profile_id = base::SysUTF8ToNSString(profile->id);
    bool incognito = profile->incognito;
  
-@@ -678,6 +739,10 @@ void MacNotificationServiceUN::CloseNotificationsForProfile(
+@@ -678,6 +747,10 @@ bool IsAttachmentError(NSError* _Nullable error) {
  
  void MacNotificationServiceUN::CloseAllNotifications() {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
@@ -195,9 +642,73 @@ index 950822d..aa25167 100644
    [notification_center_ removeAllDeliveredNotifications];
    category_manager_.ReleaseAllCategories();
    delivered_notifications_.clear();
-@@ -842,9 +910,7 @@ void MacNotificationServiceUN::OpenSystemSettings() {
+@@ -748,7 +821,7 @@ bool IsAttachmentError(NSError* _Nullable error) {
+             mojom::RequestPermissionResult::kPermissionPreviouslyGranted);
+         break;
+       default:
+-        service->DoRequestPermission();
++        service->DoRequestPermission(status);
+     }
+   };
+   __block auto block_callback = base::BindPostTaskToCurrentDefault(
+@@ -791,7 +864,8 @@ bool IsAttachmentError(NSError* _Nullable error) {
+   }
+ }
+ 
+-void MacNotificationServiceUN::DoRequestPermission() {
++void MacNotificationServiceUN::DoRequestPermission(
++    UNAuthorizationStatus status_before) {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-   if (auto& callback = GetOpenSystemSettingsCallbackOverride()) {
+   is_permission_prompt_pending_ = true;
+   OnGotAuthorizationStatus(UNAuthorizationStatusNotDetermined);
+@@ -804,13 +878,41 @@ bool IsAttachmentError(NSError* _Nullable error) {
+                                        UNAuthorizationOptionSound |
+                                        UNAuthorizationOptionBadge;
+ 
++  // Make a local copy of `notification_center_` to avoid implicitly capturing
++  // `this` in the objective-c block below.
++  auto* notification_center = notification_center_;
+   auto resultHandler = ^(BOOL granted, NSError* _Nullable error) {
++    if (granted) {
++      std::move(block_callback)
++          .Run(mojom::RequestPermissionResult::kPermissionGranted);
++      return;
++    }
++    if (!error) {
++      std::move(block_callback)
++          .Run(mojom::RequestPermissionResult::kPermissionDenied);
++      return;
++    }
+     // The presence or absence of `error` doesn't say anything about whether the
+-    // request itself failed. So assume the request always succeeds and only
+-    // look at `granted` to determine the result.
+-    auto result = granted ? mojom::RequestPermissionResult::kPermissionGranted
+-                          : mojom::RequestPermissionResult::kPermissionDenied;
+-    std::move(block_callback).Run(result);
++    // request itself failed: macOS can return UNErrorDomain code 1 even when
++    // the user clicked Don't Allow. Query `authorizationStatus` to distinguish
++    // a refusal (`Denied`) from a client validation failure (`NotDetermined`).
++    // Any other status is treated as denied so a refused notification is never
++    // shown through a fallback.
++    std::string error_domain = base::SysNSStringToUTF8(error.domain);
++    NSInteger error_code = error.code;
++    [notification_center getNotificationSettingsWithCompletionHandler:^(
++                             UNNotificationSettings* settings) {
++      UNAuthorizationStatus status_after = settings.authorizationStatus;
++      LOG(WARNING) << "UNUserNotificationCenter requestAuthorization failed: "
++                   << "status_before=" << static_cast<int>(status_before)
++                   << " status_after=" << static_cast<int>(status_after)
++                   << " domain=" << error_domain << " code=" << error_code;
++      auto result =
++          status_after == UNAuthorizationStatusNotDetermined
++              ? mojom::RequestPermissionResult::kRequestFailed
++              : mojom::RequestPermissionResult::kPermissionDenied;
++      std::move(block_callback).Run(result);
++    }];
+   };
+ 
+   [notification_center_ requestAuthorizationWithOptions:authOptions
+@@ -845,9 +947,7 @@ bool IsAttachmentError(NSError* _Nullable error) {
      callback.Run();  // IN-TEST
      return;
    }
@@ -206,12 +717,23 @@ index 950822d..aa25167 100644
 -      base::apple::MainBundleIdentifier());
 +  return;
  }
+ 
+ void MacNotificationServiceUN::InitializeDeliveredNotifications() {
 diff --git a/chrome/services/mac_notifications/mac_notification_service_un_unittest.mm b/chrome/services/mac_notifications/mac_notification_service_un_unittest.mm
-index 2840f7f..36491aa 100644
+index 5ed73fd4ad..03e46e3d91 100644
 --- a/chrome/services/mac_notifications/mac_notification_service_un_unittest.mm
 +++ b/chrome/services/mac_notifications/mac_notification_service_un_unittest.mm
-@@ -411,7 +411,102 @@ void CreateAndDestroyService(
-       UNAuthorizationStatusNotDetermined;
+@@ -360,8 +360,7 @@ void CreateAndDestroyService(
+             mojom::RequestPermissionResult::kPermissionPreviouslyGranted) {
+       bool granted =
+           result == mojom::RequestPermissionResult::kPermissionGranted;
+-      id error = (result == mojom::RequestPermissionResult::kRequestFailed ||
+-                  result == mojom::RequestPermissionResult::kPermissionDenied)
++      id error = result == mojom::RequestPermissionResult::kRequestFailed
+                      ? [NSError errorWithDomain:@"" code:0 userInfo:nil]
+                      : NSNull.null;
+       OCMExpect(
+@@ -412,6 +411,212 @@ void CreateAndDestroyService(
    std::vector<mojom::PermissionStatus> reported_permission_statuses_;
  };
  
@@ -310,6 +832,143 @@ index 2840f7f..36491aa 100644
 +  EXPECT_EQ(0u, category_count_);
 +}
 +
++TEST_F(MacNotificationServiceUNTest,
++       AlertPermissionErrorWithDeniedStatusStaysSilent) {
++  authorization_status_ = UNAuthorizationStatusNotDetermined;
++  service_->RequireAlertPermission();
++  NSError* error = [NSError errorWithDomain:@"UNErrorDomain"
++                                       code:1
++                                   userInfo:nil];
++  OCMExpect([mock_notification_center_
++      requestAuthorizationWithOptions:0
++                    completionHandler:[OCMArg any]])
++      .ignoringNonObjectArgs()
++      .andDo(^(NSInvocation* invocation) {
++        __unsafe_unretained void (^callback)(BOOL, NSError*);
++        [invocation getArgument:&callback atIndex:3];
++        authorization_status_ = UNAuthorizationStatusDenied;
++        callback(NO, error);
++      });
++  base::test::TestFuture<mojom::DisplayNotificationResult> result;
++  service_->DisplayNotification(CreateMojoNotification("denied", "work", false),
++                                result.GetCallback());
++  EXPECT_EQ(mojom::DisplayNotificationResult::kPermissionDenied, result.Get());
++  EXPECT_OCMOCK_VERIFY(mock_notification_center_);
++  EXPECT_EQ(0u, category_count_);
++}
++
++TEST_F(MacNotificationServiceUNTest,
++       AlertPermissionErrorWithNotDeterminedStatusReturnsDeliveryFailed) {
++  authorization_status_ = UNAuthorizationStatusNotDetermined;
++  service_->RequireAlertPermission();
++  NSError* error = [NSError errorWithDomain:@"UNErrorDomain"
++                                       code:1
++                                   userInfo:nil];
++  OCMExpect([mock_notification_center_
++      requestAuthorizationWithOptions:0
++                    completionHandler:([OCMArg invokeBlockWithArgs:@NO, error,
++                                                                   nil])])
++      .ignoringNonObjectArgs();
++  base::test::TestFuture<mojom::DisplayNotificationResult> result;
++  service_->DisplayNotification(CreateMojoNotification("errored", "work", false),
++                                result.GetCallback());
++  EXPECT_EQ(mojom::DisplayNotificationResult::kDeliveryFailed, result.Get());
++  EXPECT_OCMOCK_VERIFY(mock_notification_center_);
++  EXPECT_EQ(0u, category_count_);
++}
++
++TEST_F(MacNotificationServiceUNTest,
++       AlertPermissionErrorWithAuthorizedOrUnknownStatusStaysSilent) {
++  for (UNAuthorizationStatus status_after :
++       {UNAuthorizationStatusAuthorized,
++        static_cast<UNAuthorizationStatus>(99)}) {
++    authorization_status_ = UNAuthorizationStatusNotDetermined;
++    service_->RequireAlertPermission();
++    NSError* error = [NSError errorWithDomain:@"UNErrorDomain"
++                                         code:1
++                                     userInfo:nil];
++    OCMExpect([mock_notification_center_
++        requestAuthorizationWithOptions:0
++                      completionHandler:[OCMArg any]])
++        .ignoringNonObjectArgs()
++        .andDo(^(NSInvocation* invocation) {
++          __unsafe_unretained void (^callback)(BOOL, NSError*);
++          [invocation getArgument:&callback atIndex:3];
++          authorization_status_ = status_after;
++          callback(NO, error);
++        });
++    base::test::TestFuture<mojom::DisplayNotificationResult> result;
++    service_->DisplayNotification(
++        CreateMojoNotification("unknown", "work", false), result.GetCallback());
++    EXPECT_EQ(mojom::DisplayNotificationResult::kPermissionDenied,
++              result.Get());
++    EXPECT_OCMOCK_VERIFY(mock_notification_center_);
++    EXPECT_EQ(0u, category_count_);
++  }
++}
++
++TEST_F(MacNotificationServiceUNTest,
++       RefusedAlertThenSecondAlertStaysSilentWithoutSecondPrompt) {
++  authorization_status_ = UNAuthorizationStatusNotDetermined;
++  service_->RequireAlertPermission();
++  OCMExpect([mock_notification_center_
++      requestAuthorizationWithOptions:0
++                    completionHandler:[OCMArg any]])
++      .ignoringNonObjectArgs()
++      .andDo(^(NSInvocation* invocation) {
++        __unsafe_unretained void (^callback)(BOOL, NSError*);
++        [invocation getArgument:&callback atIndex:3];
++        authorization_status_ = UNAuthorizationStatusDenied;
++        callback(NO, nil);
++      });
++  base::test::TestFuture<mojom::DisplayNotificationResult> first_result;
++  service_->DisplayNotification(CreateMojoNotification("first", "work", false),
++                                first_result.GetCallback());
++  EXPECT_EQ(mojom::DisplayNotificationResult::kPermissionDenied,
++            first_result.Get());
++  EXPECT_OCMOCK_VERIFY(mock_notification_center_);
++  task_environment_.RunUntilIdle();
++  open_system_settings_future_.Clear();
++
++  // Second alert must not trigger another requestAuthorizationWithOptions:.
++  [[[mock_notification_center_ reject] ignoringNonObjectArgs]
++      requestAuthorizationWithOptions:0
++                    completionHandler:[OCMArg any]];
++  base::test::TestFuture<mojom::DisplayNotificationResult> second_result;
++  service_->DisplayNotification(CreateMojoNotification("second", "work", false),
++                                second_result.GetCallback());
++  EXPECT_EQ(mojom::DisplayNotificationResult::kPermissionDenied,
++            second_result.Get());
++  EXPECT_OCMOCK_VERIFY(mock_notification_center_);
++  EXPECT_EQ(0u, category_count_);
++}
++
  TEST_F(MacNotificationServiceUNTest, DisplayNotification) {
    base::RunLoop run_loop;
  
+@@ -2353,10 +2556,9 @@ __block void (^saved_get_delivered_handler)(
+     @"NSUserNotificationAlertStyle" : @"alert"
+   });
+ 
+-  // Test does not include kRequestFailed, as currently there is no code path
+-  // that would result in that error.
+   for (auto result :
+-       {mojom::RequestPermissionResult::kPermissionDenied,
++       {mojom::RequestPermissionResult::kRequestFailed,
++        mojom::RequestPermissionResult::kPermissionDenied,
+         mojom::RequestPermissionResult::kPermissionGranted,
+         mojom::RequestPermissionResult::kPermissionPreviouslyDenied,
+         mojom::RequestPermissionResult::kPermissionPreviouslyGranted}) {
+@@ -2379,10 +2581,9 @@ __block void (^saved_get_delivered_handler)(
+     @"NSUserNotificationAlertStyle" : @"banner"
+   });
+ 
+-  // Test does not include kRequestFailed, as currently there is no code path
+-  // that would result in that error.
+   for (auto result :
+-       {mojom::RequestPermissionResult::kPermissionDenied,
++       {mojom::RequestPermissionResult::kRequestFailed,
++        mojom::RequestPermissionResult::kPermissionDenied,
+         mojom::RequestPermissionResult::kPermissionGranted,
+         mojom::RequestPermissionResult::kPermissionPreviouslyDenied,
+         mojom::RequestPermissionResult::kPermissionPreviouslyGranted}) {

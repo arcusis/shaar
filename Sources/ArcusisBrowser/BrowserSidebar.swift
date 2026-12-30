@@ -132,11 +132,11 @@ struct BrowserSidebar: View {
           .frame(height: 30)
         spaceSelectors
         Menu {
-          Button(ShellL10n.string("New Folder")) {
+          Button(ShellL10n.string("New Folder"), icon: .newFolder) {
             nameDrafts.begin(
               parentID: nil, section: store.newFolderSection, in: store.session)
           }
-          Button(ShellL10n.string("New Space")) { store.spaceEditor = .create }
+          Button(ShellL10n.string("New Space"), icon: .newSpace) { store.spaceEditor = .create }
         } label: {
           Image(systemName: "plus")
             .font(.system(size: 16))
@@ -370,13 +370,13 @@ struct BrowserSidebar: View {
     }
     .contextMenu {
       if store.isPrivate {
-        Button(ShellL10n.string("Spaces")) { _ = store.toggleLibraryDrawer() }
+        Button(ShellL10n.string("Spaces"), icon: .spaces) { _ = store.toggleLibraryDrawer() }
       } else {
-        Button(ShellL10n.string("Show recent downloads")) {
+        Button(ShellL10n.string("Show recent downloads"), icon: .downloads) {
           toggleRecentDownloadsFromMenu()
         }
-        Button(ShellL10n.string("Bookmarks…")) { store.showLibrary(.bookmarks) }
-        Button(ShellL10n.string("History…")) { store.showHistory() }
+        Button(ShellL10n.string("Bookmarks…"), icon: .bookmarks) { store.showLibrary(.bookmarks) }
+        Button(ShellL10n.string("History…"), icon: .history) { store.showHistory() }
       }
     }
     .accessibilityLabel(controlLabel)

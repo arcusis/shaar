@@ -47,11 +47,15 @@ private struct SidebarNewTabMenu: View {
   let drafts: SidebarNameDrafts
 
   var body: some View {
-    Button(ShellL10n.string("New Folder")) {
+    Button(ShellL10n.string("New Folder"), icon: .newFolder) {
       drafts.begin(parentID: nil, section: .today, in: store.session)
     }
-    Button(ShellL10n.string("Reopen last closed tab")) { store.reopenLastClosedTab() }
-      .disabled(!store.canReopenClosedTab)
-    Button(ShellL10n.string("Recently closed…")) { store.showRecentlyClosed() }
+    Button(ShellL10n.string("Reopen last closed tab"), icon: .reopenTab) {
+      store.reopenLastClosedTab()
+    }
+    .disabled(!store.canReopenClosedTab)
+    Button(ShellL10n.string("Recently closed…"), icon: .recentlyClosed) {
+      store.showRecentlyClosed()
+    }
   }
 }

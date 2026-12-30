@@ -162,18 +162,27 @@ struct HistoryRow: View {
 
   @ViewBuilder private var menu: some View {
     if let tab = page.closedTab {
-      Button(PanelsL10n.string("Reopen")) { actions.reopen(tab) }
+      Button(PanelsL10n.string("Reopen"), icon: .reopenTab) { actions.reopen(tab) }
     }
-    Button(PanelsL10n.string("Open")) { actions.open(page) }
-    Button(PanelsL10n.string("Open in New Tab")) { actions.openInBackground(page) }
-    Button(PanelsL10n.string("Copy Link")) { actions.copyLink(page) }
+    Button(PanelsL10n.string("Open"), icon: .open) { actions.open(page) }
+    Button(PanelsL10n.string("Open in New Tab"), icon: .openInNewTab) {
+      actions.openInBackground(page)
+    }
+    Button(PanelsL10n.string("Copy Link"), icon: .copyURL) { actions.copyLink(page) }
     Divider()
     if let website = page.website {
-      Button(PanelsL10n.format("Show Only %@", .string(website))) { actions.showWebsite(website) }
+      Button(PanelsL10n.format("Show Only %@", .string(website)), icon: .filter) {
+        actions.showWebsite(website)
+      }
     }
-    Button(PanelsL10n.string("Delete from History"), role: .destructive) { actions.delete(page) }
+    Button(PanelsL10n.string("Delete from History"), icon: .delete, role: .destructive) {
+      actions.delete(page)
+    }
     if let website = page.website {
-      Button(PanelsL10n.format("Delete All from %@…", .string(website)), role: .destructive) {
+      Button(
+        PanelsL10n.format("Delete All from %@…", .string(website)), icon: .delete,
+        role: .destructive
+      ) {
         actions.deleteWebsite(website)
       }
     }

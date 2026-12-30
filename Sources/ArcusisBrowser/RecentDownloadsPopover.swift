@@ -156,8 +156,10 @@ struct RecentDownloadsPopover: View {
   @ViewBuilder
   private func fileActions(_ item: BrowserDownload) -> some View {
     if fileURL(for: item) != nil {
-      Button(PanelsL10n.string("Quick Look")) { quickLookURL = fileURL(for: item) }
-      Button(PanelsL10n.string("Show in Finder")) {
+      Button(PanelsL10n.string("Quick Look"), icon: .quickLook) {
+        quickLookURL = fileURL(for: item)
+      }
+      Button(PanelsL10n.string("Show in Finder"), icon: .showInFinder) {
         guard let url = fileURL(for: item) else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
       }

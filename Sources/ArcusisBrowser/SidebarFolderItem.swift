@@ -123,31 +123,39 @@ private struct SidebarFolderMenu: View {
   @ViewBuilder
   private func content(in space: BrowserSpace) -> some View {
     let siblings = SidebarFolderReorder.siblings(of: folder, in: space)
-    Button(ShellL10n.string("Edit folder…")) {
+    Button(ShellL10n.string("Edit folder…"), icon: .edit) {
       store.showFolderEditor(.edit(spaceID: space.id, folderID: folder.id))
     }
-    Button(ShellL10n.string("New Folder Inside")) {
+    Button(ShellL10n.string("New Folder Inside"), icon: .newFolder) {
       drafts.begin(
         parentID: folder.id, section: folder.isPinned ? .pinned : .today, in: store.session)
     }
     Divider()
-    Button(ShellL10n.string("Move up")) { shiftFolder(in: space, by: -1) }.disabled(
+    Button(ShellL10n.string("Move up"), icon: .moveUp) { shiftFolder(in: space, by: -1) }.disabled(
       siblings.first?.id == folder.id)
-    Button(ShellL10n.string("Move down")) { shiftFolder(in: space, by: 1) }.disabled(
-      siblings.last?.id == folder.id)
+    Button(ShellL10n.string("Move down"), icon: .moveDown) { shiftFolder(in: space, by: 1) }
+      .disabled(siblings.last?.id == folder.id)
     if folder.parentID != nil {
-      Button(ShellL10n.string("Move out one level")) {
+      Button(ShellL10n.string("Move out one level"), icon: .moveOut) {
         let parent = space.folders.first { $0.id == folder.parentID }
         store.moveFolder(folder.id, from: space.id, to: space.id, parentID: parent?.parentID)
       }
     }
-    Menu(ShellL10n.string("Move to Space")) {
+    Menu(ShellL10n.string("Move to Space"), icon: .moveToSpace) {
       let destinations = store.session.spaces.filter {
         $0.id != space.id && $0.profileID == space.profileID
       }
       if destinations.isEmpty { ShellL10n.text("No other spaces share this profile") }
       ForEach(destinations) { target in
-        Button(target.name) { store.moveFolder(folder.id, from: space.id, to: target.id) }
+        Button {
+          store.moveFolder(folder.id, from: space.id, to: target.id)
+        } label: {
+          Label {
+            Text(target.name)
+          } icon: {
+            SymbolImage.forMenu(target.symbol)
+          }
+        }
       }
     }
   }

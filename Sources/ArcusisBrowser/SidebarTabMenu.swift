@@ -26,67 +26,81 @@ struct SidebarTabMenu: View {
   @ViewBuilder
   private func content(_ tab: BrowserTab, in space: BrowserSpace) -> some View {
     let boundary = Self.moveBoundary(for: tab, in: space.tabs)
-    Button(ShellL10n.string("Reload")) {
+    Button(ShellL10n.string("Reload"), icon: .reload) {
       store.dismissCommand()
       _ = store.reloadTab(tab.id)
     }
     .disabled(!store.canReloadPage(tab.id))
-    Button(ShellL10n.string("Duplicate Tab")) {
+    Button(ShellL10n.string("Duplicate Tab"), icon: .duplicate) {
       _ = store.duplicateTab(tab.id, in: space.id)
     }
     .disabled(!store.canDuplicateTabURL(tab.url))
-    Button(ShellL10n.string("Copy URL")) {
+    Button(ShellL10n.string("Copy URL"), icon: .copyURL) {
       _ = store.copyTabURL(tab.id, in: space.id)
     }
     .disabled(!BrowserStore.canCopyURL(tab.url))
     Divider()
     splitMenu(for: tab, in: space)
     if store.keepsPages {
-      Button(ShellL10n.string("Add to Favorites")) {
+      Button(ShellL10n.string("Add to Favorites"), icon: .addToFavorites) {
         store.dismissCommand()
         addToFavorites(tabID: tab.id, spaceID: space.id, profileID: space.profileID)
       }
       .disabled(!store.canAddTabToFavorites(tab.id, in: space.id))
       Divider()
-      Button(ShellL10n.string(tab.isPinned ? "Unpin tab" : "Pin tab")) { store.togglePin(tab.id) }
-        .disabled(NavigationInput.isTemporaryPageURL(tab.url))
+      Button(
+        ShellL10n.string(tab.isPinned ? "Unpin tab" : "Pin tab"),
+        icon: tab.isPinned ? .unpin : .pin
+      ) { store.togglePin(tab.id) }
+      .disabled(NavigationInput.isTemporaryPageURL(tab.url))
     }
     SidebarRenameButton(tab: tab, spaceID: space.id, drafts: drafts)
-    Button(ShellL10n.string(tab.keepAlive ? "Stop keeping tab alive" : "Keep tab alive")) {
+    Button(
+      ShellL10n.string(tab.keepAlive ? "Stop keeping tab alive" : "Keep tab alive"),
+      icon: tab.keepAlive ? .stopKeepAlive : .keepAlive
+    ) {
       store.setKeepAlive(!tab.keepAlive, for: tab.id)
     }
     AgentTabMenu(tabID: tab.id)
-    Button(ShellL10n.string("Move up")) { shiftTab(tab, in: space, by: -1) }.disabled(
-      boundary.isFirst)
-    Button(ShellL10n.string("Move down")) { shiftTab(tab, in: space, by: 1) }.disabled(
-      boundary.isLast)
-    Menu(ShellL10n.string("Move to Folder")) {
+    Button(ShellL10n.string("Move up"), icon: .moveUp) { shiftTab(tab, in: space, by: -1) }
+      .disabled(boundary.isFirst)
+    Button(ShellL10n.string("Move down"), icon: .moveDown) { shiftTab(tab, in: space, by: 1) }
+      .disabled(boundary.isLast)
+    Menu(ShellL10n.string("Move to Folder"), icon: .moveToFolder) {
       let folderLabels = space.folderLabelsByID()
       ForEach(space.folders) { folder in
-        Button(folderLabels[folder.id] ?? folder.name) {
+        Button(folderLabels[folder.id] ?? folder.name, icon: .folder) {
           store.moveTab(tab.id, from: space.id, to: space.id, folderID: folder.id)
         }.disabled(tab.folderID == folder.id)
       }
       if tab.folderID != nil {
         Divider()
-        Button(ShellL10n.string("Outside folders")) {
+        Button(ShellL10n.string("Outside folders"), icon: .moveOut) {
           store.moveTabOutsideFolder(tab.id, in: space.id)
         }
       }
       if space.folders.isEmpty { ShellL10n.text("Create a folder first") }
     }
-    Menu(ShellL10n.string("Move to Space")) {
+    Menu(ShellL10n.string("Move to Space"), icon: .moveToSpace) {
       let destinations = store.session.spaces.filter {
         $0.id != space.id && $0.profileID == space.profileID
       }
       if destinations.isEmpty { ShellL10n.text("No other spaces share this profile") }
       ForEach(destinations) { target in
-        Button(target.name) { store.moveTab(tab.id, from: space.id, to: target.id) }
+        Button {
+          store.moveTab(tab.id, from: space.id, to: target.id)
+        } label: {
+          Label {
+            Text(target.name)
+          } icon: {
+            SymbolImage.forMenu(target.symbol)
+          }
+        }
       }
     }
     Divider()
-    Button(ShellL10n.string("Close tab")) { store.closeTab(tab.id) }
-    Button(ShellL10n.string("Close Other Tabs")) {
+    Button(ShellL10n.string("Close tab"), icon: .closeTab) { store.closeTab(tab.id) }
+    Button(ShellL10n.string("Close Other Tabs"), icon: .closeOtherTabs) {
       _ = store.closeOtherTabs(keeping: tab.id, in: space.id)
     }
     .disabled(!store.canCloseOtherTabs(keeping: tab.id, in: space.id))
@@ -98,7 +112,7 @@ struct SidebarTabMenu: View {
     if let selected = store.selectedSplit, !selected.tabIDs.contains(tab.id),
       let focused = space.selectedTabID
     {
-      Menu(ShellL10n.string("Add to Split View")) {
+      Menu(ShellL10n.string("Add to Split View"), icon: .splitView) {
         ForEach(SplitEdge.allCases, id: \.self) { edge in
           Button(edge.menuTitle(isRightToLeft: layoutDirection == .rightToLeft)) {
             store.addToSplit(tab.id, beside: focused, edge: edge)
@@ -110,14 +124,16 @@ struct SidebarTabMenu: View {
     let candidates = Self.splitCandidates(
       in: space.tabs, excluding: tab.id, recency: store.splitTabRecency)
     if !candidates.isEmpty {
-      Menu(ShellL10n.string("Split View with…")) {
+      Menu(ShellL10n.string("Split View with…"), icon: .splitView) {
         ForEach(candidates) { candidate in
           Button(candidate.displayName) { store.splitTabs(tab.id, candidate.id) }
         }
       }
     }
     if space.splits.contains(where: { $0.tabIDs.contains(tab.id) }) {
-      Button(ShellL10n.string("Separate from Split")) { store.unsplitTab(tab.id) }
+      Button(ShellL10n.string("Separate from Split"), icon: .separateFromSplit) {
+        store.unsplitTab(tab.id)
+      }
     }
   }
 
@@ -228,47 +244,52 @@ struct SidebarSplitMemberMenu: View {
 
   @ViewBuilder
   private func content(_ tab: BrowserTab, in space: BrowserSpace) -> some View {
-    Button(ShellL10n.string("Reload")) {
+    Button(ShellL10n.string("Reload"), icon: .reload) {
       store.dismissCommand()
       _ = store.reloadTab(tab.id)
     }
     .disabled(!store.canReloadPage(tab.id))
-    Button(ShellL10n.string("Duplicate Tab")) {
+    Button(ShellL10n.string("Duplicate Tab"), icon: .duplicate) {
       _ = store.duplicateTab(tab.id, in: space.id)
     }
     .disabled(!store.canDuplicateTabURL(tab.url))
-    Button(ShellL10n.string("Copy URL")) {
+    Button(ShellL10n.string("Copy URL"), icon: .copyURL) {
       _ = store.copyTabURL(tab.id, in: space.id)
     }
     .disabled(!BrowserStore.canCopyURL(tab.url))
     Divider()
     if store.keepsPages {
-      Button(ShellL10n.string("Add to Favorites")) {
+      Button(ShellL10n.string("Add to Favorites"), icon: .addToFavorites) {
         store.dismissCommand()
         _ = store.acceptFavoritesDrop(
           .tab(sessionID: store.dragSessionID, sourceSpaceID: space.id, tabID: tab.id))
       }
       .disabled(!store.canAddTabToFavorites(tab.id, in: space.id))
     }
-    Menu(ShellL10n.string("Move to Folder")) {
+    Menu(ShellL10n.string("Move to Folder"), icon: .moveToFolder) {
       let folderLabels = space.folderLabelsByID()
       ForEach(space.folders) { folder in
-        Button(folderLabels[folder.id] ?? folder.name) {
+        Button(folderLabels[folder.id] ?? folder.name, icon: .folder) {
           _ = store.moveSplitMemberToFolder(tab.id, in: space.id, folderID: folder.id)
         }
         .disabled(tab.folderID == folder.id)
       }
       if space.folders.isEmpty { ShellL10n.text("Create a folder first") }
     }
-    Button(ShellL10n.string("Separate from Split")) { store.unsplitTab(tab.id) }
+    Button(ShellL10n.string("Separate from Split"), icon: .separateFromSplit) {
+      store.unsplitTab(tab.id)
+    }
     SidebarRenameButton(tab: tab, spaceID: space.id, drafts: drafts)
-    Button(ShellL10n.string(tab.keepAlive ? "Stop keeping tab alive" : "Keep tab alive")) {
+    Button(
+      ShellL10n.string(tab.keepAlive ? "Stop keeping tab alive" : "Keep tab alive"),
+      icon: tab.keepAlive ? .stopKeepAlive : .keepAlive
+    ) {
       store.setKeepAlive(!tab.keepAlive, for: tab.id)
     }
     AgentTabMenu(tabID: tab.id)
     Divider()
-    Button(ShellL10n.string("Close tab")) { store.closeTab(tab.id) }
-    Button(ShellL10n.string("Close Other Tabs")) {
+    Button(ShellL10n.string("Close tab"), icon: .closeTab) { store.closeTab(tab.id) }
+    Button(ShellL10n.string("Close Other Tabs"), icon: .closeOtherTabs) {
       _ = store.closeOtherTabs(keeping: tab.id, in: space.id)
     }
     .disabled(!store.canCloseOtherTabs(keeping: tab.id, in: space.id))
@@ -283,7 +304,7 @@ private struct SidebarRenameButton: View {
 
   var body: some View {
     if tab.isPinned || tab.givenName != nil {
-      Button(ShellL10n.string("Rename Tab…")) {
+      Button(ShellL10n.string("Rename Tab…"), icon: .rename) {
         drafts.begin(SidebarNameDraft(tab: tab, spaceID: spaceID))
       }
     }

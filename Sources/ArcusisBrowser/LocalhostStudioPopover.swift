@@ -82,11 +82,13 @@ struct LocalhostStudioPopover: View {
       Spacer()
       if busy || model.applying { ProgressView().controlSize(.mini) }
       Menu {
-        Button(ShellL10n.string("Copy URL")) {
+        Button(ShellL10n.string("Copy URL"), icon: .copyURL) {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(target.url.absoluteString, forType: .string)
         }
-        Button(ShellL10n.string("Clear Site Data"), role: .destructive) { confirmClear = true }
+        Button(ShellL10n.string("Clear Site Data"), icon: .delete, role: .destructive) {
+          confirmClear = true
+        }
       } label: {
         Label(ShellL10n.string("Development page actions"), systemImage: "ellipsis.circle")
       }.menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()

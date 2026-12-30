@@ -77,6 +77,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
     ("menu_icons", ("menu_icons",)),
     ("calls", ("call_with_sharing",)),
+    ("file_viewer_pane", ("file_viewer_pane",)),
     ("private_commands", ("private_settings", "private_output", "private_sidebar", "private_site_data")),
     ("engine", ("page_menu", "page_source", "bluetooth_question", "passkey_window", "new_window_links",
                 "local_program")),
@@ -140,6 +141,7 @@ NEEDS_ENGINE: dict[str, int] = {}
 ONLY_BY_NAME = {
     "drag_rounds",
     "early_keys_rounds",
+    "file_viewer_pane",
     "panel_click_rounds",
     "menu_icons",
     "profile_start",

@@ -67,6 +67,9 @@ struct BrowserLibraryDrawer: View {
     .onChange(of: store.libraryDrawerSection) { _, value in
       if case .spaces? = value { spacesSearchIsFocused = true }
     }
+    .onDisappear {
+      store.engine?.fileViewerPane.close()
+    }
   }
 
   private var rail: some View {

@@ -208,9 +208,9 @@ TEST_PASSES = swift_test_passes()
 # disjoint regex slices and their exact complement so new suites (including free
 # functions and new modules) can never fall between shards.
 UNIT_SHARDS = ("1", "2", "3")
-UNIT_FILTER_1 = r"^BrowserAppTests[./][A-I]"
-UNIT_FILTER_2 = r"^BrowserAppTests[./][J-S]"
-UNIT_FILTER_1_OR_2 = r"^BrowserAppTests[./][A-S]"
+UNIT_FILTER_1 = r"^BrowserAppTests[./][A-H]"
+UNIT_FILTER_2 = r"^BrowserAppTests[./][I-R]"
+UNIT_FILTER_1_OR_2 = r"^BrowserAppTests[./][A-R]"
 
 
 def unit_passes(shard: str) -> tuple[SwiftPass, ...]:

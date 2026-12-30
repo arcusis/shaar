@@ -57,14 +57,21 @@ class QueueRunReleaseGateTests(unittest.TestCase):
     def test_queue_runs_accept_completed_or_in_progress_exact_head_commits_on_a_queue_branch(self):
         self.assertEqual(RELEASE_CI.queue_runs({"workflow_runs": [queue_run()]}, REVISION), [queue_run()])
         in_progress = queue_run(status="in_progress")
-        self.assertEqual(RELEASE_CI.queue_runs({"workflow_runs": [in_progress]}, REVISION), [in_progress])
+        self.assertEqual(RELEASE_CI.queue_runs({"workflow_runs": [in_progress]}, REVISION), [])
+        self.assertEqual(
+            RELEASE_CI.queue_runs({"workflow_runs": [in_progress]}, REVISION, allow_in_progress=True),
+            [in_progress],
+        )
         for change in ({"head_sha": "c" * 40}, {"event": "push"}, {"event": "pull_request"},
                        {"status": "queued"}, {"head_branch": "production"},
                        {"head_branch": "gh-readonly-queue/other/pr-1-" + "b" * 40},
                        {"head_branch": QUEUE_BRANCH + "-extra"}, {"head_branch": None},
                        {"id": 0}, {"id": "7"}):
             with self.subTest(change=change):
-                self.assertEqual(RELEASE_CI.queue_runs({"workflow_runs": [queue_run(**change)]}, REVISION), [])
+                self.assertEqual(
+                    RELEASE_CI.queue_runs({"workflow_runs": [queue_run(**change)]}, REVISION, allow_in_progress=True),
+                    [],
+                )
 
     def test_in_progress_queue_run_acceptance_depends_on_ci_required_job(self):
         running = queue_run(status="in_progress")
@@ -84,18 +91,61 @@ class QueueRunReleaseGateTests(unittest.TestCase):
             RELEASE_CI.require_queue_run("arcusis/shaar", REVISION)
 
     def test_queue_run_with_a_successful_gate_job_satisfies_source_checks(self):
-        responses = [{"workflow_runs": [queue_run()]}, jobs("CI required")]
+        responses = [{"workflow_runs": [queue_run()]}, jobs("CI required", "Optional checks")]
         with patch.object(RELEASE_CI, "api", side_effect=responses) as api:
             self.assertEqual(RELEASE_CI.require_source_checks("arcusis/shaar", REVISION), 7)
         first = api.call_args_list[0].args[0]
-        self.assertIn(f"head_sha={REVISION}&event=merge_group", first)
+        self.assertIn(f"head_sha={REVISION}&event=merge_group&status=completed", first)
         self.assertNotIn("branch=production", first)
+
+    def test_release_requires_optional_checks_finished_and_green(self):
+        # Still running: an in-progress queue run is rejected even when CI required already passed.
+        running = queue_run(status="in_progress")
+        with patch.object(RELEASE_CI, "api", side_effect=[{"workflow_runs": [running]}, {"workflow_runs": []}]):
+            with self.assertRaisesRegex(ValueError, "No successful merge-queue or full production"):
+                RELEASE_CI.require_source_checks("arcusis/shaar", REVISION)
+        # Still running, red, or missing Optional checks on a completed queue run are all rejected.
+        cases = (
+            ("still-running-in-progress", {"jobs": [
+                dict(SUCCESS, name="CI required"),
+                {"name": "Optional checks", "status": "in_progress", "conclusion": None},
+            ]}),
+            ("still-running-queued", {"jobs": [
+                dict(SUCCESS, name="CI required"),
+                {"name": "Optional checks", "status": "queued", "conclusion": None},
+            ]}),
+            ("red-failure", {"jobs": [
+                dict(SUCCESS, name="CI required"),
+                {"name": "Optional checks", "status": "completed", "conclusion": "failure"},
+            ]}),
+            ("red-timed-out", {"jobs": [
+                dict(SUCCESS, name="CI required"),
+                {"name": "Optional checks", "status": "completed", "conclusion": "timed_out"},
+            ]}),
+            ("red-cancelled", {"jobs": [
+                dict(SUCCESS, name="CI required"),
+                {"name": "Optional checks", "status": "completed", "conclusion": "cancelled"},
+            ]}),
+            ("missing", jobs("CI required")),
+        )
+        for label, job_response in cases:
+            with self.subTest(case=label):
+                responses = [{"workflow_runs": [queue_run()]}, job_response, {"workflow_runs": []}]
+                with patch.object(RELEASE_CI, "api", side_effect=responses):
+                    with self.assertRaisesRegex(ValueError, "No successful merge-queue or full production"):
+                        RELEASE_CI.require_source_checks("arcusis/shaar", REVISION)
+        # Missing Optional checks on a full production push fallback is also rejected.
+        fallback_missing = [{"workflow_runs": []}, {"workflow_runs": [push_run()]},
+                            jobs("CI required", RELEASE_CI.FULL_PIPELINE_JOB)]
+        with patch.object(RELEASE_CI, "api", side_effect=fallback_missing):
+            with self.assertRaisesRegex(ValueError, "No successful merge-queue or full production"):
+                RELEASE_CI.require_source_checks("arcusis/shaar", REVISION)
 
     def test_failed_queue_gate_falls_back_to_a_production_push_that_ran_everything(self):
         failed_gate = {"jobs": [dict(name="CI required", status="completed", conclusion="failure")]}
         responses = [{"workflow_runs": [queue_run()]}, failed_gate,
                      {"workflow_runs": [push_run()]},
-                     jobs("CI required", RELEASE_CI.FULL_PIPELINE_JOB)]
+                     jobs("CI required", "Optional checks", RELEASE_CI.FULL_PIPELINE_JOB)]
         with patch.object(RELEASE_CI, "api", side_effect=responses):
             self.assertEqual(RELEASE_CI.require_source_checks("arcusis/shaar", REVISION), 8)
 
@@ -161,13 +211,13 @@ class QueueRunReleaseGateTests(unittest.TestCase):
                 self.assertEqual(RELEASE_CI.main(), 1)
 
     def test_release_still_requires_swift_security_and_zero_alerts(self):
-        responses = [{"workflow_runs": [queue_run()]}, jobs("CI required"),
+        responses = [{"workflow_runs": [queue_run()]}, jobs("CI required", "Optional checks"),
                      {"workflow_runs": [push_run(id=9, event="schedule")]}, jobs("Swift security required"),
                      [{"number": 1}]]
         with patch.object(RELEASE_CI, "api", side_effect=responses):
             with self.assertRaisesRegex(ValueError, "open code-scanning"):
                 RELEASE_CI.require_release_ci("arcusis/shaar", REVISION)
-        responses = [{"workflow_runs": [queue_run()]}, jobs("CI required"), {"workflow_runs": []}]
+        responses = [{"workflow_runs": [queue_run()]}, jobs("CI required", "Optional checks"), {"workflow_runs": []}]
         with patch.object(RELEASE_CI, "api", side_effect=responses):
             with self.assertRaisesRegex(ValueError, "No successful production swift-security.yml"):
                 RELEASE_CI.require_release_ci("arcusis/shaar", REVISION)

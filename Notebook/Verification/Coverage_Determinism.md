@@ -4,7 +4,7 @@
 
 ## Queue shards
 
-Both Macs build the same revision with the pinned toolchain and atomic counters. The main pass uses the same expression with `--filter` and `--skip`, preserving the ordinary exclusions on both. The focus and timing passes run once each. The first shard supplies the LLVM coverage maps for every test product. Module coverage checks the identities of both shards, merges all four profiles with `llvm-profdata` and exports a single line summary with `llvm-cov`. A line exercised on both Macs counts once.
+All three Macs build the same revision with the pinned toolchain and atomic counters. The main pass partitions `BrowserAppTests` with two disjoint `--filter` expressions and gives the third Mac their exact `--skip` complement, preserving the ordinary exclusions on all three. The focus and timing passes run once each. The first shard supplies the LLVM coverage maps for every test product. Module coverage checks the identities of all three shards, merges all five profiles with `llvm-profdata` and exports a single line summary with `llvm-cov`. A line exercised on more than one Mac counts once.
 
 ## Sources of variance
 

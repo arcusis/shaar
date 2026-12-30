@@ -335,6 +335,7 @@ class PipelineGateTests(unittest.TestCase):
             self.assertEqual(RELEASE_CI.production_runs({"workflow_runs": [dict(valid, **change)]}, revision), [])
         full_push_jobs = {"jobs": [
             {"name": "CI required", "status": "completed", "conclusion": "success"},
+            {"name": "Optional checks", "status": "completed", "conclusion": "success"},
             {"name": RELEASE_CI.FULL_PIPELINE_JOB, "status": "completed", "conclusion": "success"}]}
         for alerts in ([], [{"number": 1, "state": "open"}]):
             responses = [{"workflow_runs": []},

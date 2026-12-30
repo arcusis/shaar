@@ -5,12 +5,14 @@
 
 """Require exact production CI, Swift security and zero open code-scanning alerts.
 
-A workflow run counts when its required gate job succeeded, even if the run as a whole failed.
-The gate job (for example "CI required") already applies CI_ADVISORY_STAGES, so advisory stages
-such as the engine shards report without blocking the release, the same as in the merge queue.
+A release workflow run counts when its required gate jobs succeeded, even if an unrelated job
+failed. A release requires both "CI required" and "Optional checks" to be finished and green on a
+completed run for that exact commit. By contrast, `--queue-only` (used by the production push plan
+to skip duplicate native work right after a merge) accepts an in-progress merge-queue run once
+"CI required" has succeeded while optional stages finish.
 
 The full native pipeline runs once per merge, in the merge queue. The queue fast-forwards
-production to the merge group's head commit, so a successful merge_group run of "Source checks"
+production to the merge group's head commit, so a completed merge_group run of "Source checks"
 whose head_sha is the tag commit proves that exact commit. A production push run counts only when
 it also ran the full native pipeline (a direct push, or a queue run that could not be verified),
 shown by the unit-test job that only the full pipeline runs.
@@ -27,6 +29,8 @@ from ci_support import github_api as api, output_file
 SWIFT_SECURITY_EVENTS = ("schedule", "workflow_dispatch", "push")
 SOURCE_CHECKS = "source-checks.yml"
 SOURCE_CHECKS_GATE = "CI required"
+OPTIONAL_CHECKS_GATE = "Optional checks"
+RELEASE_SOURCE_CHECKS_GATES = {SOURCE_CHECKS_GATE, OPTIONAL_CHECKS_GATE}
 # The production fallback uses the unsharded name. Neither the PR compile check
 # nor its independent early warning is proof of a full production run.
 FULL_PIPELINE_JOB = "Build and unit tests / Swift build and unit tests"
@@ -41,12 +45,13 @@ def production_runs(document: dict, revision: str, events: tuple[str, ...] = ("p
             and run["id"] > 0]
 
 
-def queue_runs(document: dict, revision: str) -> list[dict]:
-    """Merge-queue runs (completed or still finishing optional checks) for this exact revision."""
+def queue_runs(document: dict, revision: str, *, allow_in_progress: bool = False) -> list[dict]:
+    """Merge-queue runs for this exact revision (completed only for releases; in-progress allowed for merge handoff)."""
+    allowed_statuses = ("completed", "in_progress") if allow_in_progress else ("completed",)
     return [run for run in document["workflow_runs"]
             if run.get("head_sha") == revision and run.get("event") == "merge_group"
             and QUEUE_BRANCH.fullmatch(run.get("head_branch") or "")
-            and run.get("status") in ("completed", "in_progress")
+            and run.get("status") in allowed_statuses
             and type(run.get("id")) is int
             and run["id"] > 0]
 
@@ -91,9 +96,12 @@ def find_production_run(repository: str, revision: str, workflow: str, required:
     return first_run_with_jobs(repository, workflow, production_runs(document, revision, events), required)
 
 
-def find_queue_run(repository: str, revision: str, workflow: str, required: set[str]) -> int | None:
-    document = list_runs(repository, workflow, f"head_sha={revision}&event=merge_group", completed_only=False)
-    return first_run_with_jobs(repository, workflow, queue_runs(document, revision), required)
+def find_queue_run(repository: str, revision: str, workflow: str, required: set[str], *,
+                   allow_in_progress: bool = False) -> int | None:
+    document = list_runs(repository, workflow, f"head_sha={revision}&event=merge_group",
+                         completed_only=not allow_in_progress)
+    return first_run_with_jobs(repository, workflow,
+                               queue_runs(document, revision, allow_in_progress=allow_in_progress), required)
 
 
 def require_workflow(repository: str, revision: str, workflow: str, required: set[str],
@@ -105,11 +113,12 @@ def require_workflow(repository: str, revision: str, workflow: str, required: se
 
 
 def require_source_checks(repository: str, revision: str) -> int:
-    """Accept the merge-queue run of this commit, else a production push run that ran everything."""
-    run_id = find_queue_run(repository, revision, SOURCE_CHECKS, {SOURCE_CHECKS_GATE})
+    """Accept a completed merge-queue run with Optional checks green, else a full production push run."""
+    run_id = find_queue_run(repository, revision, SOURCE_CHECKS, RELEASE_SOURCE_CHECKS_GATES,
+                            allow_in_progress=False)
     if run_id is None:
         run_id = find_production_run(repository, revision, SOURCE_CHECKS,
-                                     {SOURCE_CHECKS_GATE, FULL_PIPELINE_JOB})
+                                     RELEASE_SOURCE_CHECKS_GATES | {FULL_PIPELINE_JOB})
     if run_id is None:
         raise ValueError(f"No successful merge-queue or full production {SOURCE_CHECKS} on this exact commit")
     return run_id
@@ -131,7 +140,8 @@ def validate_target(repository: str, revision: str) -> None:
 def require_queue_run(repository: str, revision: str) -> int:
     """The merge-queue run of this exact commit, used by the production push plan to skip a repeat."""
     validate_target(repository, revision)
-    run_id = find_queue_run(repository, revision, SOURCE_CHECKS, {SOURCE_CHECKS_GATE})
+    run_id = find_queue_run(repository, revision, SOURCE_CHECKS, {SOURCE_CHECKS_GATE},
+                            allow_in_progress=True)
     if run_id is None:
         raise ValueError(f"No successful merge-queue {SOURCE_CHECKS} on this exact commit")
     return run_id

@@ -446,7 +446,8 @@ struct WorkspaceQuitPersistenceTests {
     #expect(fixture.host.contexts.count == 1)
     #expect(fixture.workspace.closedWindows.isEmpty)
     let restored = try #require(fixture.host.contexts.values.first)
-    #expect(restored.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) } == savedURLs)
+    let restoredURLs = restored.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    #expect(restoredURLs == savedURLs)
 
     // Close again and reopen via Dock (applicationShouldHandleReopen).
     fixture.runtime.onWindowClosed?(restored.nativeID, false)
@@ -494,7 +495,7 @@ struct WorkspaceQuitPersistenceTests {
     #expect(allURLs.contains("https://example.com/window-two"))
   }
 
-  @Test func agentOpeningAndClosingWindowWhileZeroWindowsOpenDoesNotConsumeOrReplaceLastClosedWindow()
+  @Test func agentWindowWhileZeroWindowsOpenDoesNotConsumeOrReplaceLastClosedWindow()
     throws
   {
     let fixture = try QuitWorkspaceFixture()
@@ -537,7 +538,7 @@ struct WorkspaceQuitPersistenceTests {
       url: root.appending(path: "workspace.json"),
       legacySessionURL: root.appending(path: "session.json"))
 
-    // Write a workspace with 0 open windows and a legacy 0.3.7 single-object last-closed-window.json.
+    // Write a 0-window workspace and a legacy 0.3.7 single-object last-closed-window.json.
     var session = BrowserSession.fresh()
     _ = session.open(URL(string: "https://example.com/from-037")!)
     var ws = try BrowserWorkspace(session: session)
@@ -579,7 +580,7 @@ struct WorkspaceQuitPersistenceTests {
     try ws.removeWindow(winID)
     try file.save(ws)
 
-    // Next launch sees the unclean exit + protected pre-drop backup (even without last-closed-window.json).
+    // Next launch sees the unclean exit + protected pre-drop backup (no last-closed-window.json).
     let store = try BrowserWorkspaceStore(file: file)
     let banner = try #require(store.recoverableSessionBackup)
     #expect(banner.tabCount == 8)
@@ -602,9 +603,8 @@ struct WorkspaceQuitPersistenceTests {
 
     // Closing the window now MUST preserve the user's tabs.
     fixture.runtime.onWindowClosed?(agentWindow.nativeID, false)
-    let savedURLs = fixture.workspace.lastClosedRegularWindowForAutoRestore?.session.spaces.flatMap {
-      $0.tabs.map(\.url.absoluteString)
-    }
+    let savedWindow = fixture.workspace.lastClosedRegularWindowForAutoRestore
+    let savedURLs = savedWindow?.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
     #expect(savedURLs?.contains("https://example.com/human-worked-here") == true)
   }
 

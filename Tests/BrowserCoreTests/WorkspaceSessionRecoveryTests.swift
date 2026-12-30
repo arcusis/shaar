@@ -550,7 +550,10 @@ struct WorkspaceSessionRecoveryTests {
     let (dir, file) = try makeTempWorkspaceFile()
     defer { try? FileManager.default.removeItem(at: dir) }
 
-    let ws = try makeWorkspace(tabURLs: ["https://example.com/legacy-a", "https://example.com/legacy-b"])
+    let ws = try makeWorkspace(tabURLs: [
+      "https://example.com/legacy-a",
+      "https://example.com/legacy-b",
+    ])
     let legacyWindow = try #require(ws.windows.first)
     let data = try JSONEncoder().encode(legacyWindow)
     try data.write(to: file.lastClosedWindowURL)

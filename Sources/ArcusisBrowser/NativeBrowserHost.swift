@@ -1778,11 +1778,14 @@ final class NativeBrowserHost:
     }
     do {
       let context: NativeBrowserContext
-      if let existing = humanOpenContexts.first(where: { $0.id == workspace.workspace.focusedWindowID })
+      let focusedID = workspace.workspace.focusedWindowID
+      if let existing = humanOpenContexts.first(where: { $0.id == focusedID })
         ?? humanOpenContexts.first
       {
         context = existing
-      } else if let id = try restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: true), let restored = contexts[id] {
+      } else if let id = try restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: true),
+        let restored = contexts[id]
+      {
         context = restored
         context.store.sidebarIsVisible = true
       } else if let existing = lastContext {
@@ -1857,13 +1860,16 @@ final class NativeBrowserHost:
     {
       return existing
     }
-    if let existing = humanOpenContexts.first(where: { $0.id == workspace.workspace.focusedWindowID })
+    let focusedID = workspace.workspace.focusedWindowID
+    if let existing = humanOpenContexts.first(where: { $0.id == focusedID })
       ?? humanOpenContexts.first, !existing.engine.isClosed
     {
       return existing
     }
     do {
-      if let id = try restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: true), let restored = contexts[id] {
+      if let id = try restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: true),
+        let restored = contexts[id]
+      {
         return restored
       }
       if let existing = currentContext, !existing.engine.isClosed {

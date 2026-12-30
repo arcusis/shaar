@@ -44,7 +44,8 @@ struct SessionRecoveryBanner: View {
       "Previous session available (%d tabs)", count: tabCount, table: "Shell", language: language)
     let timeText = formattedTimestamp(timestamp, now: now, language: language)
     let fromTemplate = BrowserLocalization.string("from %@", table: "Shell", language: language)
-    let suffix = String(format: fromTemplate, locale: Locale(identifier: language.localeIdentifier), timeText)
+    let suffix = String(
+      format: fromTemplate, locale: Locale(identifier: language.localeIdentifier), timeText)
     return "\(countText) — \(suffix)"
   }
 

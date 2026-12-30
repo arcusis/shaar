@@ -77,6 +77,8 @@ def design_styles_search_audit_light(case: Case) -> None:
         time.sleep(1.5)
         case.look("styles-wide-light")
 
+    # Switch to full-height side-dock so all 4 search matches & scrolled Audit results fit cleanly.
+    place(case, NARROW_DOCK_WINDOW)
     search_field = wait_until(lambda: case.browser.element("Search…"), 6)
     if case.check("Search field is present", search_field):
         case.desktop.click(*center(search_field["frame"]))
@@ -94,7 +96,6 @@ def design_styles_search_audit_light(case: Case) -> None:
             if case.check("Run audit button is present", run_button):
                 case.desktop.click(*center(run_button["frame"]))
                 time.sleep(3.5)
-                place(case, NARROW_DOCK_WINDOW)
                 case.look("audit-light")
                 clear = case.browser.element("Clear search")
                 if clear:

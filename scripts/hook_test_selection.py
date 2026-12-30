@@ -26,7 +26,7 @@ PYTHON_SUITES = (
     "EngineFixtureTests", "EngineMigrationTests", "EnginePatchTests", "EnginePayloadTests",
     "FetchEngineTests", "HookTests", "LicenseHeaderTests", "LocalizationTests", "NotebookTests",
     "PlatformParityTests", "PrivateAPIScanTests", "PrivateTrackerRulesTests", "RealWindowTests", "ReleaseFeedTests",
-    "ShaarEngineSourceBuildTests", "ShaarQuitProbeTests", "SparkleTests", "WidevineTests",
+    "ScrollIndicatorTests", "ShaarEngineSourceBuildTests", "ShaarQuitProbeTests", "SparkleTests", "WidevineTests",
 )
 
 SOURCE_BUILD = "ShaarEngineSourceBuildTests"
@@ -86,6 +86,7 @@ RULES = (
     Rule(("scripts/check-notebook-links.py",), python=("NotebookTests",)),
     Rule(("scripts/check-license-headers.py",), python=("LicenseHeaderTests",)),
     Rule(("scripts/check-private-api.py",), python=("PrivateAPIScanTests",)),
+    Rule(("scripts/check-scroll-indicators.py",), python=("ScrollIndicatorTests",)),
     Rule(("scripts/update-private-trackers.py", "Resources/Privacy/*"),
          python=("PrivateTrackerRulesTests",)),
     Rule(("scripts/check-packaged-resources.py", "ThirdParty/PublicSuffix/*"),

@@ -42,17 +42,19 @@ struct SplitPaneToolbar: View {
 
   private var paneMenu: some View {
     Menu {
-      Button(ShellL10n.string("New Tab to the Right")) {
+      Button(ShellL10n.string("New Tab to the Right"), icon: .newTabRight) {
         store.openSplitPane(beside: tabID, edge: physicalRightEdge)
       }
       .disabled(store.selectedSplitIsFull)
-      Button(ShellL10n.string("New Tab Below")) {
+      Button(ShellL10n.string("New Tab Below"), icon: .newTabBelow) {
         store.openSplitPane(beside: tabID, edge: .bottom)
       }
       .disabled(store.selectedSplitIsFull)
       Divider()
-      Button(ShellL10n.string("Separate from Split")) { store.unsplitTab(tabID) }
-      Button(ShellL10n.string("Close Tab")) { store.closeTab(tabID) }
+      Button(ShellL10n.string("Separate from Split"), icon: .separateFromSplit) {
+        store.unsplitTab(tabID)
+      }
+      Button(ShellL10n.string("Close Tab"), icon: .closeTab) { store.closeTab(tabID) }
     } label: {
       Image(systemName: "ellipsis")
         .font(.system(size: 12, weight: .medium))
@@ -109,13 +111,13 @@ struct SplitLayoutControls: View {
       }
       Divider()
       if let selected = store.session.selectedSpace.selectedTabID {
-        Button(ShellL10n.string("New Tab to the Right")) {
+        Button(ShellL10n.string("New Tab to the Right"), icon: .newTabRight) {
           store.openSplitPane(
             beside: selected,
             edge: .forPhysicalRight(isRightToLeft: layoutDirection == .rightToLeft))
         }
         .disabled(store.selectedSplitIsFull)
-        Button(ShellL10n.string("New Tab Below")) {
+        Button(ShellL10n.string("New Tab Below"), icon: .newTabBelow) {
           store.openSplitPane(beside: selected, edge: .bottom)
         }
         .disabled(store.selectedSplitIsFull)

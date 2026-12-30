@@ -188,6 +188,9 @@ final class BrowserStore {
     htmlFullscreenFillsWindow =
       isHTMLFullscreen && fullscreenPresentation?.fillsBrowserWindow != false
     pageWindowTabID = fullscreenPresentation?.pageWindowTabID
+    if htmlFullscreenFillsWindow || isHTMLFullscreen {
+      engine?.fileViewerPane.close()
+    }
   }
 
   func receiveHTMLFullscreen(_ id: UUID, active: Bool) {
@@ -541,6 +544,8 @@ final class BrowserStore {
     libraryDrawerProfileID = section == .spaces ? nil : session.selectedSpace.profileID
     if section != .spaces {
       library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
+    } else {
+      engine?.fileViewerPane.close()
     }
     return true
   }
@@ -554,6 +559,8 @@ final class BrowserStore {
     if section != .spaces {
       library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
       engine?.runtime.refreshDownloads(forProfileID: session.selectedSpace.profileID.uuidString)
+    } else {
+      engine?.fileViewerPane.close()
     }
     return true
   }
@@ -561,6 +568,7 @@ final class BrowserStore {
   func closeLibraryDrawer() {
     if libraryDrawerSection != nil { libraryDrawerSection = nil }
     if libraryDrawerProfileID != nil { libraryDrawerProfileID = nil }
+    engine?.fileViewerPane.close()
   }
 
   @discardableResult

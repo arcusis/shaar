@@ -83,8 +83,10 @@ def settings_window(browser: Browser) -> dict:
 
 
 def bring_settings_front(browser: Browser) -> dict:
+    browser.bring_to_front()
+    time.sleep(0.2)
     browser.desktop.key("comma", "cmd")
-    time.sleep(0.35)
+    time.sleep(0.4)
     return settings_window(browser)
 
 
@@ -179,17 +181,24 @@ def create_extra_profiles(case: Case) -> None:
 
 
 def seed_shared_catalog() -> list[str]:
+    by_folder = {"ext-01": "1Password", "ext-02": "AdGuard", "ext-03": "Bitwarden"}
     found: dict[str, str] = {}
-    for pref in APP_SUPPORT.rglob("Preferences"):
-        try:
-            data = json.loads(pref.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        settings = (data.get("extensions") or {}).get("settings") or {}
-        for ext_id, entry in settings.items():
-            name = ((entry or {}).get("manifest") or {}).get("name")
-            if name in SHARED_EXTENSIONS and len(ext_id) == 32:
-                found[name] = ext_id
+    for filename in ("Preferences", "Secure Preferences"):
+        for pref in APP_SUPPORT.rglob(filename):
+            try:
+                data = json.loads(pref.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            settings = (data.get("extensions") or {}).get("settings") or {}
+            for ext_id, entry in settings.items():
+                if not isinstance(entry, dict) or len(ext_id) != 32:
+                    continue
+                name = (entry.get("manifest") or {}).get("name")
+                if not name:
+                    folder_name = Path(str(entry.get("path") or "")).name
+                    name = by_folder.get(folder_name)
+                if name in SHARED_EXTENSIONS:
+                    found[name] = ext_id
     shared_ids = [found[name] for name in SHARED_EXTENSIONS if name in found]
     catalog = {
         "schemaVersion": 2,
@@ -311,7 +320,7 @@ def capture_all(case: Case) -> None:
         # 30 extensions in Personal
         load_unpacked_folders(case, folders[1:])
         many_loaded = wait_until(
-            lambda: find(browser, "Notion Web Clipper", timeout=0) is not None, 15, 0.3,
+            lambda: find(browser, "Momentum", timeout=0) is not None, 15, 0.3,
         )
         case.check("30 extensions loaded in Extensions list", bool(many_loaded))
 
@@ -324,17 +333,11 @@ def capture_all(case: Case) -> None:
 
         # Relaunch with 6 profiles + 30 extensions (3 global + 27 profile-specific)
         browser.launch()
+        browser.bring_to_front()
         browser.open("/darkened.html?name=seed-6p", "seed-6p")
         time.sleep(2.0)
         open_settings(browser, "extensions")
         wait_until(lambda: find(browser, "settings.extensions.allProfiles", timeout=0) is not None, 15, 0.3)
-
-        # Install 1Password into Work as well and turn Work off so "All profiles" switch is mixed
-        load_unpacked_in_profile(case, "Work", folders[0])
-        work_switch = find(browser, "Extension 1Password for profile Work", timeout=5)
-        if work_switch:
-            browser.desktop.click(*center(work_switch["frame"]))
-            time.sleep(0.4)
 
         win = place_settings_780x560(browser)
         bring_settings_front(browser)
@@ -350,9 +353,9 @@ def capture_all(case: Case) -> None:
         capture_settings_window(case, "light-780x560-6prof-30ext-all-profiles")
 
         # (e) List focused by keyboard so chosen row is blue
-        ext_list = find(browser, "settings.extensions.list", timeout=10)
-        if ext_list:
-            browser.desktop.click(ext_list["frame"]["x"] + 60, ext_list["frame"]["y"] + 46)
+        first_row = find(browser, f"settings.extensions.row.{shared_ids[0]}", timeout=5) if shared_ids else None
+        if first_row:
+            browser.desktop.click(*center(first_row["frame"]))
             time.sleep(0.25)
             browser.desktop.key("down")
             time.sleep(0.2)
@@ -387,10 +390,12 @@ def capture_all(case: Case) -> None:
             time.sleep(1.0)
 
         # (c) Real Hebrew, 780x560, 6 profiles, 30 ext, All profiles
+        bring_settings_front(browser)
         close_settings(browser)
         browser.quit()
         use_language(browser, "he")
         browser.launch()
+        browser.bring_to_front()
         browser.open("/darkened.html?name=he-seed", "he-seed")
         time.sleep(2.0)
         open_settings(browser, "extensions")

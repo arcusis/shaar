@@ -1591,6 +1591,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (windowID && [_shaarSelectedTabs[windowID] isEqualToString:tabID])
       [_shaarSelectedTabs removeObjectForKey:windowID];
     [_devToolsSessions removeObjectForKey:tabID];
+    [self forgetDevToolsDecodeQueueForTabID:tabID];
     [_shaarTabs removeObjectForKey:tabID];
     [_shaarClearedActiveTabs removeObject:tabID];
     [self forgetShaarMediaForTabID:tabID];
@@ -1953,6 +1954,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (findID) { [_shaarFindTokens removeObjectForKey:findID]; [_shaarFindRequests removeObjectForKey:tabID]; }
     [_shaarClearedActiveTabs removeObject:tabID];
     [_devToolsSessions removeObjectForKey:tabID];
+    [self forgetDevToolsDecodeQueueForTabID:tabID];
     [_shaarTabs removeObjectForKey:tabID];
     [_shaarTabWindows removeObjectForKey:tabID];
     [_shaarTabProfiles removeObjectForKey:tabID];

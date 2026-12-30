@@ -82,6 +82,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("private_commands", ("private_settings", "private_output", "private_sidebar", "private_site_data")),
     ("engine", ("page_menu", "page_source", "bluetooth_question", "passkey_window", "new_window_links",
                 "local_program")),
+    ("agent_50_tabs_bench", ("agent_50_tabs_bench",)),
     ("page_requests", ("tab_comes_forward", "certificate_choice", "space_questions")),
     ("extensions_settings_pictures", ("extensions_settings_pictures",)),
     ("muted_tabs", ("muted_tabs",)),
@@ -161,6 +162,7 @@ ONLY_BY_NAME = {
     "webkit_public_music",
     "webkit_public_sites",
     "website_pictures",
+    "agent_50_tabs_bench",
     "window_endings",
     "window_reopening",
 }

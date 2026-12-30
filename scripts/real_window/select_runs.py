@@ -82,6 +82,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("engine", ("page_menu", "page_source", "bluetooth_question", "passkey_window", "new_window_links",
                 "local_program")),
     ("page_requests", ("tab_comes_forward", "certificate_choice", "space_questions")),
+    ("extensions_settings_pictures", ("extensions_settings_pictures",)),
     ("muted_tabs", ("muted_tabs",)),
     ("inspector_selected", ("inspector_selected",)),
     ("agents", ("agent_pages", "agent_tabs")),
@@ -141,6 +142,7 @@ NEEDS_ENGINE: dict[str, int] = {}
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {
     "drag_rounds",
+    "extensions_settings_pictures",
     "early_keys_rounds",
     "file_viewer_pane",
     "panel_click_rounds",

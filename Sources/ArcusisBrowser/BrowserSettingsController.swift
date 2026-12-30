@@ -34,6 +34,7 @@ final class BrowserSettingsState {
   private(set) var deletingProfileID: UUID?
   /// Said on the page of the profiles when a deletion left files on the Mac.
   private(set) var deletionNotice: String?
+  private(set) var installedExtensions: InstalledExtensionsModel?
   private var chosenProfileID: UUID?
   private(set) var downloadDirectoryRevision = 0
   private(set) var downloadDirectoryErrors: [UUID: String] = [:]
@@ -135,6 +136,14 @@ final class BrowserSettingsState {
     return ExtensionManagerModel.shared(
       runtime: runtime, preferences: preferences, profileID: profileID,
       globalExtensions: sharedExtensions)
+  }
+
+  func reloadInstalledExtensions() -> InstalledExtensionsModel {
+    let model = InstalledExtensionsModel(
+      profiles: profiles.map { ($0.id, $0.name) }, manager: extensionManager,
+      shared: sharedExtensions)
+    installedExtensions = model
+    return model
   }
 
   func openExtensions(for profileID: UUID) {

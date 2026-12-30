@@ -204,16 +204,28 @@ import SwiftUI
     }
   }
 
-  /// Chooses the row with this identifier, as a click or the arrow keys do.
+  /// Chooses the row with this identifier in whichever system list owns it, as a click or the
+  /// arrow keys do.
   func selectListRow(_ identifier: String) {
-    guard let row = listRows.firstIndex(where: { $0.contains { $0.identifier == identifier } })
-    else { return }
-    Self.list(in: host)?.selectRowIndexes([row], byExtendingSelection: false)
-    settle()
+    for list in Self.lists(in: host) {
+      for row in 0..<list.numberOfRows {
+        let cells = list.rowView(atRow: row, makeIfNecessary: true).map(elements(below:)) ?? []
+        if cells.contains(where: { $0.identifier == identifier }) {
+          list.selectRowIndexes([row], byExtendingSelection: false)
+          settle()
+          return
+        }
+      }
+    }
   }
 
   private static func list(in view: NSView) -> NSTableView? {
-    view as? NSTableView ?? view.subviews.lazy.compactMap(list(in:)).first
+    lists(in: view).first
+  }
+
+  private static func lists(in view: NSView) -> [NSTableView] {
+    if let table = view as? NSTableView { return [table] }
+    return view.subviews.flatMap(lists(in:))
   }
 
   private func elements(below parent: Any) -> [Element] {

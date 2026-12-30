@@ -815,6 +815,7 @@
     "Retry": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניסיון חוזר"}}}},
     "Retry installing %@ for %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניסיון חוזר להתקנת התוסף %@ בפרופיל %@"}}}},
     "All websites": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כל האתרים"}}}},
+    "Automatic": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אוטומטי"}}}},
     "Add Extensions…": {
       "localizations": {
         "he": {

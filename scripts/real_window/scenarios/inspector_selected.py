@@ -31,8 +31,8 @@ LAST_ENTRY = "site-inspect-element"
 CLOSE_INSPECTOR = {"en": "Close Inspector", "he": "סגירת כלי הבדיקה"}
 UNLOCK_ELEMENT = {"en": "Unlock element", "he": "שחרור נעילת האלמנט"}
 HEBREW_BUTTON = "הצגת בקרות האתר עבור הדף הזה"
-NARROW_DOCK_WINDOW = {"x": 80, "y": 40, "width": 1040, "height": 720}
-WIDE_INSPECTOR_WINDOW = {"x": 140, "y": 40, "width": 700, "height": 720}
+NARROW_DOCK_WINDOW = {"x": 20, "y": 32, "width": 980, "height": 670}
+WIDE_INSPECTOR_WINDOW = {"x": 120, "y": 32, "width": 740, "height": 670}
 
 
 def open_inspector_and_lock(case: Case, language: str = "en") -> bool:
@@ -110,12 +110,12 @@ def design_dark(case: Case) -> None:
     subprocess.run(["defaults", "write", bundle_id, "settingsAppearance", "dark"], check=True)
     case.browser.launch()
     open_page(case, PATH, PAGE)
-    place(case, WIDE_INSPECTOR_WINDOW)
+    place(case, NARROW_DOCK_WINDOW)
     if not open_inspector_and_lock(case, "en"):
         return
-    case.look("design-wide-dark")
-    place(case, NARROW_DOCK_WINDOW)
     case.look("design-narrow-dark")
+    place(case, WIDE_INSPECTOR_WINDOW)
+    case.look("design-wide-dark")
 
 
 def design_hebrew(case: Case) -> None:

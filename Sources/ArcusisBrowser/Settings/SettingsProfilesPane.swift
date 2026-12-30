@@ -214,11 +214,13 @@ private struct ProfileStrip: View {
     Button(action: action) {
       Image(systemName: systemImage)
         .font(.caption.weight(.semibold))
+        .foregroundStyle(enabled ? .primary : .secondary)
         .frame(width: 14, height: 14)
     }
     .buttonStyle(.glass)
     .buttonBorderShape(.circle)
     .controlSize(.small)
+    .opacity(enabled ? 1 : 0.35)
     .disabled(!enabled)
     .fixedSize()
     .accessibilityLabel(label)

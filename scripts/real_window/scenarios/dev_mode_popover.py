@@ -16,7 +16,7 @@ from browser import Browser, BrowserError
 from desktop import center, remove, wait_until, walk
 from evidence import Evidence
 from scenarios.private_settings import SECTION, open_settings, settings_window, window_texts
-from site_controls import entry, panel
+from site_controls import body, entry, panel
 from steps import Case, app_nodes, go_to, run_cases, wait_for_control, wait_for_new_window, with_new_profile
 from tabs import open_page, quit_app
 
@@ -103,10 +103,25 @@ def accept_install_consent(case: Case) -> None:
         time.sleep(1.5)
 
 
+def check_balanced_margins(case: Case, node: dict) -> None:
+    area = body(node)
+    rows = [item["frame"] for item in walk(node)
+            if item.get("role") == "AXButton" and "frame" in item and item["frame"]["width"] >= 200]
+    if not rows:
+        raise BrowserError("Dev Mode popover has no full-width action row")
+    row = max(rows, key=lambda frame: frame["width"])
+    left = row["x"] - area["x"]
+    right = (area["x"] + area["width"]) - (row["x"] + row["width"])
+    case.check("popover left and right margins match within 1pt",
+               abs(left - right) <= 1,
+               {"left": left, "right": right, "row": row, "body": area})
+
+
 def normal_and_active_simulation(case: Case) -> None:
     open_page(case, PATH, PAGE, "l")
     node = open_dev_popover(case)
     case.look("popover-normal")
+    check_balanced_margins(case, node)
     toggle, _ = entry(node, "Disable cache", "AXCheckBox")
     case.desktop.click(*center(toggle))
     time.sleep(0.8)
@@ -132,8 +147,9 @@ def hebrew_popover(case: Case) -> None:
                     "BrowserLanguage.selection", "he"], check=True)
     case.browser.launch()
     open_page(case, PATH, PAGE)
-    open_dev_popover(case)
+    node = open_dev_popover(case)
     case.look("popover-hebrew")
+    check_balanced_margins(case, node)
 
 
 def settings_unpacked_reload(case: Case) -> None:

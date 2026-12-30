@@ -157,8 +157,7 @@ struct SiteControlsPanel: View {
     VStack(alignment: .leading, spacing: 0) {
       header
       Divider()
-      ScrollView { sections }
-        .scrollBounceBehavior(.basedOnSize)
+      PopoverFittingScroll { sections }
       if let failure = model.failure {
         Text(failure)
           .font(.caption).foregroundStyle(.red)

@@ -23,7 +23,7 @@ struct LocalhostStudioPopover: View {
     VStack(alignment: .leading, spacing: 0) {
       header
       Divider()
-      ScrollView(.vertical) {
+      PopoverFittingScroll {
         VStack(alignment: .leading, spacing: 0) {
           pageActionsSection
           Divider()
@@ -41,8 +41,6 @@ struct LocalhostStudioPopover: View {
           }
         }
       }
-      .scrollIndicators(.never)
-      .scrollBounceBehavior(.basedOnSize)
       if let message = failure ?? model.failure {
         Text(message)
           .font(.caption)
@@ -375,6 +373,21 @@ struct LocalhostStudioPopover: View {
     Binding(
       get: { model.simulation[keyPath: path] },
       set: { value in updateSimulation { $0[keyPath: path] = value } })
+  }
+}
+
+/// Shows popover sections without a scroll view when they fit vertically, avoiding macOS RTL
+/// scroll-view edge shifts, and falls back to vertical scrolling only when constrained.
+struct PopoverFittingScroll<Content: View>: View {
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    ViewThatFits(in: .vertical) {
+      content()
+      ScrollView(.vertical) { content() }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+    }
   }
 }
 

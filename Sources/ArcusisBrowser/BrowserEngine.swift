@@ -121,6 +121,10 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored var mayTakeKeyboard: () -> Bool = {
     NSApp?.isActive == true && NSApp.keyWindow == nil
   }
+  /// Whether another Shaar window currently holds the keyboard (false in headless tests).
+  @ObservationIgnored var anotherWindowIsKey: () -> Bool = {
+    NSApp?.keyWindow != nil
+  }
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
   @ObservationIgnored var windowClosePatience: Duration = .seconds(3)

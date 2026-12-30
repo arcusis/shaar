@@ -196,6 +196,7 @@
         contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
         styleMask: [.titled], backing: .buffered, defer: false)
       #expect(host.visibleTabIDs(in: otherWindow).isEmpty)
+      AgentTabUse.shared.mark(tab.id, by: "agent-0")
       AgentTabUse.shared.recordAgentInput(in: tab.id)
       host.recordPersonInput(in: otherWindow)
       // Tab in another window stays agent-driven, while global guard is cleared.
@@ -249,8 +250,10 @@
         styleMask: [.titled], backing: .buffered, defer: false)
       #expect(!backgroundWindow.isKeyWindow)
       runtime.hostWindows[engine.windowID] = backgroundWindow
+      engine.anotherWindowIsKey = { true }
 
       AgentTabUse.shared.mark(tab.id, by: "agent-0")
+      AgentTabUse.shared.recordAgentInput(in: tab.id)
       let alert = try #require(
         JavaScriptDialogRequest(payload: [
           "id": "bg-alert-1",

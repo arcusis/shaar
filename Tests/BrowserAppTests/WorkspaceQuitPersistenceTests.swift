@@ -682,6 +682,49 @@ struct WorkspaceQuitPersistenceTests {
     #expect(restoredURLs.contains("https://example.com/survive-1"))
     #expect(restoredURLs.contains("https://example.com/survive-2"))
   }
+
+  @Test func failedWorkspaceWriteKeepsClosedWindowRecordAndClosedTabArchiveIntact() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "unwritable-\(UUID())")
+    let archiveDir = FileManager.default.temporaryDirectory.appending(path: "archive-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: archiveDir, withIntermediateDirectories: true)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+      try? FileManager.default.removeItem(at: root)
+      try? FileManager.default.removeItem(at: archiveDir)
+    }
+
+    let file = WorkspaceFile(
+      url: root.appending(path: "workspace.json"),
+      legacySessionURL: root.appending(path: "session.json"))
+    let archive = ClosedTabArchive(url: archiveDir.appending(path: "closed-tabs.sqlite"))
+
+    var session = BrowserSession.fresh()
+    _ = session.open(URL(string: "https://example.com/keep-safe-1")!)
+    _ = session.open(URL(string: "https://example.com/keep-safe-2")!)
+    var ws = try BrowserWorkspace(session: session)
+    let win = try #require(ws.windows.first)
+    try ws.removeWindow(win.id)
+    try file.save(ws)
+
+    let store = try BrowserWorkspaceStore(file: file, closedTabArchive: archive)
+    store.recordClosedWindow(win, wasLastRegularWindow: true)
+    archive.flush()
+    #expect(store.closedWindows.count == 1)
+    #expect(try await archive.tabs().count == 2)
+
+    // Replace workspace.json with a directory so persistSnapshot() fails deterministically.
+    try FileManager.default.removeItem(at: file.url)
+    try FileManager.default.createDirectory(at: file.url, withIntermediateDirectories: true)
+    _ = try store.restoreWindow(win, removeFromArchive: false)
+    store.finishRestoringLastClosedWindow(win)
+    archive.flush()
+
+    // Both the closed-window record and closedTabArchive must remain intact.
+    #expect(store.closedWindows.map(\.id) == [win.id])
+    #expect(file.loadLastClosedWindows().map(\.id) == [win.id])
+    #expect(try await archive.tabs().count == 2)
+  }
 }
 
 @MainActor

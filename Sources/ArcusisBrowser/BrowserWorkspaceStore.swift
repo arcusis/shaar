@@ -124,13 +124,22 @@ final class BrowserWorkspaceStore {
   }
 
   /// Crash-safe completion for restoring a saved closed window:
-  /// (1) flush workspace.json to disk synchronously first,
-  /// (2) pop the entry from last-closed-window.json,
+  /// (1) flush workspace.json to disk synchronously first; abort if the write fails so no copy is
+  ///     lost,
+  /// (2) remove the restored entry by window ID from last-closed-window.json,
   /// (3) remove the restored tabs from closedTabArchive last.
   func finishRestoringLastClosedWindow(_ closedWindow: WorkspaceWindow) {
-    persistSnapshot()
-    popLastClosedWindow()
+    guard persistSnapshot() else { return }
+    removeClosedWindow(id: closedWindow.id)
     if maySave { closedTabArchive?.remove(closedWindow.tabsOfItsOwn.map(\.id)) }
+  }
+
+  private func removeClosedWindow(id: UUID) {
+    let before = closedWindowRecords.count
+    closedWindowRecords.removeAll { $0.window.id == id }
+    guard closedWindowRecords.count != before else { return }
+    if closedWindowRecords.isEmpty { lastClosedAt = nil }
+    if maySave { file?.saveLastClosedWindowRecords(closedWindowRecords) }
   }
 
   func removeWindow(_ id: UUID) throws {

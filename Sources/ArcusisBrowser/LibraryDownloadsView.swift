@@ -185,7 +185,6 @@ struct LibraryDownloadsView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .scrollIndicators(.never)
     .accessibilityLabel(PanelsL10n.string("Chronological downloads"))
   }
 
@@ -261,7 +260,12 @@ struct LibraryDownloadsView: View {
     )
     .onHover { hoveredID = $0 ? item.id : nil }
     .onTapGesture(count: 1) { openInViewerPane(item, in: list) }
-    .simultaneousGesture(TapGesture(count: 2).onEnded { open(item, inFinder: false) })
+    .simultaneousGesture(
+      TapGesture(count: 2).onEnded {
+        guard store.engine?.fileViewerPane.canFitInWindow != false else { return }
+        open(item, inFinder: false)
+      }
+    )
     .onDrag { dragProvider(item) }
     .task(id: media.map { thumbnailTaskID(item, media: $0) }) {
       if let media, let downloads {
@@ -380,7 +384,6 @@ struct LibraryDownloadsView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .scrollIndicators(.never)
     .accessibilityLabel(PanelsL10n.string("Downloaded media"))
   }
 
@@ -417,7 +420,12 @@ struct LibraryDownloadsView: View {
     .aspectRatio(1, contentMode: .fit)
     .contentShape(Rectangle())
     .onTapGesture(count: 1) { openInViewerPane(item, in: list) }
-    .simultaneousGesture(TapGesture(count: 2).onEnded { open(item, inFinder: false) })
+    .simultaneousGesture(
+      TapGesture(count: 2).onEnded {
+        guard store.engine?.fileViewerPane.canFitInWindow != false else { return }
+        open(item, inFinder: false)
+      }
+    )
     .onDrag { dragProvider(item) }
     .focusable()
     .onKeyPress(keys: [.space], phases: .down) { press in

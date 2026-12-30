@@ -58,9 +58,17 @@ struct FileViewerPane: View {
     .focusEffectDisabled()
     .onAppear {
       isPaneFocused = true
+      controller.isPaneFocused = true
+    }
+    .onDisappear {
+      controller.isPaneFocused = false
+    }
+    .onChange(of: isPaneFocused) { _, focused in
+      controller.isPaneFocused = focused
     }
     .onChange(of: controller.focusRequestCount) { _, _ in
       isPaneFocused = true
+      controller.isPaneFocused = true
     }
     .onKeyPress(.upArrow) {
       controller.step(-1) ? .handled : .ignored
@@ -189,14 +197,32 @@ struct FileViewerPane: View {
         onDismiss: nil
       )
     }
-    if controller.showQuickLookFindNotice, case .quickLook(_, let resolution) = controller.state {
-      bannerRow(
-        icon: "magnifyingglass",
-        text: PanelsL10n.string("Searching and copying are unavailable in this preview."),
-        actionTitle: openInAppTitle(for: resolution),
-        action: { controller.openCurrentInDefaultApp() },
-        onDismiss: { controller.showQuickLookFindNotice = false }
-      )
+    if controller.showFindUnavailableNotice {
+      if case .quickLook(_, let resolution) = controller.state {
+        bannerRow(
+          icon: "magnifyingglass",
+          text: PanelsL10n.string("Searching and copying are unavailable in this preview."),
+          actionTitle: openInAppTitle(for: resolution),
+          action: { controller.openCurrentInDefaultApp() },
+          onDismiss: { controller.showFindUnavailableNotice = false }
+        )
+      } else if controller.canOpenCurrentAsTab {
+        bannerRow(
+          icon: "magnifyingglass",
+          text: PanelsL10n.string("Open as tab to search in this file."),
+          actionTitle: PanelsL10n.string("Open as tab"),
+          action: { _ = controller.openCurrentAsTab() },
+          onDismiss: { controller.showFindUnavailableNotice = false }
+        )
+      } else if let resolution = controller.state.resolution {
+        bannerRow(
+          icon: "magnifyingglass",
+          text: PanelsL10n.string("Searching and copying are unavailable in this preview."),
+          actionTitle: openInAppTitle(for: resolution),
+          action: { controller.openCurrentInDefaultApp() },
+          onDismiss: { controller.showFindUnavailableNotice = false }
+        )
+      }
     }
   }
 

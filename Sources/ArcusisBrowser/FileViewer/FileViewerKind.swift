@@ -97,6 +97,15 @@ enum FileViewerKind {
     return .message(.unsupported)
   }
 
+  /// Whether a file extension can be opened directly as a Chromium tab in `#4601`
+  /// (before `#4602`/`#4617` adds native file tabs for Quick Look formats).
+  static func canOpenAsTab(forExtension rawExtension: String) -> Bool {
+    let ext = rawExtension.lowercased()
+    return chromiumExtensions.contains(ext)
+      || activeWebDocumentExtensions.contains(ext)
+      || plainTextExtensions.contains(ext)
+  }
+
   /// Size cap in bytes for a given extension, or `nil` when no cap applies.
   static func sizeLimitBytes(forExtension rawExtension: String) -> Int64? {
     let ext = rawExtension.lowercased()

@@ -104,7 +104,9 @@ final class FileViewerPaneController {
   private(set) var isPictureInPictureActive = false
   private(set) var canFitInWindow = true
   private(set) var focusRequestCount: UInt64 = 0
-  var showQuickLookFindNotice = false
+  private(set) var closingPreviewTabIDs: Set<UUID> = []
+  var isPaneFocused = false
+  var showFindUnavailableNotice = false
   var preferredWidth: CGFloat = FileViewerPaneLayout.defaultWidth
 
   @ObservationIgnored private weak var engine: BrowserEngine?
@@ -113,11 +115,15 @@ final class FileViewerPaneController {
   @ObservationIgnored private var generation: UInt64 = 0
   @ObservationIgnored private var heldSecurityScopes: [UUID: URL] = [:]
   @ObservationIgnored private var currentScopeToken: UUID?
-  @ObservationIgnored private var closingPreviewTabIDs: Set<UUID> = []
 
   /// Test hook: resolves a file off the main actor. Defaults to `FileViewerKind.resolve`.
   @ObservationIgnored var resolver: @Sendable (URL) async -> FileViewerResolution = {
     await FileViewerKind.resolve($0)
+  }
+
+  /// Test hook: opens a file in its default macOS app. Defaults to `NSWorkspace.shared.open`.
+  @ObservationIgnored var openInDefaultAppHandler: (URL) -> Bool = {
+    NSWorkspace.shared.open($0)
   }
 
   /// Counts of handled preview events for unit tests.
@@ -149,8 +155,9 @@ final class FileViewerPaneController {
   var canGoNext: Bool { isOpen && currentIndex + 1 < items.count }
   var heldSecurityScopeCount: Int { heldSecurityScopes.count }
 
-  /// `#4601`: Hide "Open as tab" for Viewer 2 (`QLPreviewView`) until `#4602` adds native file
-  /// tabs, so clicking it never feeds Chromium a file it would download again.
+  /// `#4601`: Hide "Open as tab" for Viewer 2 (`QLPreviewView`) and unsupported formats until
+  /// `#4602`/`#4617` adds native file tabs, so clicking it never feeds Chromium a file it would
+  /// download again.
   var canOpenCurrentAsTab: Bool {
     guard isOpen, let item = currentItem, let store = engine?.store, !store.isPrivate else {
       return false
@@ -159,8 +166,11 @@ final class FileViewerPaneController {
     if let resolution = state.resolution {
       if case .quickLook = resolution.engine { return false }
       if case .message(.missing) = resolution.engine { return false }
+      if case .message(.unsupported) = resolution.engine { return false }
     }
-    return NavigationInput.isLocalFileURL(state.resolution?.url ?? item.url)
+    let url = state.resolution?.url ?? item.url
+    guard NavigationInput.isLocalFileURL(url) else { return false }
+    return FileViewerKind.canOpenAsTab(forExtension: url.pathExtension)
   }
 
   /// Called by `BrowserWindow` whenever layout, Library visibility, or fullscreen changes.
@@ -175,13 +185,18 @@ final class FileViewerPaneController {
 
   /// Opens a file from Library Downloads or Media in the viewer pane.
   /// Private windows never open a pane for `file:` pages.
-  /// When the window is too narrow for the pane, a single click opens the file as a tab instead.
+  /// When the window is too narrow for the pane, a single click opens tab-eligible files as a tab
+  /// and opens Quick Look / unsupported files (e.g. `.docx`, `.zip`) in their default app instead.
   func open(_ item: FileViewerItem, in list: [FileViewerItem]) {
     guard let engine, !engine.isClosed, let store = engine.store, !store.isPrivate else { return }
     if !canFitInWindow {
       if isOpen { close() }
       guard NavigationInput.isLocalFileURL(item.url) else { return }
-      _ = store.openTab(item.url, in: store.session.selectedSpaceID, isSelected: true)
+      if FileViewerKind.canOpenAsTab(forExtension: item.url.pathExtension) {
+        _ = store.openTab(item.url, in: store.session.selectedSpaceID, isSelected: true)
+      } else {
+        _ = openInDefaultAppHandler(item.url)
+      }
       return
     }
     let resolvedList = list.isEmpty ? [item] : list
@@ -189,7 +204,7 @@ final class FileViewerPaneController {
     items = resolvedList
     currentIndex = index
     isOpen = true
-    showQuickLookFindNotice = false
+    showFindUnavailableNotice = false
     focusRequestCount &+= 1
     loadCurrentItem()
   }
@@ -216,7 +231,7 @@ final class FileViewerPaneController {
     let target = currentIndex + delta
     guard items.indices.contains(target) else { return false }
     currentIndex = target
-    showQuickLookFindNotice = false
+    showFindUnavailableNotice = false
     focusRequestCount &+= 1
     loadCurrentItem()
     return true
@@ -230,10 +245,11 @@ final class FileViewerPaneController {
     teardownActivePreviewTab(discardInRuntime: true)
     releaseCurrentSecurityScope()
     isOpen = false
+    isPaneFocused = false
     items = []
     currentIndex = 0
     activeProfileID = nil
-    showQuickLookFindNotice = false
+    showFindUnavailableNotice = false
     state = .idle
   }
 
@@ -266,14 +282,15 @@ final class FileViewerPaneController {
   /// Opens the current file in its default macOS app.
   func openCurrentInDefaultApp() {
     guard let url = state.resolution?.url ?? currentItem?.url else { return }
-    _ = NSWorkspace.shared.open(url)
+    _ = openInDefaultAppHandler(url)
   }
 
-  /// Shows the Quick Look search/copy unavailable notice when `Cmd+F` is pressed on Office/iWork.
+  /// Handles `Cmd+F` when keyboard focus is inside the file viewer pane.
+  /// Keeps the pane open and displays a notice banner so the open file is never closed.
   @discardableResult
   func handleFindShortcut() -> Bool {
-    guard isOpen, case .quickLook = state else { return false }
-    showQuickLookFindNotice = true
+    guard isOpen, isPaneFocused else { return false }
+    showFindUnavailableNotice = true
     return true
   }
 
@@ -466,8 +483,11 @@ final class FileViewerPaneController {
     }
     if discardInRuntime {
       closingPreviewTabIDs.insert(tabID)
-      engine.events.router.forgetTab(identity, windowID: engine.windowID)
       engine.runtime.discardTabID(identity)
+      if engine.runtime.windowID(forTabID: identity) == nil {
+        closingPreviewTabIDs.remove(tabID)
+        engine.events.router.forgetTab(identity, windowID: engine.windowID)
+      }
     } else {
       engine.events.router.forgetTab(identity, windowID: engine.windowID)
     }
@@ -686,6 +706,9 @@ final class FileViewerPaneController {
 
   func handleTabClosed(tabID: UUID) -> Bool {
     if closingPreviewTabIDs.remove(tabID) != nil {
+      if let engine {
+        engine.events.router.forgetTab(tabID.uuidString, windowID: engine.windowID)
+      }
       return true
     }
     guard activePreviewTabID == tabID else { return false }
@@ -693,6 +716,9 @@ final class FileViewerPaneController {
     activePreviewTabID = nil
     isPreviewFullscreen = false
     isPictureInPictureActive = false
+    if let engine {
+      engine.events.router.forgetTab(tabID.uuidString, windowID: engine.windowID)
+    }
     return true
   }
 
@@ -719,7 +745,8 @@ final class FileViewerPaneController {
     activeProfileID = nil
     isPreviewFullscreen = false
     isPictureInPictureActive = false
-    showQuickLookFindNotice = false
+    isPaneFocused = false
+    showFindUnavailableNotice = false
     state = .idle
   }
 }

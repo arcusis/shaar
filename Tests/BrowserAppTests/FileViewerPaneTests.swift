@@ -247,12 +247,13 @@ struct FileViewerPaneTests {
     // Preview tab is NEVER activated in Chromium's tab strip.
     #expect(!runtime.activatedTabIDs.contains(activeID.uuidString))
 
-    // Closing the pane leaves 0 preview handles.
+    // Closing the pane leaves 0 preview handles and empties closingPreviewTabIDs (no leak).
     engine.fileViewerPane.close()
     let remainingPreviews = runtime.openedFileCalls.map(\.tabID).filter {
       runtime.windowID(forTabID: $0) != nil
     }
     #expect(remainingPreviews.isEmpty)
+    #expect(engine.fileViewerPane.closingPreviewTabIDs.isEmpty)
   }
 
   // MARK: - 5. Explicit previewTabID Event Routing
@@ -457,13 +458,17 @@ struct FileViewerPaneTests {
     #expect(store.session.selectedPage?.tab.url == outsideFile)
   }
 
-  // MARK: - 8. QuickLook autostarts == false & Cmd+F Notice
+  // MARK: - 8. QuickLook autostarts == false & Unified Cmd+F Routing
 
-  @Test func quickLookViewHasAutostartsDisabledAndCmdFShowsNotice() async throws {
+  @Test func commandFRoutesToPaneOnlyWhenPaneIsFocusedAndNeverClosesOpenFile() async throws {
     let dir = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
 
+    let pdfURL = try makeFile(in: dir, name: "doc.pdf", data: Data("%PDF-1.4\n%%EOF\n".utf8))
+    let txtURL = try makeFile(in: dir, name: "notes.txt", data: Data("hello".utf8))
+    let xmlURL = try makeFile(in: dir, name: "feed.xml", data: Data("<root/>".utf8))
     let docxURL = try makeFile(in: dir, name: "report.docx")
+
     let preview = QLPreviewView(frame: .zero, style: .normal) ?? QLPreviewView()
     preview.autostarts = false
     preview.shouldCloseWithWindow = false
@@ -479,19 +484,53 @@ struct FileViewerPaneTests {
     }
 
     #expect(store.showLibraryDrawer(.downloads))
-    let item = FileViewerItem(
-      id: "docx-1", url: docxURL, profileID: profileID, downloadsDirectory: dir)
-    engine.fileViewerPane.open(item, in: [item])
-    #expect(
-      await eventually {
-        if case .quickLook = engine.fileViewerPane.state { return true }
-        return false
-      })
-    #expect(!engine.fileViewerPane.showQuickLookFindNotice)
+
+    // Focused in pane: Cmd+F keeps PDF, text, xml, and docx open and shows notice (never pageFind).
+    let cases: [(String, URL)] = [
+      ("cmdf-pdf", pdfURL),
+      ("cmdf-txt", txtURL),
+      ("cmdf-xml", xmlURL),
+      ("cmdf-docx", docxURL),
+    ]
+    for (id, url) in cases {
+      let item = FileViewerItem(
+        id: id, url: url, profileID: profileID, downloadsDirectory: dir)
+      engine.fileViewerPane.open(item, in: [item])
+      #expect(
+        await eventually {
+          engine.fileViewerPane.state.item?.id == id
+            && {
+              if case .loading = engine.fileViewerPane.state { return false }
+              return true
+            }()
+        })
+      engine.fileViewerPane.isPaneFocused = true
+      #expect(!engine.fileViewerPane.showFindUnavailableNotice)
+      store.showPageFind()
+      #expect(engine.fileViewerPane.isOpen, "Expected pane to stay open on Cmd+F for \(id)")
+      #expect(store.pageFind == nil, "Expected pageFind not to open when pane is focused for \(id)")
+      #expect(
+        engine.fileViewerPane.showFindUnavailableNotice,
+        "Expected find notice banner when pane is focused for \(id)")
+    }
+
+    // Focus in Library search field (Library open, pane NOT focused): pane does not intercept Cmd+F.
+    let pdfItem = FileViewerItem(
+      id: "cmdf-search-field", url: pdfURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(pdfItem, in: [pdfItem])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+    engine.fileViewerPane.isPaneFocused = false
     store.showPageFind()
-    #expect(engine.fileViewerPane.isOpen)
-    #expect(store.pageFind == nil)
-    #expect(engine.fileViewerPane.showQuickLookFindNotice)
+    #expect(!engine.fileViewerPane.showFindUnavailableNotice)
+    #expect(store.pageFind != nil)
+
+    // Focus in page (Library closed, pane closed): Cmd+F opens pageFind normally.
+    store.dismissPageFind()
+    store.closeLibraryDrawer()
+    engine.fileViewerPane.isPaneFocused = false
+    store.showPageFind()
+    #expect(store.pageFind != nil)
+    #expect(!engine.fileViewerPane.showFindUnavailableNotice)
   }
 
   // MARK: - 9. Zero Network Requests & Zero Script Execution (.html, .svg, .xml, .md, .pdf, .docx)
@@ -736,13 +775,35 @@ struct FileViewerPaneTests {
     #expect(engine.fileViewerPane.activePreviewTabID == nil)
     #expect(runtime.tabOwners[previewID.uuidString] == nil)
 
-    // 2) While narrow (`canFitInWindow == false`), single click in Library opens visibly as a tab.
+    // 2) While narrow (`canFitInWindow == false`), single click in Library opens tab-eligible
+    // files visibly as a tab, and opens Quick Look / unsupported files (.docx, .zip) in their
+    // default app instead of feeding them to Chromium.
+    var openedInAppURLs: [URL] = []
+    engine.fileViewerPane.openInDefaultAppHandler = { url in
+      openedInAppURLs.append(url)
+      return true
+    }
+
     let tabsBefore = store.session.selectedSpace.tabs.count
     engine.fileViewerPane.open(item, in: [item])
     #expect(!engine.fileViewerPane.isOpen)
     #expect(engine.fileViewerPane.activePreviewTabID == nil)
     #expect(store.session.selectedSpace.tabs.count == tabsBefore + 1)
     #expect(store.session.selectedPage?.tab.url == mp4URL)
+    #expect(openedInAppURLs.isEmpty)
+
+    let docxURL = try makeFile(in: dir, name: "brief.docx")
+    let zipURL = try makeFile(in: dir, name: "bundle.zip")
+    let docxItem = FileViewerItem(
+      id: "narrow-docx", url: docxURL, profileID: profileID, downloadsDirectory: dir)
+    let zipItem = FileViewerItem(
+      id: "narrow-zip", url: zipURL, profileID: profileID, downloadsDirectory: dir)
+    let tabsAfterMP4 = store.session.selectedSpace.tabs.count
+    engine.fileViewerPane.open(docxItem, in: [docxItem, zipItem])
+    engine.fileViewerPane.open(zipItem, in: [docxItem, zipItem])
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(store.session.selectedSpace.tabs.count == tabsAfterMP4)
+    #expect(openedInAppURLs == [docxURL, zipURL])
 
     // 3) Re-enable wide window; entering HTML fullscreen closes the preview immediately.
     engine.fileViewerPane.updateHostVisibility(canFit: true, isVisible: true)
@@ -1293,4 +1354,6 @@ private final class FileViewerSpyRuntime: PageRuntimeStandIn {
   override func resolvePrintRequestID(_ requestID: String, accepted: Bool) {
     resolvedPrints[requestID] = accepted
   }
+
+  override func stopFinding(inTabID tabID: String) {}
 }

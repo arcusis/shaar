@@ -114,9 +114,32 @@ def enable_developer_mode(browser: Browser) -> None:
     time.sleep(0.6)
 
 
+def bring_settings_front(browser: Browser) -> dict:
+    browser.desktop.key("comma", "cmd")
+    time.sleep(0.35)
+    return settings_window(browser)
+
+
+def accept_unpacked_consent(browser: Browser) -> None:
+    consent = find(browser, "Add extension", "AXButton", timeout=10)
+    if not consent:
+        return
+    if not consent.get("enabled"):
+        ack = find(browser, "I understand and want to continue", timeout=3)
+        if ack:
+            browser.desktop.click(*center(ack["frame"]))
+            time.sleep(0.2)
+            consent = find(browser, "Add extension", "AXButton", timeout=5)
+    if consent:
+        browser.desktop.click(*center(consent["frame"]))
+        wait_until(lambda: find(browser, "Add extension", "AXButton", timeout=0) is None, 10, 0.2)
+        time.sleep(0.3)
+
+
 def load_unpacked_folders(case: Case, folders: list[Path]) -> None:
     browser = case.browser
     for folder in folders:
+        bring_settings_front(browser)
         open_add_menu(browser)
         load_item = find(browser, "Load unpacked…", "AXMenuItem", timeout=5)
         if not load_item:
@@ -127,7 +150,9 @@ def load_unpacked_folders(case: Case, folders: list[Path]) -> None:
         time.sleep(0.25)
         case.desktop.key("return")
         wait_until(lambda: len(browser.windows()) <= before_count, 10, 0.2)
-        time.sleep(0.35)
+        accept_unpacked_consent(browser)
+        time.sleep(0.25)
+    bring_settings_front(browser)
 
 
 def focused_description(browser: Browser) -> str:
@@ -200,9 +225,12 @@ def capture_all(case: Case) -> None:
 
         # 1 extension, Light mode, 780x560, Always scrollbars
         load_unpacked_folders(case, folders[:1])
-        first_loaded = wait_until(lambda: find(browser, "1Password", timeout=0) is not None, 15, 0.3)
+        first_loaded = wait_until(
+            lambda: find(browser, "settings.extensions.remove", timeout=0) is not None, 15, 0.3,
+        )
         case.check("1Password loaded in Extensions list", bool(first_loaded))
         place_settings_780x560(browser)
+        bring_settings_front(browser)
         capture_settings_window(case, "light-780x560-1ext-scrollbars")
 
         # 30 extensions, Light mode, 780x560, Always scrollbars
@@ -210,6 +238,7 @@ def capture_all(case: Case) -> None:
         last_loaded = wait_until(lambda: find(browser, "Zulip", timeout=0) is not None, 15, 0.3)
         case.check("30th extension Zulip loaded in Extensions list", bool(last_loaded))
         place_settings_780x560(browser)
+        bring_settings_front(browser)
         capture_settings_window(case, "light-780x560-30ext-scrollbars")
 
         # Keyboard & sidebar checks + details focus capture

@@ -7,8 +7,9 @@ import SwiftUI
 struct InspectorActionsView: View {
   @Bindable var model: InspectorModel
   @Binding var copyButtonFrame: CGRect
+  @FocusState private var searchFocused: Bool
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: 6) {
       HStack(spacing: 0) {
         Button {
           Task { await model.sourceActions.copyForAgent() }
@@ -19,17 +20,17 @@ struct InspectorActionsView: View {
               InspectorL10n.string(
                 model.aiCopy.busy || model.sourceActions.busy ? "Copying…" : "Send to Agent")
             )
-            .font(.system(size: 11, weight: .medium))
-          }.padding(.horizontal, 8).frame(height: 27)
+            .font(.system(size: 11, weight: .medium)).lineLimit(1)
+          }.padding(.horizontal, 7).frame(height: 26)
         }.buttonStyle(.plain).disabled(!model.aiCopy.canCopy || model.sourceActions.busy)
           .help(actionHelp("Copy full bundle to clipboard", command: .inspectorAgentCopy))
           .accessibilityHint(InspectorL10n.string("Copy full bundle to clipboard"))
-        Rectangle().fill(.primary.opacity(0.12)).frame(width: 0.5, height: 15)
+        Rectangle().fill(.primary.opacity(0.12)).frame(width: 0.5, height: 14)
         Button {
           model.presentation.copyMenuOpen.toggle()
         } label: {
           Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium))
-            .frame(width: 25, height: 27).contentShape(Rectangle())
+            .frame(width: 22, height: 26).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(model.aiCopy.busy || model.sourceActions.busy).help(
           InspectorL10n.string("Copy options")
         )
@@ -44,36 +45,73 @@ struct InspectorActionsView: View {
       } action: {
         copyButtonFrame = $0
       }
-      Spacer(minLength: 0)
+
+      searchField
+
       Menu {
         if let selection = model.selection {
-          Button(InspectorL10n.string("CSS selector")) {
-            model.copy(selection.css, label: "CSS selector")
+          Menu(InspectorL10n.string("Copy selector")) {
+            Button(InspectorL10n.string("CSS selector")) {
+              model.copy(selection.css, label: "CSS selector")
+            }
+            Button(InspectorL10n.string("Playwright locator")) {
+              model.copy(selection.playwright, label: "Playwright locator")
+            }
+            Button(InspectorL10n.string("XPath")) { model.copy(selection.xpath, label: "XPath") }
+            Button(InspectorL10n.string("JS path")) {
+              model.copy(selection.jsPath, label: "JS path")
+            }
           }
-          Button(InspectorL10n.string("Playwright locator")) {
-            model.copy(selection.playwright, label: "Playwright locator")
-          }
-          Button(InspectorL10n.string("XPath")) { model.copy(selection.xpath, label: "XPath") }
-          Button(InspectorL10n.string("JS path")) { model.copy(selection.jsPath, label: "JS path") }
+          Divider()
         }
+        Button(actionHelp("Open source", command: .inspectorSource)) {
+          Task { await model.sourceActions.open() }
+        }.disabled(!model.aiCopy.canCopy || model.sourceActions.busy)
+        Button(InspectorL10n.string("Save element at 2×")) {
+          Task { await model.styles.saveScreenshot() }
+        }.disabled(model.selection?.locked != true || model.aiCopy.busy)
       } label: {
-        Image(systemName: "curlybraces").font(.system(size: 11)).foregroundStyle(.secondary)
-          .frame(width: 22, height: 24).contentShape(Rectangle())
-      }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
-        .disabled(model.selection == nil || model.aiCopy.busy).help(
-          InspectorL10n.string("Copy selector")
-        )
-        .accessibilityLabel(InspectorL10n.string("Copy selector"))
-      InspectorIconButton(
-        actionHelp("Open source", command: .inspectorSource),
-        symbol: "arrow.up.forward.square"
-      ) {
-        Task { await model.sourceActions.open() }
-      }.disabled(!model.aiCopy.canCopy || model.sourceActions.busy)
-      InspectorIconButton(InspectorL10n.string("Save element at 2×"), symbol: "camera") {
-        Task { await model.styles.saveScreenshot() }
-      }.disabled(model.selection?.locked != true || model.aiCopy.busy)
+        Image(systemName: "ellipsis").font(.system(size: 11)).foregroundStyle(.secondary)
+          .frame(width: 24, height: 26).contentShape(Rectangle())
+      }
+      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+      .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 5))
+      .help(InspectorL10n.string("Element actions"))
+      .accessibilityLabel(InspectorL10n.string("Element actions"))
     }
+    .background {
+      Button("") { searchFocused = true }
+        .keyboardShortcut("f", modifiers: .command)
+        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+    }
+  }
+
+  private var searchField: some View {
+    HStack(spacing: 4) {
+      Image(systemName: "magnifyingglass").font(.system(size: 10)).foregroundStyle(.tertiary)
+      TextField(InspectorL10n.string("Search…"), text: Bindable(model.presentation).searchQuery)
+        .textFieldStyle(.plain)
+        .font(.system(size: 11))
+        .focused($searchFocused)
+        .accessibilityLabel(InspectorL10n.string("Search…"))
+      if model.presentation.isSearching {
+        Button {
+          model.presentation.searchQuery = ""
+        } label: {
+          Image(systemName: "xmark.circle.fill").font(.system(size: 10))
+            .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(InspectorL10n.string("Clear search"))
+      } else {
+        Text(verbatim: "⌘F").font(.system(size: 9, design: .monospaced))
+          .foregroundStyle(.tertiary)
+          .environment(\.layoutDirection, .leftToRight)
+      }
+    }
+    .padding(.horizontal, 6).frame(height: 26)
+    .frame(maxWidth: .infinity)
+    .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 5))
   }
 
   private func actionHelp(_ title: String, command: BrowserMenuCommand) -> String {

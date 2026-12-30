@@ -41,90 +41,43 @@ struct InspectorStylesView: View {
     _showComputed = State(initialValue: capture)
   }
 
+  private var forceStateSummary: String {
+    let active = InspectorPseudoForce.ordered(model.forcedPseudos)
+    if active.isEmpty { return InspectorL10n.string("None") }
+    return active.map { ":\($0)" }.joined(separator: " · ")
+  }
+
+  private var overridesSummary: String {
+    let count = model.diff.changes.count
+    if count == 0 { return "+ " + InspectorL10n.string("Add") }
+    return InspectorL10n.format("%@ active", arguments: [.string(String(count))])
+  }
+
+  private var computedSummary: String {
+    InspectorL10n.format("%@ properties", arguments: [.string(String(model.computed.count))])
+  }
+
+  private var matchedRuleTerms: [String] {
+    model.rules.flatMap { rule in
+      [rule.selector, rule.source] + rule.declarations.map { "\($0.name): \($0.value)" }
+    }
+  }
+
   var body: some View {
     ScrollViewReader { proxy in
       ScrollView {
         VStack(spacing: 0) {
           if inspector.selection?.locked == true {
-            InspectorPseudoForceControls(forced: model.forcedPseudos) { name in
-              Task { await model.togglePseudo(name) }
-            }
             if model.selectedID == inspector.selection?.id {
               if !model.diff.changes.isEmpty {
                 styleDiff
                 Divider()
               }
               InspectorSection(
-                InspectorL10n.string("Styles"), id: "Styles",
-                copy: { inspector.copy(model.css, label: "CSS") },
-                code: model.css
-              ) {
-                VStack(spacing: 2) {
-                  ForEach(model.exported) { row in
-                    InspectorProperty(row.name, value: row.value, copy: inspector.copy)
-                  }
-                }
-              }
-              InspectorSection(
-                InspectorL10n.string("Layout"), id: "Layout",
-                copy: { inspector.copy(layoutCSS, label: "layout") },
-                code: layoutCSS
-              ) {
-                VStack(spacing: 2) {
-                  ForEach(model.layout) { row in
-                    InspectorProperty(row.name, value: row.value, copy: inspector.copy)
-                  }
-                  if model.canOverlay {
-                    Toggle(
-                      InspectorL10n.format(
-                        "Show %@ overlay",
-                        arguments: [
-                          .string(
-                            InspectorL10n.string(
-                              model.layout.first?.value.contains("grid") == true ? "grid" : "flex"))
-                        ]),
-                      isOn: Binding(
-                        get: { model.overlay },
-                        set: { _ in Task { await model.toggleOverlay() } }
-                      )
-                    )
-                    .toggleStyle(.checkbox).font(.system(size: 11)).padding(.top, 8)
-                  }
-                }
-              }
-              InspectorSection(InspectorL10n.string("Element overrides"), id: "Element overrides") {
-                VStack(alignment: .leading, spacing: 9) {
-                  HStack(spacing: 6) {
-                    TextField(InspectorL10n.string("property"), text: $property)
-                      .frame(width: 104).accessibilityLabel(InspectorL10n.string("CSS property"))
-                      .environment(\.layoutDirection, .leftToRight)
-                    Text(":").foregroundStyle(.secondary)
-                    TextField(InspectorL10n.string("value"), text: $value).accessibilityLabel(
-                      InspectorL10n.string("CSS value")
-                    )
-                    .environment(\.layoutDirection, .leftToRight)
-                  }.environment(\.layoutDirection, .leftToRight)
-                    .font(.system(size: 11, design: .monospaced)).textFieldStyle(.roundedBorder)
-                    .onSubmit(apply)
-                  HStack {
-                    Toggle("!important", isOn: $important).toggleStyle(.checkbox)
-                      .font(.system(size: 11, design: .monospaced))
-                    Spacer()
-                    Button(InspectorL10n.string("Undo"), systemImage: "arrow.uturn.backward") {
-                      Task { await model.undo() }
-                    }
-                    .disabled(model.undoDepth == 0 || model.busy)
-                    Button(InspectorL10n.string("Apply"), action: apply).disabled(
-                      property.isEmpty || model.busy)
-                  }.controlSize(.small).font(.system(size: 11))
-                  InspectorL10n.text(
-                    "Applies to this element until reload. Empty value removes the override."
-                  )
-                  .font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-              }
-              InspectorSection(
                 InspectorL10n.string("Matched rules"), id: "Matched rules",
+                summary: InspectorL10n.format(
+                  "%@ rules", arguments: [.string(String(model.rules.count))]),
+                searchTerms: matchedRuleTerms,
                 copy: { inspector.copy(matchedCSS, label: "matched rules") },
                 code: matchedCSS
               ) {
@@ -179,27 +132,72 @@ struct InspectorStylesView: View {
                 }
               }
               InspectorSection(
+                InspectorL10n.string("Styles"), id: "Styles",
+                summary: InspectorL10n.format(
+                  "%@ properties", arguments: [.string(String(model.exported.count))]),
+                searchTerms: model.exported.map { "\($0.name): \($0.value)" },
+                copy: { inspector.copy(model.css, label: "CSS") },
+                code: model.css
+              ) {
+                VStack(spacing: 2) {
+                  ForEach(model.exported) { row in
+                    InspectorProperty(row.name, value: row.value, copy: inspector.copy)
+                  }
+                }
+              }
+              InspectorSection(
+                InspectorL10n.string("Force state"), id: "Force state",
+                summary: forceStateSummary,
+                searchTerms: InspectorPseudoForce.names.map { ":\($0)" }
+              ) {
+                InspectorPseudoForceControls(forced: model.forcedPseudos, showHeading: false) {
+                  name in
+                  Task { await model.togglePseudo(name) }
+                }
+              }
+              InspectorSection(
+                InspectorL10n.string("Element overrides"), id: "Element overrides",
+                summary: overridesSummary,
+                searchTerms: ["override", "important", "inline"]
+                  + model.diff.changes.map { "\($0.property): \($0.after)" }
+              ) {
+                VStack(alignment: .leading, spacing: 9) {
+                  HStack(spacing: 6) {
+                    TextField(InspectorL10n.string("property"), text: $property)
+                      .frame(width: 104).accessibilityLabel(InspectorL10n.string("CSS property"))
+                      .environment(\.layoutDirection, .leftToRight)
+                    Text(":").foregroundStyle(.secondary)
+                    TextField(InspectorL10n.string("value"), text: $value).accessibilityLabel(
+                      InspectorL10n.string("CSS value")
+                    )
+                    .environment(\.layoutDirection, .leftToRight)
+                  }.environment(\.layoutDirection, .leftToRight)
+                    .font(.system(size: 11, design: .monospaced)).textFieldStyle(.roundedBorder)
+                    .onSubmit(apply)
+                  HStack {
+                    Toggle("!important", isOn: $important).toggleStyle(.checkbox)
+                      .font(.system(size: 11, design: .monospaced))
+                    Spacer()
+                    Button(InspectorL10n.string("Undo"), systemImage: "arrow.uturn.backward") {
+                      Task { await model.undo() }
+                    }
+                    .disabled(model.undoDepth == 0 || model.busy)
+                    Button(InspectorL10n.string("Apply"), action: apply).disabled(
+                      property.isEmpty || model.busy)
+                  }.controlSize(.small).font(.system(size: 11))
+                  InspectorL10n.text(
+                    "Applies to this element until reload. Empty value removes the override."
+                  )
+                  .font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+              }
+              InspectorSection(
                 InspectorL10n.string("Computed values"), id: "Computed values",
+                summary: computedSummary,
+                searchTerms: model.computed.map { "\($0.name): \($0.value)" },
                 copy: { inspector.copy(model.css, label: "CSS") }, code: model.css
               ) {
                 computedProperties(proxy)
-              }
-              InspectorSection(InspectorL10n.string("Tools"), id: "Tools") {
-                VStack(alignment: .leading, spacing: 10) {
-                  Button(InspectorL10n.string("Save element at 2×"), systemImage: "camera") {
-                    Task { await model.saveScreenshot() }
-                  }.controlSize(.small).font(.system(size: 11))
-                  Label(
-                    InspectorL10n.string("Hold Option over another element to measure."),
-                    systemImage: "ruler"
-                  )
-                  .font(.system(size: 11)).foregroundStyle(.secondary)
-                  .help(
-                    InspectorL10n.string(
-                      "Shows horizontal and vertical gaps; overlapping elements show leading-edge offsets."
-                    )
-                  )
-                }
               }
             } else {
               ProgressView(InspectorL10n.string("Reading styles…")).controlSize(.small).font(
@@ -535,7 +533,11 @@ struct InspectorStylesView: View {
         Spacer()
       }.controlSize(.small).font(.system(size: 11)).disabled(model.computed.isEmpty)
       DisclosureGroup(
-        InspectorL10n.string("All computed properties"), isExpanded: $showComputed
+        InspectorL10n.string("All computed properties"),
+        isExpanded: Binding(
+          get: { showComputed || inspector.presentation.isSearching },
+          set: { showComputed = $0 }
+        )
       ) {
         VStack(alignment: .leading, spacing: 3) {
           TextField(InspectorL10n.string("Filter properties"), text: $model.filter)
@@ -551,10 +553,11 @@ struct InspectorStylesView: View {
   }
 
   private var visibleComputed: [InspectorDeclaration] {
-    model.computed.filter { row in
-      model.filter.isEmpty
-        || row.name.localizedCaseInsensitiveContains(model.filter)
-        || row.value.localizedCaseInsensitiveContains(model.filter)
+    let query = model.filter.isEmpty ? inspector.presentation.trimmedSearchQuery : model.filter
+    return model.computed.filter { row in
+      query.isEmpty
+        || row.name.localizedCaseInsensitiveContains(query)
+        || row.value.localizedCaseInsensitiveContains(query)
     }
   }
 
@@ -599,9 +602,6 @@ struct InspectorStylesView: View {
     return source.components(separatedBy: "/").last ?? source
   }
 
-  private var layoutCSS: String {
-    model.layout.map { "\($0.name): \($0.value);" }.joined(separator: "\n")
-  }
   private var matchedCSS: String {
     model.rules.map { rule in
       let source = rule.source.replacingOccurrences(of: "*/", with: "* /")

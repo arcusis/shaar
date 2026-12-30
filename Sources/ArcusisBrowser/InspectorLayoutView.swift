@@ -8,8 +8,18 @@ struct InspectorLayoutSection: View {
   @Bindable var model: InspectorLayoutModel
   let generation: Int
 
+  private var summary: String {
+    if model.containers.isEmpty { return InspectorL10n.string("None") }
+    return InspectorL10n.format(
+      "%@ containers", arguments: [.string(String(model.containers.count))])
+  }
+
   var body: some View {
-    InspectorSection(InspectorL10n.string("Flex and grid"), id: "Flex and grid") {
+    InspectorSection(
+      InspectorL10n.string("Flex and grid"), id: "Flex and grid",
+      summary: summary,
+      searchTerms: model.containers.map { "\($0.title) \($0.kind.rawValue)" } + ["flex", "grid"]
+    ) {
       VStack(alignment: .leading, spacing: 6) {
         if model.containers.isEmpty {
           Text(InspectorL10n.string("No flex or grid containers"))

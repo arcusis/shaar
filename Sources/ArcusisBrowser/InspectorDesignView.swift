@@ -43,29 +43,54 @@ struct InspectorDesignView: View {
     }
   }
 
+  private var sizeValue: String {
+    "\(InspectorColor.number(selection.box.width.rounded())) × \(InspectorColor.number(selection.box.height.rounded())) px"
+  }
+  private var paddingValue: String {
+    InspectorSearch.compactEdges(selection.box.padding)
+  }
+  private var fontName: String {
+    selection.renderedFonts.isEmpty
+      ? selection.typography.family : selection.renderedFonts.joined(separator: ", ")
+  }
+  private var overlaysSummary: String {
+    let activeCount =
+      model.details.overlays.layers.count
+      + (model.details.overlays.panel == nil ? 0 : 1)
+    if activeCount == 0 { return InspectorL10n.string("Off") }
+    return InspectorL10n.format("%@ active", arguments: [.string(String(activeCount))])
+  }
+
   var body: some View {
     ScrollView {
       VStack(spacing: 0) {
         InspectorSection(
           InspectorL10n.string("Layout"), id: "Layout",
+          searchTerms: [
+            selection.display.map { "display \($0)" },
+            "size \(sizeValue)",
+            "padding \(paddingValue)",
+            "margin \(InspectorSearch.compactEdges(selection.box.margin))",
+            "border \(InspectorSearch.compactEdges(selection.box.border))",
+          ].compactMap { $0 },
           copy: { model.copy(layoutCSS, label: "layout") },
           code: layoutCSS
         ) {
-          VStack(spacing: 7) {
-            if let display = selection.display { displayRow(display) }
-            HStack(spacing: 12) {
+          VStack(spacing: 2) {
+            if let display = selection.display {
               InspectorProperty(
-                InspectorL10n.string("Width"),
-                value: InspectorColor.number(selection.box.width.rounded()) + "px"
-              ) { model.copy($0, label: "width") }
-              InspectorProperty(
-                InspectorL10n.string("Height"),
-                value: InspectorColor.number(selection.box.height.rounded()) + "px"
-              ) { model.copy($0, label: "height") }
+                InspectorL10n.string("Display"), value: display
+              ) { model.copy($0, label: "display") }
             }
+            InspectorProperty(
+              InspectorL10n.string("Size"), value: sizeValue
+            ) { model.copy($0, label: "size") }
+            InspectorProperty(
+              InspectorL10n.string("Padding"), value: paddingValue
+            ) { model.copy($0, label: "padding") }
             InspectorBoxModel(box: selection.box, edit: boxEdit) { region, index, active in
               model.highlightEdge(region, index, active: active)
-            }.padding(.top, 3)
+            }.padding(.top, 6)
             if let failure = model.styles.failure {
               Text(InspectorL10n.display(failure)).font(.system(size: 11)).foregroundStyle(
                 .secondary
@@ -74,30 +99,42 @@ struct InspectorDesignView: View {
             }
           }
         }
-        InspectorLayoutSection(model: model.layout, generation: model.documentGeneration)
         if !selection.typography.preview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           InspectorSection(
             InspectorL10n.string("Typography"), id: "Typography",
+            searchTerms: [
+              "font \(fontName)",
+              "size \(selection.typography.size)",
+              "weight \(selection.typography.weight)",
+              "line height \(selection.typography.lineHeight)",
+              "letter spacing \(selection.typography.letterSpacing)",
+              selection.typography.preview,
+            ],
             copy: { model.copy(typographyCSS, label: "typography") },
             code: typographyCSS
           ) {
-            VStack(spacing: 8) {
+            VStack(spacing: 4) {
               Text(selection.typography.preview)
-                .font(.custom(previewFont, size: 18).weight(previewWeight)).lineLimit(2)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).padding(8)
+                .font(.custom(previewFont, size: 16).weight(previewWeight)).lineLimit(2)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading).padding(8)
                 .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 5))
-              LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading,
-                spacing: 7
-              ) {
-                field(
-                  "Font",
-                  value: selection.renderedFonts.isEmpty
-                    ? selection.typography.family : selection.renderedFonts.joined(separator: ", "))
-                field("Weight", value: selection.typography.weight)
-                field("Size", value: selection.typography.size)
-                field("Line height", value: selection.typography.lineHeight)
-                field("Letter spacing", value: selection.typography.letterSpacing)
+                .padding(.bottom, 4)
+              InspectorProperty(InspectorL10n.string("Font"), value: fontName) {
+                model.copy($0, label: "Font")
+              }
+              InspectorProperty(
+                InspectorL10n.string("Size / Weight"),
+                value: "\(selection.typography.size) · \(selection.typography.weight)"
+              ) { model.copy($0, label: "Size / Weight") }
+              InspectorProperty(
+                InspectorL10n.string("Line height"), value: selection.typography.lineHeight
+              ) { model.copy($0, label: "Line height") }
+              if selection.typography.letterSpacing != "normal",
+                selection.typography.letterSpacing != "0px"
+              {
+                InspectorProperty(
+                  InspectorL10n.string("Letter spacing"), value: selection.typography.letterSpacing
+                ) { model.copy($0, label: "Letter spacing") }
               }
             }
           }
@@ -105,22 +142,33 @@ struct InspectorDesignView: View {
         if !selection.colors.isEmpty {
           InspectorSection(
             InspectorL10n.string("Colors"), id: "Colors",
+            searchTerms: selection.colors.map {
+              "\(InspectorL10n.display($0.label)) \($0.value.formatted(model.colorFormat))"
+            } + ["contrast"],
             copy: { model.copy(colorsCSS, label: "colors") },
             code: colorsCSS,
             format: $model.colorFormat
           ) {
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
               ForEach(selection.colors) { swatch in
                 InspectorSwatch(swatch: swatch, format: model.colorFormat) {
                   model.copy($0, label: "color")
                 }
               }
               if !selection.typography.preview.isEmpty {
-                Divider().padding(.vertical, 7)
-                InspectorContrastLine(selection: selection)
+                InspectorContrastLine(selection: selection).padding(.top, 4)
               }
             }
           }
+        }
+        InspectorLayoutSection(model: model.layout, generation: model.documentGeneration)
+        InspectorSection(
+          InspectorDetailsL10n.string("Visual overlays"), id: "Visual overlays",
+          summary: overlaysSummary,
+          searchTerms: InspectorOverlayTool.allCases.map(\.title)
+        ) {
+          InspectorOverlayControls(inspector: model, model: model.details.overlays)
+            .padding(.horizontal, -12).padding(.vertical, -8)
         }
       }
     }.scrollBounceBehavior(.basedOnSize)
@@ -147,46 +195,4 @@ struct InspectorDesignView: View {
     default: return .black
     }
   }
-
-  private func field(_ title: String, value: String) -> some View {
-    Button {
-      model.copy(value, label: title)
-    } label: {
-      VStack(alignment: .leading, spacing: 4) {
-        InspectorL10n.text(title).font(.system(size: 10)).foregroundStyle(.secondary)
-        Text(value).environment(\.layoutDirection, .leftToRight).font(
-          .system(size: 11, design: .monospaced)
-        ).lineLimit(1).truncationMode(
-          .middle
-        )
-        .frame(maxWidth: .infinity, alignment: .leading)
-      }.padding(.horizontal, 8).padding(.vertical, 6)
-        .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 4))
-    }.buttonStyle(.plain).help(
-      InspectorL10n.format("Copy %@", arguments: [.string(InspectorL10n.string(title))]) + ": "
-        + value)
-  }
-
-  private func displayRow(_ display: String) -> some View {
-    HStack(spacing: 8) {
-      Text(InspectorL10n.string("Display")).font(.system(size: 11)).foregroundStyle(.secondary)
-      Spacer(minLength: 0)
-      HStack(spacing: 1) {
-        ForEach(
-          ["block", "flex", "grid"]
-            + (["block", "flex", "grid"].contains(display) ? [] : [display]), id: \.self
-        ) { value in
-          Text(value.replacingOccurrences(of: "-", with: " ").capitalized)
-            .font(.system(size: 10, weight: value == display ? .medium : .regular))
-            .foregroundStyle(value == display ? .primary : .tertiary)
-            .padding(.horizontal, 6).frame(height: 22)
-            .background(
-              value == display ? Color(nsColor: .controlBackgroundColor) : .clear,
-              in: RoundedRectangle(cornerRadius: 3))
-        }
-      }.padding(2).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 4))
-        .help("display: " + display)
-    }
-  }
-
 }

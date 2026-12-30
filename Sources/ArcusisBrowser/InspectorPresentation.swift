@@ -35,10 +35,35 @@ struct SystemInspectorToastScheduler: InspectorToastScheduling {
 }
 
 @MainActor @Observable final class InspectorPresentation {
-  var collapsedSections: Set<String> = ["Code:Layout", "Code:Element overrides", "Code:Tools"]
-  var codeSections: Set<String> = ["Code:Styles"]
+  static let defaultCollapsedSections: Set<String> = [
+    "Design:Flex and grid",
+    "Design:Visual overlays",
+    "Code:Force state",
+    "Code:Element overrides",
+    "Code:Computed values",
+    "Component:State",
+    "Component:Hook state slots",
+    "A11y:ARIA attributes",
+    "A11y:Checks",
+    "A11y:Accessibility audit",
+    "Assets:SVG",
+    "Assets:Fonts",
+  ]
+
+  var collapsedSections: Set<String> = InspectorPresentation.defaultCollapsedSections
+  var codeSections: Set<String> = []
+  var showCodeView = false
+  var searchQuery = ""
   var copyMenuOpen = false
   private(set) var toast: String?
+
+  var trimmedSearchQuery: String {
+    searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  var isSearching: Bool {
+    !trimmedSearchQuery.isEmpty
+  }
   @ObservationIgnored private let toastScheduler: any InspectorToastScheduling
   @ObservationIgnored private var toastTimeout: (any InspectorToastCancellation)?
   @ObservationIgnored private var toastGeneration = 0
@@ -62,6 +87,7 @@ struct SystemInspectorToastScheduler: InspectorToastScheduling {
 
   func dismiss() {
     copyMenuOpen = false
+    searchQuery = ""
     toastGeneration += 1
     toastTimeout?.cancel()
     toastTimeout = nil

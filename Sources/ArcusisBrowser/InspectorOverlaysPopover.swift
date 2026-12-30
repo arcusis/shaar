@@ -7,28 +7,37 @@ import SwiftUI
 struct InspectorOverlayControls: View {
   let inspector: InspectorModel
   let model: InspectorOverlayModel
+  var showTrigger = true
   @State private var presented = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     VStack(alignment: .leading, spacing: 7) {
-      HStack {
-        Button(InspectorDetailsL10n.string("Visual overlays"), systemImage: "square.2.layers.3d") {
-          presented.toggle()
-        }
-        .buttonStyle(.glass)
-        .popover(isPresented: $presented) {
-          InspectorOverlaysPopover(inspector: inspector, model: model) { presented = false }
-            .inspectorLocalization()
-        }
-        if model.busy {
-          ProgressView().accessibilityLabel(InspectorDetailsL10n.text("Reading details…"))
-        }
-        Spacer()
-        if inspector.details.coverage.recording && model.panel != .coverage {
-          Button(InspectorDetailsL10n.string("Recording"), systemImage: "record.circle") {
-            Task { await model.toggle(.coverage) }
-          }.foregroundStyle(.red)
+      if showTrigger || model.busy
+        || (inspector.details.coverage.recording && model.panel != .coverage)
+      {
+        HStack {
+          if showTrigger {
+            Button(
+              InspectorDetailsL10n.string("Visual overlays"), systemImage: "square.2.layers.3d"
+            ) {
+              presented.toggle()
+            }
+            .buttonStyle(.glass)
+            .popover(isPresented: $presented) {
+              InspectorOverlaysPopover(inspector: inspector, model: model) { presented = false }
+                .inspectorLocalization()
+            }
+          }
+          if model.busy {
+            ProgressView().accessibilityLabel(InspectorDetailsL10n.text("Reading details…"))
+          }
+          Spacer()
+          if inspector.details.coverage.recording && model.panel != .coverage {
+            Button(InspectorDetailsL10n.string("Recording"), systemImage: "record.circle") {
+              Task { await model.toggle(.coverage) }
+            }.foregroundStyle(.red)
+          }
         }
       }
       if let failure = model.failure {

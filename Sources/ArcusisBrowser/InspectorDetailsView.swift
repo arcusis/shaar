@@ -14,17 +14,22 @@ struct InspectorDetailsView: View {
   @Bindable var inspector: InspectorModel
   @Bindable var model: InspectorDetailsModel
 
+  private var hasActiveOverlayOutput: Bool {
+    !model.overlays.layers.isEmpty || model.overlays.failure != nil
+      || (inspector.details.coverage.recording && model.overlays.panel != .coverage)
+  }
+
   var body: some View {
     ScrollView {
       VStack(spacing: 0) {
-        InspectorOverlayControls(inspector: inspector, model: model.overlays)
+        if hasActiveOverlayOutput {
+          InspectorOverlayControls(inspector: inspector, model: model.overlays, showTrigger: false)
+          Divider()
+        }
         if model.overlays.panel == .listeners {
           InspectorEventListenersView(inspector: inspector, model: model.listeners)
         } else if model.overlays.panel == .coverage {
           InspectorCoverageView(model: model.coverage, isPrivate: inspector.isPrivate)
-        }
-        if inspector.tab == .accessibility {
-          InspectorAuditView(model: model.audit, inspector: inspector)
         }
         if inspector.selection?.locked != true {
           InspectorDetailsL10n.text("Click an element to lock its details.").font(.system(size: 12))
@@ -39,6 +44,9 @@ struct InspectorDetailsView: View {
           case .assets: assets
           default: EmptyView()
           }
+        }
+        if inspector.tab == .accessibility {
+          InspectorAuditView(model: model.audit, inspector: inspector)
         }
         if let failure = model.failure {
           Text(failure).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -59,7 +67,9 @@ struct InspectorDetailsView: View {
     if let tree = model.tree, let framework = tree.framework {
       InspectorSection(
         InspectorDetailsL10n.format(
-          "%1$@ components", arguments: [.string(framework)])
+          "%1$@ components", arguments: [.string(framework)]),
+        id: "Components",
+        searchTerms: tree.nodes.map(\.name)
       ) {
         OutlineGroup(branches(tree.nodes, parent: nil), children: \.children) { branch in
           Button {
@@ -97,7 +107,10 @@ struct InspectorDetailsView: View {
         }
       }
       if let data = model.component {
-        InspectorSection(data.name) {
+        InspectorSection(
+          data.name, id: "Component meta",
+          searchTerms: [data.name, data.source].compactMap { $0 }
+        ) {
           VStack(alignment: .leading, spacing: 10) {
             if let source = data.source {
               InspectorProperty(
@@ -124,20 +137,22 @@ struct InspectorDetailsView: View {
         }
         if data.props != "null" {
           InspectorJSONSection(
-            title: InspectorDetailsL10n.string("Props"), json: data.props, copy: inspector.copy)
+            title: InspectorDetailsL10n.string("Props"), id: "Props", json: data.props,
+            copy: inspector.copy)
         }
         if data.state != "null" {
           InspectorJSONSection(
-            title: InspectorDetailsL10n.string("State"), json: data.state, copy: inspector.copy)
+            title: InspectorDetailsL10n.string("State"), id: "State", json: data.state,
+            copy: inspector.copy)
         }
         if data.hooks != "null" {
           InspectorJSONSection(
-            title: InspectorDetailsL10n.string("Hook state slots"), json: data.hooks,
-            copy: inspector.copy)
+            title: InspectorDetailsL10n.string("Hook state slots"), id: "Hook state slots",
+            json: data.hooks, copy: inspector.copy)
         }
       }
     } else {
-      InspectorSection(InspectorDetailsL10n.string("Component data")) {
+      InspectorSection(InspectorDetailsL10n.string("Component data"), id: "Component data") {
         InspectorDetailsL10n.text("No framework component metadata is exposed for this element.")
           .font(.system(size: 12)).foregroundStyle(.secondary)
         InspectorDetailsL10n.text(
@@ -156,7 +171,14 @@ struct InspectorDetailsView: View {
 
   @ViewBuilder private var accessibility: some View {
     if let data = model.accessibility {
-      InspectorSection(InspectorDetailsL10n.string("Accessibility")) {
+      InspectorSection(
+        InspectorDetailsL10n.string("Accessibility"), id: "Accessibility",
+        searchTerms: [
+          "role \(data.role)",
+          "name \(data.name)",
+          "tab order \(data.tabOrder.map { "\($0) · document" } ?? "Not in sequential order")",
+        ] + data.properties.map { "\($0.name) \($0.value)" }
+      ) {
         VStack(spacing: 2) {
           InspectorProperty(
             InspectorDetailsL10n.string("Role"),
@@ -206,7 +228,13 @@ struct InspectorDetailsView: View {
           }
         }
       }
-      InspectorSection(InspectorDetailsL10n.string("ARIA attributes")) {
+      InspectorSection(
+        InspectorDetailsL10n.string("ARIA attributes"), id: "ARIA attributes",
+        summary: data.aria.isEmpty
+          ? InspectorL10n.string("None")
+          : InspectorL10n.format("%@ attributes", arguments: [.string(String(data.aria.count))]),
+        searchTerms: data.aria.map { "\($0.name): \($0.value)" }
+      ) {
         if data.aria.isEmpty {
           InspectorDetailsL10n.text("No ARIA attributes").font(.system(size: 11))
             .foregroundStyle(.secondary)
@@ -218,7 +246,13 @@ struct InspectorDetailsView: View {
           }
         }
       }
-      InspectorSection(InspectorDetailsL10n.string("Checks")) {
+      InspectorSection(
+        InspectorDetailsL10n.string("Checks"), id: "Checks",
+        summary: data.warnings.isEmpty
+          ? InspectorL10n.string("None")
+          : InspectorL10n.format("%@ warnings", arguments: [.string(String(data.warnings.count))]),
+        searchTerms: data.warnings
+      ) {
         VStack(alignment: .leading, spacing: 10) {
           if data.warnings.isEmpty {
             Label(
@@ -243,7 +277,12 @@ struct InspectorDetailsView: View {
 
   @ViewBuilder private var assets: some View {
     if let data = model.assets {
-      InspectorSection(InspectorDetailsL10n.string("Images")) {
+      InspectorSection(
+        InspectorDetailsL10n.string("Images"), id: "Images",
+        summary: data.images.isEmpty
+          ? InspectorL10n.string("None") : String(data.images.count),
+        searchTerms: data.images.map { "\($0.url) \($0.mime ?? "")" }
+      ) {
         if data.images.isEmpty {
           InspectorDetailsL10n.text("No images in this selection").font(.system(size: 11))
             .foregroundStyle(.secondary)
@@ -302,7 +341,11 @@ struct InspectorDetailsView: View {
         }
       }
       if let svg = data.svg {
-        InspectorSection(InspectorDetailsL10n.string("SVG")) {
+        InspectorSection(
+          InspectorDetailsL10n.string("SVG"), id: "SVG",
+          summary: InspectorDetailsL10n.plural("%d bytes of markup", count: svg.utf8.count),
+          searchTerms: [svg]
+        ) {
           VStack(alignment: .leading, spacing: 10) {
             Text(InspectorDetailsL10n.plural("%d bytes of markup", count: svg.utf8.count)).font(
               .system(size: 11, design: .monospaced)
@@ -318,7 +361,15 @@ struct InspectorDetailsView: View {
           }
         }
       }
-      InspectorSection(InspectorDetailsL10n.string("Fonts")) {
+      let fontCount = max(data.fonts.count, inspector.selection?.pageFonts.count ?? 0)
+      InspectorSection(
+        InspectorDetailsL10n.string("Fonts"), id: "Fonts",
+        summary: fontCount == 0
+          ? InspectorL10n.string("None")
+          : InspectorL10n.format("%@ fonts", arguments: [.string(String(fontCount))]),
+        searchTerms: (inspector.selection?.pageFonts ?? [])
+          + data.fonts.map { "\($0.url) \($0.mime)" }
+      ) {
         VStack(alignment: .leading, spacing: 10) {
           Text(
             inspector.selection?.pageFonts.joined(separator: " · ") ?? ""
@@ -370,16 +421,23 @@ struct InspectorDetailsView: View {
 
 private struct InspectorJSONSection: View {
   let title: String
+  let id: String
   let json: String
   let copy: (String) -> Void
+  private var lineCount: Int { json.split(separator: "\n").count }
   var body: some View {
-    InspectorSection(title, copy: copyValue) {
+    InspectorSection(
+      title, id: id,
+      summary: InspectorL10n.format("%@ lines", arguments: [.string(String(lineCount))]),
+      searchTerms: [json],
+      copy: copyValue
+    ) {
       VStack(alignment: .leading, spacing: 8) {
         Text(json).environment(\.layoutDirection, .leftToRight).font(
           .system(size: 11, design: .monospaced)
         ).textSelection(.enabled)
           .lineLimit(20).frame(maxWidth: .infinity, alignment: .leading)
-        if json.split(separator: "\n").count > 20 {
+        if lineCount > 20 {
           InspectorDetailsL10n.text(
             "Preview limited to 20 lines; Copy includes the bounded snapshot."
           )

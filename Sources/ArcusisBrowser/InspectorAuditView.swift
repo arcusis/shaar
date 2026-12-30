@@ -12,8 +12,26 @@ struct InspectorAuditView: View {
 
   private let impacts = ["critical", "serious", "moderate", "minor", "unknown"]
 
+  private var summary: String {
+    guard let report = model.report else { return InspectorL10n.string("Not run") }
+    return InspectorDetailsL10n.format(
+      "%1$@ violations · %2$@ elements",
+      arguments: [
+        .string(String(report.violations)), .string(String(report.findings.count)),
+      ])
+  }
+
+  private var searchTerms: [String] {
+    (model.report?.findings.map { "\($0.title) \($0.ruleID) \($0.target)" } ?? [])
+      + ["axe", "focus order", "violations"]
+  }
+
   var body: some View {
-    InspectorSection(InspectorDetailsL10n.string("Accessibility audit")) {
+    InspectorSection(
+      InspectorDetailsL10n.string("Accessibility audit"), id: "Accessibility audit",
+      summary: summary,
+      searchTerms: searchTerms
+    ) {
       VStack(alignment: .leading, spacing: 8) {
         scopePicker
         runControls

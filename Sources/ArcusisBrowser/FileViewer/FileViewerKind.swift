@@ -87,7 +87,23 @@ enum FileViewerKind {
   static let quickLookExtensions: Set<String> = officeAndIWorkExtensions.union(
     quickLookMediaExtensions)
 
-  /// Pure extension lookup for the shared viewer table.
+  /// Known archive, installer, and binary extensions that Chromium cannot render and would
+  /// trigger a download loop for when opened as a `file://` tab. Unknown and extensionless files
+  /// are intentionally excluded so Chromium keeps rendering them as in 0.3.7.
+  static let downloadTriggerExtensions: Set<String> = [
+    "zip", "dmg", "pkg", "mpkg", "tar", "gz", "gzip", "tgz",
+    "bz2", "tbz", "tbz2", "xz", "txz", "zst", "7z", "rar", "cab",
+    "iso", "img", "cdr", "sparseimage", "sparsebundle",
+    "exe", "msi", "deb", "rpm", "apk", "ipa", "jar", "war", "ear",
+    "bin", "dll", "so", "dylib", "crx", "xpi",
+    "psd", "ai", "sketch", "fig", "blend",
+    "sqlite", "sqlite3", "db",
+    "ttf", "otf", "woff", "woff2",
+    "torrent", "epub", "mobi",
+  ]
+
+  /// Pure extension lookup for the shared viewer table. For `.ts`, callers must still
+  /// verify UTF-8 content off the main thread so binary MPEG-TS never enters Quick Look.
   static func baseEngine(forExtension rawExtension: String) -> FileViewerEngine {
     let ext = rawExtension.lowercased()
     if activeWebDocumentExtensions.contains(ext) { return .message(.activeWebDocument) }
@@ -123,10 +139,26 @@ enum FileViewerKind {
     return .revealInFinder
   }
 
-  /// Size cap in bytes for a given extension, or `nil` when no cap applies.
-  static func sizeLimitBytes(forExtension rawExtension: String) -> Int64? {
+  /// Quick Look extensions routed to the native viewer in normal browser tabs.
+  /// `.svg` stays in Chromium for normal tabs (unlike the Library preview pane).
+  static let tabQuickLookExtensions: Set<String> = officeAndIWorkExtensions.union(["heic", "mov"])
+
+  /// Extension lookup for normal browser tabs. Only Quick Look formats (Office, iWork, CSV, HEIC,
+  /// MOV) and known download-triggering archives/installers/binaries route to the native viewer;
+  /// everything else (including unknown and extensionless files) stays in Chromium.
+  static func tabBaseEngine(forExtension rawExtension: String) -> FileViewerEngine {
     let ext = rawExtension.lowercased()
-    if textCappedExtensions.contains(ext) { return textSizeLimitBytes }
+    if tabQuickLookExtensions.contains(ext) { return .quickLook }
+    if downloadTriggerExtensions.contains(ext) { return .message(.unsupported) }
+    return .chromium
+  }
+
+  /// Size cap in bytes for a given extension, or `nil` when no cap applies.
+  static func sizeLimitBytes(
+    forExtension rawExtension: String, applyTextSizeLimit: Bool = true
+  ) -> Int64? {
+    let ext = rawExtension.lowercased()
+    if applyTextSizeLimit, textCappedExtensions.contains(ext) { return textSizeLimitBytes }
     if officeAndIWorkExtensions.contains(ext) { return officeSizeLimitBytes }
     return nil
   }
@@ -152,6 +184,7 @@ enum FileViewerKind {
   /// and default app name strictly off the main actor.
   @concurrent static func resolve(
     _ url: URL,
+    applyTextSizeLimit: Bool = true,
     defaultAppNameProvider: @Sendable (URL) -> String? = FileViewerKind.defaultAppName(for:)
   ) async -> FileViewerResolution {
     let standardized = url.standardizedFileURL
@@ -200,6 +233,25 @@ enum FileViewerKind {
       byteCount = nil
     }
 
+    // In normal browser tabs (`applyTextSizeLimit == false`), inspect `.ts` off the main thread:
+    // valid UTF-8 TypeScript routes to Chromium while binary MPEG-TS routes to the message view.
+    if !applyTextSizeLimit, ext == "ts" {
+      guard let handle = try? FileHandle(forReadingFrom: standardized) else {
+        return FileViewerResolution(
+          url: standardized, engine: .message(.unreadable), byteCount: byteCount,
+          isCSVTruncatedPreview: false, isOfficeOrIWork: false, defaultAppName: appName)
+      }
+      defer { try? handle.close() }
+      let sample = (try? handle.read(upToCount: utf8SampleByteCount)) ?? Data()
+      let truncated = (byteCount ?? Int64(sample.count)) > Int64(sample.count)
+      let engine: FileViewerEngine =
+        isValidUTF8TextSample(sample, wasTruncated: truncated)
+        ? .chromium : .message(.unsupported)
+      return FileViewerResolution(
+        url: standardized, engine: engine, byteCount: byteCount,
+        isCSVTruncatedPreview: false, isOfficeOrIWork: false, defaultAppName: appName)
+    }
+
     let base = baseEngine(forExtension: ext)
     if case .message = base {
       return FileViewerResolution(
@@ -207,7 +259,9 @@ enum FileViewerKind {
         isCSVTruncatedPreview: false, isOfficeOrIWork: false, defaultAppName: appName)
     }
 
-    if let limit = sizeLimitBytes(forExtension: ext), let byteCount, byteCount > limit {
+    if let limit = sizeLimitBytes(forExtension: ext, applyTextSizeLimit: applyTextSizeLimit),
+      let byteCount, byteCount > limit
+    {
       return FileViewerResolution(
         url: standardized, engine: .message(.tooLarge(byteCount: byteCount, limitBytes: limit)),
         byteCount: byteCount, isCSVTruncatedPreview: false, isOfficeOrIWork: isOfficeOrIWork,

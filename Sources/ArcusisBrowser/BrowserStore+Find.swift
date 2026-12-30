@@ -25,6 +25,7 @@ extension BrowserStore {
       return
     }
     guard canFindCurrentPage, let tab = session.selectedPage?.tab else { return }
+    if engine?.handleNativeFileFindShortcut(tab.id) == true { return }
     closeLibraryDrawer()
     dismissCommand()
     engine?.extensionPanel = nil

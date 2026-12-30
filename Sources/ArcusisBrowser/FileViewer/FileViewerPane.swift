@@ -367,7 +367,7 @@ struct FileViewerPane: View {
   @ViewBuilder
   private var banners: some View {
     if controller.isPreviewFullscreen {
-      bannerRow(
+      FileViewerBannerRow(
         icon: "arrow.down.right.and.arrow.up.left",
         text: PanelsL10n.string("Preview is in full screen."),
         actionTitle: PanelsL10n.string("Exit Full Screen"),
@@ -375,80 +375,20 @@ struct FileViewerPane: View {
         onDismiss: nil
       )
     }
-    if let resolution = controller.state.resolution, resolution.isCSVTruncatedPreview {
-      bannerRow(
-        icon: "doc.text.magnifyingglass",
-        text: PanelsL10n.string("Only the first part is shown"),
-        actionTitle: openInAppTitle(for: resolution),
-        action: { controller.openCurrentInDefaultApp() },
-        onDismiss: nil
-      )
-    }
-    if controller.showFindUnavailableNotice {
-      if case .quickLook(_, let resolution) = controller.state {
-        bannerRow(
-          icon: "magnifyingglass",
-          text: PanelsL10n.string("Searching and copying are unavailable in this preview."),
-          actionTitle: openInAppTitle(for: resolution),
-          action: { controller.openCurrentInDefaultApp() },
-          onDismiss: { controller.showFindUnavailableNotice = false }
-        )
-      } else if controller.canOpenCurrentAsTab {
-        bannerRow(
-          icon: "magnifyingglass",
-          text: PanelsL10n.string("Open as tab to search in this file."),
-          actionTitle: PanelsL10n.string("Open as tab"),
-          action: { _ = controller.openCurrentAsTab() },
-          onDismiss: { controller.showFindUnavailableNotice = false }
-        )
-      } else if let resolution = controller.state.resolution {
-        bannerRow(
-          icon: "magnifyingglass",
-          text: PanelsL10n.string("Searching and copying are unavailable in this preview."),
-          actionTitle: openInAppTitle(for: resolution),
-          action: { controller.openCurrentInDefaultApp() },
-          onDismiss: { controller.showFindUnavailableNotice = false }
-        )
-      }
-    }
+    FileViewerBanners(
+      resolution: controller.state.resolution,
+      showQuickLookFindNotice: controller.showFindUnavailableNotice,
+      isQuickLook: isQuickLook,
+      canOpenAsTab: controller.canOpenCurrentAsTab,
+      onOpenInDefaultApp: { controller.openCurrentInDefaultApp() },
+      onOpenAsTab: { _ = controller.openCurrentAsTab() },
+      onDismissFindNotice: { controller.showFindUnavailableNotice = false }
+    )
   }
 
-  private func bannerRow(
-    icon: String,
-    text: String,
-    actionTitle: String,
-    action: @escaping () -> Void,
-    onDismiss: (() -> Void)?
-  ) -> some View {
-    HStack(spacing: 8) {
-      Image(systemName: icon)
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.secondary)
-        .accessibilityHidden(true)
-      Text(text)
-        .font(.system(size: 12))
-        .foregroundStyle(.primary)
-        .lineLimit(2)
-      Spacer(minLength: 4)
-      secondaryBorderedButton(actionTitle, controlSize: .small, action: action)
-      if let onDismiss {
-        Button {
-          onDismiss()
-        } label: {
-          Image(systemName: "xmark")
-            .font(.system(size: 10, weight: .semibold))
-            .frame(width: 20, height: 20)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(PanelsL10n.string("Dismiss"))
-      }
-    }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 7)
-    .background(Color.accentColor.opacity(0.08))
-    .overlay(alignment: .bottom) {
-      Divider().opacity(0.35)
-    }
+  private var isQuickLook: Bool {
+    if case .quickLook = controller.state { return true }
+    return false
   }
 
   private func secondaryBorderedButton(
@@ -487,7 +427,15 @@ struct FileViewerPane: View {
       plainTextView(text)
 
     case .message(let item, let resolution):
-      messageView(item: item, resolution: resolution)
+      FileViewerMessageView(
+        resolution: resolution,
+        surface: .pane,
+        iconURL: item.url,
+        maxDescriptionWidth: 320,
+        onOpenInDefaultApp: { controller.openCurrentInDefaultApp() },
+        onShowInFinder: { controller.showCurrentInFinder() },
+        onOpenAsTab: { _ = controller.openCurrentAsTab() }
+      )
 
     case .crashed(let item, let resolution, _, _):
       crashedView(item: item, resolution: resolution)
@@ -504,58 +452,6 @@ struct FileViewerPane: View {
     }
     .scrollIndicators(.automatic)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-  }
-
-  private func messageView(item: FileViewerItem, resolution: FileViewerResolution) -> some View {
-    ScrollView {
-      VStack(spacing: 14) {
-        Image(nsImage: fileIcon(for: item))
-          .resizable()
-          .scaledToFit()
-          .frame(width: 56, height: 56)
-          .accessibilityHidden(true)
-
-        VStack(spacing: 6) {
-          Text(messageTitle(for: resolution))
-            .font(.system(size: 15, weight: .semibold))
-            .multilineTextAlignment(.center)
-          Text(messageDescription(for: resolution))
-            .font(.system(size: 13))
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 320)
-        }
-
-        HStack(spacing: 10) {
-          switch resolution.engine {
-          case .message(.missing):
-            Button(PanelsL10n.string("Show in Finder")) {
-              controller.showCurrentInFinder()
-            }
-            .buttonStyle(.borderedProminent)
-          case .message(.activeWebDocument):
-            Button(PanelsL10n.string("Open as tab")) {
-              _ = controller.openCurrentAsTab()
-            }
-            .buttonStyle(.borderedProminent)
-            secondaryBorderedButton(openInAppTitle(for: resolution)) {
-              controller.openCurrentInDefaultApp()
-            }
-          default:
-            Button(openInAppTitle(for: resolution)) {
-              controller.openCurrentInDefaultApp()
-            }
-            .buttonStyle(.borderedProminent)
-            secondaryBorderedButton(PanelsL10n.string("Show in Finder")) {
-              controller.showCurrentInFinder()
-            }
-          }
-        }
-      }
-      .padding(28)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    .scrollIndicators(.never)
   }
 
   private func crashedView(item: FileViewerItem, resolution: FileViewerResolution) -> some View {
@@ -585,7 +481,7 @@ struct FileViewerPane: View {
             controller.retryCurrentFile()
           }
           .buttonStyle(.borderedProminent)
-          secondaryBorderedButton(openInAppTitle(for: resolution)) {
+          secondaryBorderedButton(FileViewerStrings.openInAppTitle(for: resolution)) {
             controller.openCurrentInDefaultApp()
           }
         }
@@ -642,7 +538,9 @@ struct FileViewerPane: View {
       Spacer()
 
       if case .quickLook(_, let resolution) = controller.state, resolution.isOfficeOrIWork {
-        secondaryBorderedButton(openInAppTitle(for: resolution), controlSize: .small) {
+        secondaryBorderedButton(
+          FileViewerStrings.openInAppTitle(for: resolution), controlSize: .small
+        ) {
           controller.openCurrentInDefaultApp()
         }
       }
@@ -693,50 +591,6 @@ struct FileViewerPane: View {
 
   private func fileIcon(for item: FileViewerItem) -> NSImage {
     NSWorkspace.shared.icon(forFile: item.url.path)
-  }
-
-  private func openInAppTitle(for resolution: FileViewerResolution) -> String {
-    if let appName = resolution.defaultAppName, !appName.isEmpty {
-      return PanelsL10n.format("Open in %@", .string(appName))
-    }
-    return PanelsL10n.string("Open in default app")
-  }
-
-  private func messageTitle(for resolution: FileViewerResolution) -> String {
-    switch resolution.engine {
-    case .message(.activeWebDocument):
-      return PanelsL10n.string("Open HTML file as a tab")
-    case .message(.missing):
-      return PanelsL10n.string("File not found")
-    case .message(.unreadable):
-      return PanelsL10n.string("Cannot read this file")
-    case .message(.tooLarge):
-      return PanelsL10n.string("File is too large to preview")
-    case .message(.unsupported), .chromium, .quickLook, .plainText:
-      return PanelsL10n.string("Preview unavailable")
-    }
-  }
-
-  private func messageDescription(for resolution: FileViewerResolution) -> String {
-    switch resolution.engine {
-    case .message(.activeWebDocument):
-      return PanelsL10n.string(
-        "HTML files can run scripts and load remote content. Open it as a tab or in its own app instead."
-      )
-    case .message(.missing):
-      return PanelsL10n.string("This file may have been moved or deleted.")
-    case .message(.unreadable):
-      return PanelsL10n.string("Shaar could not read this file. Open it in its own app instead.")
-    case .message(.tooLarge(let byteCount, let limitBytes)):
-      let sizeText = ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)
-      let limitText = ByteCountFormatter.string(fromByteCount: limitBytes, countStyle: .file)
-      return PanelsL10n.format(
-        "This file is %@ (preview limit is %@). Open it in its own app instead.",
-        .string(sizeText), .string(limitText))
-    case .message(.unsupported), .chromium, .quickLook, .plainText:
-      return PanelsL10n.string(
-        "Shaar cannot show this file type in the preview pane. Open it in its own app instead.")
-    }
   }
 }
 
@@ -791,12 +645,14 @@ private final class FileViewerChromiumContainerView: NSView {
 
 struct FileViewerQuickLookView: NSViewRepresentable {
   let url: URL
+  var reloadToken: UInt64 = 0
 
   func makeNSView(context: Context) -> QLPreviewView {
     let preview = QLPreviewView(frame: .zero, style: .normal) ?? QLPreviewView()
     preview.autostarts = false
     preview.shouldCloseWithWindow = false
     preview.previewItem = url as NSURL
+    context.coordinator.reloadToken = reloadToken
     return preview
   }
 
@@ -805,12 +661,22 @@ struct FileViewerQuickLookView: NSViewRepresentable {
     let target = url as NSURL
     if preview.previewItem?.previewItemURL != url {
       preview.previewItem = target
+      context.coordinator.reloadToken = reloadToken
+    } else if context.coordinator.reloadToken != reloadToken {
+      context.coordinator.reloadToken = reloadToken
+      preview.refreshPreviewItem()
     }
   }
 
-  static func dismantleNSView(_ preview: QLPreviewView, coordinator: ()) {
+  static func dismantleNSView(_ preview: QLPreviewView, coordinator: Coordinator) {
     preview.previewItem = nil
     preview.close()
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  final class Coordinator {
+    var reloadToken: UInt64 = 0
   }
 }
 

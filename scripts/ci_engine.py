@@ -61,22 +61,35 @@ def private_window_checks(iterations: int) -> list[str]:
     return [f"private-window-{index}" for index in range(1, max(3, iterations) + 1)]
 
 
+def _read_commands_file(path: Path, label: str) -> list[dict]:
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        print(f"Unreadable shard results in {label}: {error}", file=sys.stderr)
+        return []
+    return [item for item in recorded if isinstance(item, dict)] if isinstance(recorded, list) else []
+
+
 def latest_shard_commands(evidence: Path) -> list[dict]:
     """Command results of each shard's newest attempt; a re-run replaces that shard's earlier result."""
     latest: dict[str, tuple[int, Path]] = {}
     for directory in evidence.iterdir() if evidence.is_dir() else ():
+        if not directory.is_dir():
+            continue
         match = SHARD_EVIDENCE.fullmatch(directory.name)
         if match and int(match["attempt"]) > latest.get(match["shard"], (0, directory))[0]:
             latest[match["shard"]] = (int(match["attempt"]), directory)
-    commands = []
-    for _, directory in latest.values():
-        try:
-            recorded = json.loads((directory / "commands.json").read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as error:
-            print(f"Unreadable shard results in {directory.name}: {error}", file=sys.stderr)
-            continue
-        commands += [item for item in recorded if isinstance(item, dict)] if isinstance(recorded, list) else []
-    return commands
+    if latest:
+        commands = []
+        for _, directory in latest.values():
+            commands += _read_commands_file(directory / "commands.json", directory.name)
+        return commands
+    # actions/download-artifact extracts a single matching pattern artifact directly into path
+    # without creating a per-artifact subdirectory.
+    direct = evidence / "commands.json"
+    if not direct.is_symlink() and direct.is_file():
+        return _read_commands_file(direct, direct.name)
+    return []
 
 
 def private_window_results(evidence: Path, iterations: int) -> dict[str, str]:

@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import ci_engine
+import ci_support
 
 
 def load(name: str, script: str):
@@ -202,6 +203,82 @@ class PrivateWindowGateTests(unittest.TestCase):
             if mode == "private-window-combined"
         ]
         self.assertEqual(regular, [])
+
+    def test_single_artifact_flat_download_is_accepted_and_enforced(self):
+        """actions/download-artifact extracts a single pattern match directly into path/commands.json."""
+        commands = [
+            {"name": f"private-window-{index}", "status": 0, "seconds": 1.0}
+            for index in (1, 2, 3)
+        ]
+        report = self.evidence / "commands.json"
+        report.write_text(json.dumps(commands))
+        self.assertEqual(self.verdict(1), 0)
+        self.assertEqual(
+            ci_engine.private_window_results(self.evidence, 1),
+            {"private-window-1": "passed", "private-window-2": "passed", "private-window-3": "passed"},
+        )
+        commands[1]["status"] = 1
+        report.write_text(json.dumps(commands))
+        self.assertEqual(self.verdict(1), 1)
+        self.assertEqual(ci_engine.private_window_results(self.evidence, 1)["private-window-2"], "failed")
+        report.write_text("{")
+        self.assertEqual(self.verdict(1), 1)
+
+    def test_every_engine_shard_report_filename_matches_upload_and_verdict_reader(self):
+        """Exact report filenames written by private-1 and engine-1..4 match ci-engine.yml and private-window-verdict."""
+        shard_workflow = (ROOT / ".github/workflows/ci-engine.yml").read_text()
+        self.assertIn("path: build/ci/engine-shard-${{ matrix.shard }}/commands.json", shard_workflow)
+        self.assertIn(
+            "name: ci-engine-shard-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}",
+            shard_workflow,
+        )
+        all_shards = [*ci_engine.private_shards(1), *ci_engine.engine_shards(1)]
+        self.assertEqual(all_shards, ["private-1", "engine-1", "engine-2", "engine-3", "engine-4"])
+        fake_root = self.root / "repo"
+        fake_root.mkdir()
+        written_reports: dict[str, Path] = {}
+        with patch.object(ci_support, "ROOT", fake_root):
+            for shard in all_shards:
+                checks = ci_support.Commands(f"engine-shard-{shard}")
+                checks.results = [
+                    {"name": f"{mode}-{index}", "command": ["probe"], "status": 0, "seconds": 1.0}
+                    for mode, indexes in ci_engine.shard_modes(shard, 1)
+                    for index in indexes
+                ]
+                checks.write_reports()
+                expected = fake_root / "build/ci" / f"engine-shard-{shard}" / "commands.json"
+                self.assertTrue(expected.is_file(), f"Missing commands.json for shard {shard}")
+                written_reports[shard] = expected
+        # Single-shard flat download layout (what actions/download-artifact creates for private-1 alone).
+        flat_dir = self.root / "flat"
+        flat_dir.mkdir()
+        (flat_dir / "commands.json").write_text(written_reports["private-1"].read_text())
+        self.assertEqual(
+            ci_engine.private_window_results(flat_dir, 1),
+            {"private-window-1": "passed", "private-window-2": "passed", "private-window-3": "passed"},
+        )
+        # Multi-artifact subdirectory layout: private-1 is read, engine-1..4 are ignored by private-window-verdict.
+        multi_dir = self.root / "multi"
+        multi_dir.mkdir()
+        for shard, report in written_reports.items():
+            artifact_dir = multi_dir / f"ci-engine-shard-{shard}-52691594685-1"
+            artifact_dir.mkdir()
+            (artifact_dir / "commands.json").write_text(report.read_text())
+        self.assertEqual(
+            ci_engine.private_window_results(multi_dir, 1),
+            {"private-window-1": "passed", "private-window-2": "passed", "private-window-3": "passed"},
+        )
+        # General engine shards alone never satisfy private-window-verdict.
+        engine_only_dir = self.root / "engine-only"
+        engine_only_dir.mkdir()
+        for shard in ci_engine.engine_shards(1):
+            artifact_dir = engine_only_dir / f"ci-engine-shard-{shard}-52691594685-1"
+            artifact_dir.mkdir()
+            (artifact_dir / "commands.json").write_text(written_reports[shard].read_text())
+        self.assertEqual(
+            ci_engine.private_window_results(engine_only_dir, 1),
+            {"private-window-1": "missing", "private-window-2": "missing", "private-window-3": "missing"},
+        )
 
 
 if __name__ == "__main__":

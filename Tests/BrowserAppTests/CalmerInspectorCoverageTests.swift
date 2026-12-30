@@ -187,7 +187,8 @@ struct CalmerInspectorCoverageTests {
       defer: false)
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-    let hosted = view
+    let hosted =
+      view
       .frame(width: width, height: height)
       .environment(\.colorScheme, scheme)
       .environment(\.layoutDirection, direction)
@@ -556,7 +557,8 @@ struct CalmerInspectorCoverageTests {
     try populateAllDetails(on: model, selectionID: selection.id)
 
     // Design tab: Light, Dark, Hebrew RTL (list mode + code mode + collapsed summaries + search strip).
-    let lightSize = hostOffscreen(InspectorPanel(model: model), scheme: .light, direction: .leftToRight)
+    let lightSize = hostOffscreen(
+      InspectorPanel(model: model), scheme: .light, direction: .leftToRight)
     #expect(lightSize.width > 0 && lightSize.height > 0)
 
     model.presentation.showCodeView = true
@@ -661,7 +663,8 @@ struct CalmerInspectorCoverageTests {
     // Unified key-value rows, swatches (opaque vs semi-transparent), pseudo controls, box model, overlays.
     let stack = VStack(spacing: 8) {
       InspectorProperty("Display", value: "flex") { _ in }
-      InspectorProperty("Long Value", value: String(repeating: "abcdef0123456789", count: 4)) { _ in }
+      InspectorProperty("Long Value", value: String(repeating: "abcdef0123456789", count: 4)) { _ in
+      }
       InspectorSwatch(
         swatch: .init(label: "Text", value: .init(css: "#000000", rgba: [0, 0, 0, 1])),
         format: .hex

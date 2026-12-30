@@ -292,7 +292,8 @@ struct ExtensionPopupPersistenceTests {
     let minPage = BrowserChromeLayout.extensionDrawerMinPageWidth  // 320
 
     // Without sidebar (leadingWidth = 0): extension is ALWAYS visible.
-    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 560, leadingWidth: 0) == minDrawer)
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 560, leadingWidth: 0) == minDrawer)
     #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 780, leadingWidth: 0) == 380)
     #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 855, leadingWidth: 0) == 380)
     #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 1048, leadingWidth: 0) == 380)
@@ -300,15 +301,21 @@ struct ExtensionPopupPersistenceTests {
 
     // With sidebar (leadingWidth = 200): extension is ALWAYS visible, incl. half-screen 855pt.
     #expect(
-      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 560, leadingWidth: sidebar) == minDrawer)
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 560, leadingWidth: sidebar) == minDrawer
+    )
     #expect(
-      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 780, leadingWidth: sidebar) == minDrawer)
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 780, leadingWidth: sidebar) == minDrawer
+    )
     #expect(
-      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 855, leadingWidth: sidebar) == minDrawer)
-    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 1048, leadingWidth: sidebar) == 380)
-    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 1280, leadingWidth: sidebar) == 380)
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 855, leadingWidth: sidebar) == minDrawer
+    )
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 1048, leadingWidth: sidebar) == 380)
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 1280, leadingWidth: sidebar) == 380)
     // Narrower than sidebar + 340pt: takes all remaining width without going negative.
-    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 500, leadingWidth: sidebar) == 300)
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 500, leadingWidth: sidebar) == 300)
 
     // With Library drawer open: hides (0) when no room for all three, returns when Library closes.
     for narrowWidth: CGFloat in [560, 780, 855] {

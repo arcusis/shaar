@@ -34,6 +34,7 @@
     "Copy as Plain Text": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Plain Text"}},"he":{"stringUnit":{"state":"translated","value":"העתקה כטקסט פשוט"}}}},
     "Copy as Markdown": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Markdown"}},"he":{"stringUnit":{"state":"translated","value":"העתקה בפורמט Markdown"}}}},
     "Copy Quote with Source": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Quote with Source"}},"he":{"stringUnit":{"state":"translated","value":"העתקת ציטוט עם מקור"}}}},
+    "Read Aloud with Zerm": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Read Aloud with Zerm"}},"he":{"stringUnit":{"state":"translated","value":"הקראה בקול עם Zerm"}}}},
     "Local Network": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Local Network"}},"he":{"stringUnit":{"state":"translated","value":"רשת מקומית"}}}},
     "Open Link in New Tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Link in New Tab"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת הקישור בלשונית חדשה"}}}},
     "Copy Link Address": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Link Address"}},"he":{"stringUnit":{"state":"translated","value":"העתקת כתובת הקישור"}}}},

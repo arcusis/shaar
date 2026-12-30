@@ -165,7 +165,8 @@ struct NativePageContextMenuTests {
     runtime.onTabChanged?(tab.uuidString, url.absoluteString, "Story", false, false, false)
     let container = ChromiumPageContainerView()
     container.contextMenuActions = ChromiumPage.contextMenuActions(
-      engine: engine, tabID: tab, pasteboard: board)
+      engine: engine, tabID: tab, pasteboard: board,
+      zermReadAloud: ZermReadAloudService(locateApp: { _ in nil }))
     _ = container.select(view, tabID: tab, liveTabs: [tab])
     defer { container.dismantle() }
     let marker = try #require(NSProtocolFromString("NSObject"))

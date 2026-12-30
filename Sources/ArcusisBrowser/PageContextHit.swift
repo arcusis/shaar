@@ -161,6 +161,7 @@ struct PageContextHit {
   @MainActor
   func appendItems(
     to menu: NSMenu, pasteboard: NSPasteboard, nativeCopyPageURL: (@MainActor () -> Void)? = nil,
+    readAloud: (@MainActor (String) -> Void)? = nil,
     isCurrent: @escaping @MainActor () -> Bool,
     open: @escaping @MainActor (URL) -> Void,
     export: @escaping @MainActor (URL, PageContextImage.Action) -> Void
@@ -180,6 +181,9 @@ struct PageContextHit {
       items.add("Copy as Plain Text") { copy(selection) }
       items.add("Copy as Markdown") { copy(markdown) }
       items.add("Copy Quote with Source") { copy(quote) }
+      if let readAloud {
+        items.add(ZermReadAloudService.serviceName) { readAloud(selection) }
+      }
       if !augmentNativeMenu { menu.addItem(.separator()) }
     }
     if let link {

@@ -14,9 +14,13 @@ struct PageContextActions {
   private weak var store: BrowserStore?
   private weak var source: NSView?
   private let pasteboard: NSPasteboard
+  private let zermReadAloud: ZermReadAloudService
   private let currentTarget: () -> SiteControlTarget?
 
-  init?(engine: BrowserEngine, tabID: UUID, source: NSView, pasteboard: NSPasteboard) {
+  init?(
+    engine: BrowserEngine, tabID: UUID, source: NSView, pasteboard: NSPasteboard,
+    zermReadAloud: ZermReadAloudService = .live
+  ) {
     guard let store = engine.store, !engine.isClosed, !engine.runtime.isQuitting,
       engine.liveTabs.contains(tabID),
       engine.runtime.windowID(forTabID: tabID.uuidString) == engine.windowID,
@@ -33,6 +37,7 @@ struct PageContextActions {
     connection = InspectorConnection(engine: engine)
     self.store = store
     self.pasteboard = pasteboard
+    self.zermReadAloud = zermReadAloud
     let documentID = engine.pages[tabID]?.documentID
     currentTarget = { [weak engine] in
       guard let engine, engine.pages[tabID]?.documentID == documentID else { return nil }
@@ -41,7 +46,8 @@ struct PageContextActions {
   }
 
   init?(
-    session: PrivatePageSession, tabID: UUID, source: NSView, pasteboard: NSPasteboard = .general
+    session: PrivatePageSession, tabID: UUID, source: NSView, pasteboard: NSPasteboard = .general,
+    zermReadAloud: ZermReadAloudService = .live
   ) {
     guard let store = session.store, !session.runtime.isQuitting,
       session.ownsLiveTab(tabID, profileID: store.session.selectedSpace.profileID),
@@ -58,6 +64,7 @@ struct PageContextActions {
     connection = InspectorConnection(session: session)
     self.store = store
     self.pasteboard = pasteboard
+    self.zermReadAloud = zermReadAloud
     let documentID = session.pages[tabID]?.documentID
     currentTarget = { [weak session] in
       guard let session, session.pages[tabID]?.documentID == documentID else { return nil }
@@ -124,8 +131,14 @@ struct PageContextActions {
   func append(_ hit: PageContextHit, to menu: NSMenu, nativeSource: (() -> Bool)? = nil) {
     guard isCurrent, hit.page == target.url, nativeSource?() != false else { return }
     let copyPageURL: @MainActor () -> Void = { _ = store?.copyURL(target.url, to: pasteboard) }
+    let isPrivate = connection.contextID != nil || store?.isPrivate == true
+    let readAloud: (@MainActor (String) -> Void)? =
+      !isPrivate && hit.selection != nil && zermReadAloud.isAvailable
+      ? { [zermReadAloud] text in _ = zermReadAloud.readAloud(text) }
+      : nil
     hit.appendItems(
       to: menu, pasteboard: pasteboard, nativeCopyPageURL: nativeSource == nil ? nil : copyPageURL,
+      readAloud: readAloud,
       isCurrent: { isCurrent && nativeSource?() != false },
       open: { store?.perform(.open($0)) },
       export: { url, action in

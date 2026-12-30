@@ -18,10 +18,21 @@ final class SleepingTabScheduler {
     let inspector: Bool
     let tools: Bool
     let agent: Bool
+    let developmentModeEnabled: Bool
+
+    init(
+      inspector: Bool, tools: Bool, agent: Bool,
+      developmentModeEnabled: Bool = DevelopmentModePreference.isEnabled
+    ) {
+      self.inspector = inspector
+      self.tools = tools
+      self.agent = agent
+      self.developmentModeEnabled = developmentModeEnabled
+    }
 
     func keepsAwake(_ tab: BrowserTab) -> Bool {
       inspector || tools || agent || NavigationInput.isDevToolsFrontendURL(tab.url)
-        || DevelopmentPage.detect(url: tab.url).isDevelopmentPage
+        || (developmentModeEnabled && DevelopmentPage.detect(url: tab.url).isDevelopmentPage)
     }
   }
 

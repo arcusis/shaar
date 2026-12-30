@@ -116,7 +116,8 @@ extension BrowserEngine {
       tools: runtime.devToolsView(forTabID: id.uuidString) != nil
         || model?.hasActiveSimulation == true || model?.performanceEnabled == true
         || model?.creatingBugReport == true,
-      agent: agent)
+      agent: agent,
+      developmentModeEnabled: DevelopmentModePreference.isEnabled)
   }
 
   private func considerSleepingTabs(

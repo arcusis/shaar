@@ -10,6 +10,18 @@ public actor AgentMCPServer {
   public typealias Send = @Sendable (Data) -> Void
   public typealias Execute = @Sendable (AgentRequest) async -> AgentResponse
 
+  public struct HandoffState: Codable, Equatable, Sendable {
+    public var agent: String?
+    public var protocolVersion: String?
+    public var initialized: Bool
+
+    public init(agent: String? = nil, protocolVersion: String? = nil, initialized: Bool = false) {
+      self.agent = agent
+      self.protocolVersion = protocolVersion
+      self.initialized = initialized
+    }
+  }
+
   /// Newest first. A program that asks for another version is offered the newest.
   private static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
@@ -21,19 +33,26 @@ public actor AgentMCPServer {
   private let execute: Execute
   /// What the program calls itself.
   private var agent: String?
+  private var protocolVersion: String?
+  private var initialized = false
   private var calls: [AgentMCPMessage.ID: Task<Void, Never>] = [:]
   /// The newest call for each tab.
   private var latest: [String: AgentMCPMessage.ID] = [:]
 
   public init(
     version: String, instructions: String, guide: String, send: @escaping Send,
-    execute: @escaping Execute
+    execute: @escaping Execute, handoff: HandoffState? = nil
   ) {
     self.version = version
     self.instructions = instructions
     self.guide = guide
     self.send = send
     self.execute = execute
+    if let handoff {
+      self.agent = handoff.agent
+      self.protocolVersion = handoff.protocolVersion
+      self.initialized = handoff.initialized
+    }
   }
 
   /// Takes one message. A call goes on after this returns, so that several run at once and the next
@@ -58,6 +77,18 @@ public actor AgentMCPServer {
 
   public func cancelCalls() {
     for call in calls.values { call.cancel() }
+  }
+
+  public var handoffState: HandoffState {
+    HandoffState(agent: agent, protocolVersion: protocolVersion, initialized: initialized)
+  }
+
+  public func notifyToolsListChanged() {
+    write(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"])
+  }
+
+  public static func method(in line: Data) -> String? {
+    AgentMCPMessage(line: line)?.method
   }
 
   private func note(_ message: AgentMCPMessage) {
@@ -124,12 +155,14 @@ public actor AgentMCPServer {
     agent =
       params["clientInfo"]?["title"]?.stringValue ?? params["clientInfo"]?["name"]?.stringValue
     let wanted = params["protocolVersion"]?.stringValue
+    let negotiated = Self.protocolVersions.first { $0 == wanted } ?? Self.protocolVersions[0]
+    protocolVersion = negotiated
+    initialized = true
     answer(
       id,
       [
-        "protocolVersion": .string(
-          Self.protocolVersions.first { $0 == wanted } ?? Self.protocolVersions[0]),
-        "capabilities": ["tools": [:]],
+        "protocolVersion": .string(negotiated),
+        "capabilities": ["tools": ["listChanged": true]],
         "serverInfo": ["name": "shaar", "version": .string(version)],
         "instructions": .string(instructions),
       ])

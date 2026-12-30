@@ -31,13 +31,15 @@ ENGLISH = {
     "spaces": "Spaces",
     "space_options": f"Space options for {HOME}",
     "download_actions": f"Actions for {FIRST}",
+    "close_library": "Close Library",
 }
 HEBREW = {
     "move_to_space": "העברה למרחב",
     "downloads": "הורדות",
     "spaces": "מרחבים",
-    "space_options": f"אפשרויות מרחב עבור {HOME}",
+    "space_options": f"אפשרויות למרחב {HOME}",
     "download_actions": f"פעולות עבור {FIRST}",
+    "close_library": "סגירת הספרייה",
 }
 
 
@@ -164,8 +166,12 @@ def capture_menus(case: Case, lang: str, texts: dict[str, str]) -> None:
                     case.check(f"{lang}-{mode}: download row is visible in library", False)
 
             # Close Library drawer before next iteration
-            case.desktop.key("escape")
-            time.sleep(0.6)
+            close_btn = wait_until(lambda: find_control(case, texts["close_library"]), 5, 0.2)
+            if close_btn:
+                case.desktop.click(*center(close_btn["frame"]))
+            else:
+                case.desktop.key("escape")
+            time.sleep(0.8)
 
 
 def english(case: Case) -> None:
@@ -183,7 +189,7 @@ def hebrew(case: Case) -> None:
         quit_app(case)
         use_language(case.browser, "he")
         case.browser.launch()
-        if not comes_on_screen(case, name_of(1), 20):
+        if not wait_until(lambda: find_first_tab_row(case), 20, 0.3):
             raise BrowserError("The app did not start again in Hebrew")
         time.sleep(1.0)
         capture_menus(case, "he", HEBREW)

@@ -274,6 +274,16 @@ import XCTest
     )
   }
 
+  func testSiteAccessRowIsOmittedWhenExtensionAsksForNoWebsites() async throws {
+    let page = try await Page(
+      profiles: 1, extensions: 1, shared: 0, size: Self.usual, hostPermissions: [])
+    defer { page.close() }
+
+    XCTAssertNotNil(page.view.element("settings.extensions.showInToolbar"))
+    XCTAssertNil(page.view.element("settings.extensions.siteAccess"))
+    XCTAssertNotNil(page.view.element("settings.extensions.remove"))
+  }
+
   func testSearchFilterSelectsNextOrPreviousWhenCurrentIsFilteredOut() async throws {
     // Names stay in this exact alphabetical order so both assertions distinguish next/previous from
     // always falling back to the first matching item ("Alpha Keep").
@@ -553,10 +563,11 @@ import XCTest
 
   static func makeFixture(
     profiles count: Int, extensions: Int, shared: Int, isOffInSecond: Bool = false,
-    names customNames: [String]? = nil
+    names customNames: [String]? = nil, hostPermissions: [String] = ["<all_urls>"]
   ) async throws -> Fixture {
     let engine = ExtensionEngine(
-      profiles: count, extensions: extensions, isOffInSecond: isOffInSecond, names: customNames)
+      profiles: count, extensions: extensions, isOffInSecond: isOffInSecond, names: customNames,
+      hostPermissions: hostPermissions)
     let catalog = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
     let intents = (0..<shared).map { ["id": ExtensionEngine.id($0), "approvedVersion": "1.0"] }
     try JSONSerialization.data(
@@ -589,11 +600,11 @@ import XCTest
     profiles count: Int, extensions: Int, shared: Int, size: NSSize,
     direction: LayoutDirection = .leftToRight, appearance: NSAppearance.Name = .aqua,
     isOffInSecond: Bool = false, names customNames: [String]? = nil,
-    ownWindow: NSWindow? = nil
+    hostPermissions: [String] = ["<all_urls>"], ownWindow: NSWindow? = nil
   ) async throws {
     let fixture = try await Self.makeFixture(
       profiles: count, extensions: extensions, shared: shared, isOffInSecond: isOffInSecond,
-      names: customNames)
+      names: customNames, hostPermissions: hostPermissions)
     engine = fixture.engine
     state = fixture.state
     catalog = fixture.catalog
@@ -632,13 +643,18 @@ private final class ExtensionEngine: ARCChromiumRuntime {
   let profileIDs: [UUID]
   private let count: Int
   private let customNames: [String]?
+  private let hostPermissions: [String]
   private var off: Set<String> = []
   private var removed: Set<String> = []
 
-  init(profiles: Int, extensions: Int, isOffInSecond: Bool, names: [String]? = nil) {
+  init(
+    profiles: Int, extensions: Int, isOffInSecond: Bool, names: [String]? = nil,
+    hostPermissions: [String] = ["<all_urls>"]
+  ) {
     profileIDs = (0..<profiles).map { _ in UUID() }
     count = extensions
     customNames = names
+    self.hostPermissions = hostPermissions
     if isOffInSecond { off = [profileIDs[1].uuidString + Self.id(0)] }
     super.init()
   }
@@ -681,7 +697,7 @@ private final class ExtensionEngine: ARCChromiumRuntime {
         "id": id, "name": name, "version": "1.0", "description": "",
         "enabled": !off.contains(profileID + id), "mayDisable": true, "incognitoEnabled": false,
         "source": 4, "fromWebStore": true, "permissions": ["storage"],
-        "hostPermissions": ["<all_urls>"],
+        "hostPermissions": hostPermissions,
       ]
     }
   }

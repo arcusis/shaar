@@ -14,12 +14,17 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, remove, wait_until, walk
 from evidence import Evidence
+from scenarios.profiles import replace_text
 from scenarios.session import close_settings, find, open_settings, press, text_of
 from steps import Case, go_to, run_cases, use_language, wait_for_new_window
 
 
 FOLDER = Path.home() / "Shaar-PR4616-Extensions"
+APP_SUPPORT = Path.home() / "Library/Application Support/Arcusis Browser"
 WINDOW = {"x": 120.0, "y": 80.0, "width": 780.0, "height": 560.0}
+EXTRA_PROFILES = ("Work", "Client A", "Client B", "Research", "Play")
+HOST_EXTENSIONS = {"1Password", "AdGuard", "Bitwarden", "Dark Reader"}
+SHARED_EXTENSIONS = ("1Password", "AdGuard", "Bitwarden")
 EXTENSION_NAMES = (
     "1Password", "AdGuard", "Bitwarden", "Dark Reader", "Grammarly",
     "Honey", "KeePassXC", "LastPass", "Loom", "MetaMask",
@@ -37,13 +42,15 @@ def make_unpacked_extensions() -> list[Path]:
     for index, name in enumerate(EXTENSION_NAMES, start=1):
         folder = FOLDER / f"ext-{index:02d}"
         folder.mkdir()
-        manifest = {
+        manifest: dict[str, object] = {
             "manifest_version": 3,
             "name": name,
             "version": "1.0.0",
             "description": f"Test extension {name}",
             "permissions": ["storage"],
         }
+        if name in HOST_EXTENSIONS:
+            manifest["host_permissions"] = ["<all_urls>"]
         (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         paths.append(folder)
     return paths
@@ -73,6 +80,12 @@ def settings_window(browser: Browser) -> dict:
     if not found:
         raise BrowserError("Settings window not found")
     return found
+
+
+def bring_settings_front(browser: Browser) -> dict:
+    browser.desktop.key("comma", "cmd")
+    time.sleep(0.35)
+    return settings_window(browser)
 
 
 def place_settings_780x560(browser: Browser) -> dict:
@@ -114,12 +127,6 @@ def enable_developer_mode(browser: Browser) -> None:
     time.sleep(0.6)
 
 
-def bring_settings_front(browser: Browser) -> dict:
-    browser.desktop.key("comma", "cmd")
-    time.sleep(0.35)
-    return settings_window(browser)
-
-
 def accept_unpacked_consent(browser: Browser) -> None:
     consent = find(browser, "Add extension", "AXButton", timeout=10)
     if not consent:
@@ -152,6 +159,80 @@ def load_unpacked_folders(case: Case, folders: list[Path]) -> None:
         wait_until(lambda: len(browser.windows()) <= before_count, 10, 0.2)
         accept_unpacked_consent(browser)
         time.sleep(0.25)
+    bring_settings_front(browser)
+
+
+def create_extra_profiles(case: Case) -> None:
+    browser = case.browser
+    press(browser, "settings.section.profiles")
+    time.sleep(0.4)
+    for name in EXTRA_PROFILES:
+        press(browser, "settings.addProfile")
+        press(browser, "onboarding.name")
+        replace_text(browser, name)
+        buttons = ["Continue"] * 3 + ["Skip", "Create Profile"]
+        for button in buttons if browser.has_old_setup else ("Continue", "Skip and Create Profile"):
+            press(browser, button, "AXButton")
+        time.sleep(0.8)
+    press(browser, "settings.section.extensions")
+    time.sleep(0.5)
+
+
+def seed_shared_catalog() -> list[str]:
+    found: dict[str, str] = {}
+    for pref in APP_SUPPORT.rglob("Preferences"):
+        try:
+            data = json.loads(pref.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        settings = (data.get("extensions") or {}).get("settings") or {}
+        for ext_id, entry in settings.items():
+            name = ((entry or {}).get("manifest") or {}).get("name")
+            if name in SHARED_EXTENSIONS and len(ext_id) == 32:
+                found[name] = ext_id
+    shared_ids = [found[name] for name in SHARED_EXTENSIONS if name in found]
+    catalog = {
+        "schemaVersion": 2,
+        "intents": [{"id": ext_id, "approvedVersion": "1.0.0"} for ext_id in shared_ids],
+        "pinned": [],
+    }
+    (APP_SUPPORT / "shared-extensions.json").write_text(json.dumps(catalog, indent=2), encoding="utf-8")
+    return shared_ids
+
+
+def load_unpacked_in_profile(case: Case, profile_name: str, folder: Path) -> None:
+    browser = case.browser
+    bring_settings_front(browser)
+    open_add_menu(browser)
+    profile_item = find(browser, profile_name, "AXMenuItem", timeout=5)
+    if not profile_item:
+        browser.desktop.key("escape")
+        return
+    browser.desktop.move(*center(profile_item["frame"]))
+    time.sleep(0.5)
+    dev_item = find(browser, "Developer mode", "AXMenuItem", timeout=5)
+    if dev_item and not find(browser, "Load unpacked…", "AXMenuItem", timeout=1):
+        browser.desktop.click(*center(dev_item["frame"]))
+        time.sleep(0.6)
+        open_add_menu(browser)
+        profile_item = find(browser, profile_name, "AXMenuItem", timeout=5)
+        if not profile_item:
+            browser.desktop.key("escape")
+            return
+        browser.desktop.move(*center(profile_item["frame"]))
+        time.sleep(0.5)
+    load_item = find(browser, "Load unpacked…", "AXMenuItem", timeout=5)
+    if not load_item:
+        browser.desktop.key("escape")
+        return
+    before_count = len(browser.windows())
+    wait_for_new_window(case, lambda item=load_item: browser.desktop.click(*center(item["frame"])))
+    go_to(case, folder)
+    time.sleep(0.25)
+    case.desktop.key("return")
+    wait_until(lambda: len(browser.windows()) <= before_count, 10, 0.2)
+    accept_unpacked_consent(browser)
+    time.sleep(0.4)
     bring_settings_front(browser)
 
 
@@ -200,12 +281,6 @@ def verify_keyboard_and_sidebar(case: Case) -> None:
             tab_stops.append(focused_description(browser))
         case.save("keyboard-checks.json", {"tab_stops": tab_stops})
 
-    toolbar_switch = find(browser, "settings.extensions.showInToolbar", timeout=5)
-    if toolbar_switch:
-        browser.desktop.click(*center(toolbar_switch["frame"]))
-        time.sleep(0.4)
-    capture_settings_window(case, "light-780x560-30ext-details-focus")
-
 
 def capture_all(case: Case) -> None:
     browser = case.browser
@@ -223,7 +298,7 @@ def capture_all(case: Case) -> None:
         place_settings_780x560(browser)
         enable_developer_mode(browser)
 
-        # 1 extension, Light mode, 780x560, Always scrollbars
+        # 1 extension (with host_permissions -> Site access: All websites), Light, 780x560
         load_unpacked_folders(case, folders[:1])
         first_loaded = wait_until(
             lambda: find(browser, "settings.extensions.remove", timeout=0) is not None, 15, 0.3,
@@ -233,32 +308,85 @@ def capture_all(case: Case) -> None:
         bring_settings_front(browser)
         capture_settings_window(case, "light-780x560-1ext-scrollbars")
 
-        # 30 extensions, Light mode, 780x560, Always scrollbars
+        # 30 extensions in Personal
         load_unpacked_folders(case, folders[1:])
-        # NSTableView virtualizes off-screen rows; verify a later visible row (Notion Web Clipper)
-        # is present before taking the 30-extension scrolled-top capture.
         many_loaded = wait_until(
             lambda: find(browser, "Notion Web Clipper", timeout=0) is not None, 15, 0.3,
         )
         case.check("30 extensions loaded in Extensions list", bool(many_loaded))
-        place_settings_780x560(browser)
-        bring_settings_front(browser)
-        capture_settings_window(case, "light-780x560-30ext-scrollbars")
 
-        # Keyboard & sidebar checks + details focus capture
+        # Add 5 more profiles (total = 6 profiles), seed shared-extensions.json for 3 global exts
+        create_extra_profiles(case)
+        close_settings(browser)
+        browser.quit()
+        shared_ids = seed_shared_catalog()
+        case.check("seeded shared-extensions.json with 3 global extensions", len(shared_ids) == 3, shared_ids)
+
+        # Relaunch with 6 profiles + 30 extensions (3 global + 27 profile-specific)
+        browser.launch()
+        browser.open("/darkened.html?name=seed-6p", "seed-6p")
+        time.sleep(2.0)
+        open_settings(browser, "extensions")
+        wait_until(lambda: find(browser, "settings.extensions.allProfiles", timeout=0) is not None, 15, 0.3)
+
+        # Install 1Password into Work as well and turn Work off so "All profiles" switch is mixed
+        load_unpacked_in_profile(case, "Work", folders[0])
+        work_switch = find(browser, "Extension 1Password for profile Work", timeout=5)
+        if work_switch:
+            browser.desktop.click(*center(work_switch["frame"]))
+            time.sleep(0.4)
+
+        win = place_settings_780x560(browser)
+        bring_settings_front(browser)
+        case.check("Settings window stays at 780x560 with 6 profiles",
+                   abs(win["frame"]["width"] - 780) <= 2 and abs(win["frame"]["height"] - 560) <= 2,
+                   win["frame"])
+        case.check("Use in Some Profiles button visible in footer",
+                   find(browser, "settings.extensions.useInSome", timeout=5) is not None)
+        case.check("Remove button visible in footer",
+                   find(browser, "settings.extensions.remove", timeout=5) is not None)
+
+        # (a) Light, 780x560, 6 profiles, 30 ext, All profiles
+        capture_settings_window(case, "light-780x560-6prof-30ext-all-profiles")
+
+        # (e) List focused by keyboard so chosen row is blue
+        ext_list = find(browser, "settings.extensions.list", timeout=10)
+        if ext_list:
+            browser.desktop.click(ext_list["frame"]["x"] + 60, ext_list["frame"]["y"] + 46)
+            time.sleep(0.25)
+            browser.desktop.key("down")
+            time.sleep(0.2)
+            browser.desktop.key("up")
+            time.sleep(0.35)
+        capture_settings_window(case, "light-780x560-6prof-30ext-list-focused")
+
+        # (d) One profile chosen — light
+        one_profile = find(browser, "One profile", timeout=5)
+        if one_profile:
+            browser.desktop.click(*center(one_profile["frame"]))
+            time.sleep(0.5)
+        capture_settings_window(case, "light-780x560-6prof-30ext-one-profile")
+
+        all_profiles = find(browser, "All profiles", timeout=5)
+        if all_profiles:
+            browser.desktop.click(*center(all_profiles["frame"]))
+            time.sleep(0.5)
+
+        # Keyboard & sidebar checks
         verify_keyboard_and_sidebar(case)
 
-        # Dark mode, 780x560, 30 extensions
+        # (b) Dark, 780x560, 6 profiles, 30 ext, All profiles
         set_dark_mode(True)
         try:
             time.sleep(1.5)
             place_settings_780x560(browser)
-            capture_settings_window(case, "dark-780x560-30ext")
+            bring_settings_front(browser)
+            capture_settings_window(case, "dark-780x560-6prof-30ext-all-profiles")
         finally:
             set_dark_mode(False)
             time.sleep(1.0)
 
-        # Real Hebrew (-AppleLanguages "(he)"), 780x560, 30 extensions
+        # (c) Real Hebrew, 780x560, 6 profiles, 30 ext, All profiles
         close_settings(browser)
         browser.quit()
         use_language(browser, "he")
@@ -266,9 +394,10 @@ def capture_all(case: Case) -> None:
         browser.open("/darkened.html?name=he-seed", "he-seed")
         time.sleep(2.0)
         open_settings(browser, "extensions")
-        wait_until(lambda: find(browser, "1Password", timeout=0) is not None, 15, 0.3)
+        wait_until(lambda: find(browser, "settings.extensions.scope", timeout=0) is not None, 15, 0.3)
         place_settings_780x560(browser)
-        capture_settings_window(case, "he-rtl-780x560-30ext")
+        bring_settings_front(browser)
+        capture_settings_window(case, "he-rtl-780x560-6prof-30ext-all-profiles")
     finally:
         if previous_scrollbars.returncode == 0 and previous_scrollbars.stdout.strip():
             subprocess.run(

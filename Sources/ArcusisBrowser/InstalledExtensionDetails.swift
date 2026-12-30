@@ -78,6 +78,7 @@ struct InstalledExtensionDetails: View {
   let selectedTabID: (UUID) -> UUID?
   @State private var asksAboutSharing = false
   @State private var asksAboutRemoval = false
+  @State private var showsPermissions = false
 
   private var preferredProfileID: UUID? { onlyProfileID ?? activeProfileID }
 
@@ -186,31 +187,46 @@ struct InstalledExtensionDetails: View {
       .labelsHidden()
       .accessibilityIdentifier("settings.extensions.showInToolbar")
     }
-    ExtensionCardRow {
-      ExtensionSiteAccessMenu(
-        model: manager, item: copy, pageOrigin: { pageOrigin(place.profileID) },
-        selectedTabID: { selectedTabID(place.profileID) })
-    } label: {
-      VStack(alignment: .leading, spacing: 1) {
-        Text(SettingsL10n.string("Site access"))
-        // Site access belongs to one profile, also for an extension of all profiles.
-        if item.installedPlaces.count > 1, onlyProfileID == nil {
-          Text(SettingsL10n.format("In %@", .string(place.profileName)))
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    if ExtensionSiteAccessMenu.applies(to: copy) {
+      ExtensionCardRow {
+        ExtensionSiteAccessMenu(
+          model: manager, item: copy, pageOrigin: { pageOrigin(place.profileID) },
+          selectedTabID: { selectedTabID(place.profileID) })
+      } label: {
+        VStack(alignment: .leading, spacing: 1) {
+          Text(SettingsL10n.string("Site access"))
+          // Site access belongs to one profile, also for an extension of all profiles.
+          if item.installedPlaces.count > 1, onlyProfileID == nil {
+            Text(SettingsL10n.format("In %@", .string(place.profileName)))
+              .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+          }
         }
       }
     }
     let permissions = copy.permissions + copy.hostPermissions
     if !permissions.isEmpty {
-      DisclosureGroup {
-        ForEach(Array(permissions.enumerated()), id: \.offset) { _, permission in
-          SettingsTechnicalText(permission)
-            .font(.caption.monospaced())
-            .foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 6) {
+        Button {
+          showsPermissions.toggle()
+        } label: {
+          ExtensionCardRow(SettingsL10n.string("Permissions")) {
+            HStack(spacing: 4) {
+              Text(permissions.count, format: .number)
+                .foregroundStyle(.secondary)
+              Image(systemName: showsPermissions ? "chevron.down" : "chevron.forward")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.tertiary)
+            }
+          }
+          .contentShape(Rectangle())
         }
-      } label: {
-        ExtensionCardRow(SettingsL10n.string("Permissions")) {
-          Text(permissions.count, format: .number)
+        .buttonStyle(.plain)
+        if showsPermissions {
+          ForEach(Array(permissions.enumerated()), id: \.offset) { _, permission in
+            SettingsTechnicalText(permission)
+              .font(.caption.monospaced())
+              .foregroundStyle(.secondary)
+          }
         }
       }
     }

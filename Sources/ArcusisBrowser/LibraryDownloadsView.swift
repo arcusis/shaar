@@ -142,6 +142,12 @@ struct LibraryDownloadsView: View {
     .onChange(of: currentProfileID) { _, _ in
       quickLookURL = nil
       thumbnails.clear()
+      store.engine?.fileViewerPane.close()
+    }
+    .onChange(of: visibleItems.map(\.id)) { _, _ in
+      if store.engine?.fileViewerPane.isOpen == true {
+        store.engine?.fileViewerPane.updateItems(viewerItems(from: visibleItems))
+      }
     }
     .onDisappear { quickLookURL = nil }
   }
@@ -172,7 +178,7 @@ struct LibraryDownloadsView: View {
               .padding(.bottom, 4)
               .accessibilityAddTraits(.isHeader)
             ForEach(group.items) { item in
-              downloadRow(item)
+              downloadRow(item, in: items)
             }
           }
         }
@@ -182,12 +188,13 @@ struct LibraryDownloadsView: View {
     .accessibilityLabel(PanelsL10n.string("Chronological downloads"))
   }
 
-  private func downloadRow(_ item: BrowserDownload) -> some View {
+  private func downloadRow(_ item: BrowserDownload, in list: [BrowserDownload]) -> some View {
     let media = downloads.flatMap {
       LibraryDownloadQuery.mediaFile(
         for: item, profileID: profileID,
         currentProfileID: currentProfileID, downloads: $0)
     }
+    let isSelectedInViewer = store.engine?.fileViewerPane.currentItem?.id == item.id
     return HStack(spacing: 10) {
       Group {
         if item.dangerous {
@@ -246,11 +253,19 @@ struct LibraryDownloadsView: View {
     }
     .padding(8).contentShape(Rectangle())
     .background(
-      hoveredID == item.id ? Color.white.opacity(0.08) : .clear,
+      isSelectedInViewer
+        ? Color.accentColor.opacity(0.16)
+        : (hoveredID == item.id ? Color.white.opacity(0.08) : .clear),
       in: RoundedRectangle(cornerRadius: 10)
     )
     .onHover { hoveredID = $0 ? item.id : nil }
-    .onTapGesture(count: 2) { open(item, inFinder: false) }
+    .onTapGesture(count: 1) { openInViewerPane(item, in: list) }
+    .simultaneousGesture(
+      TapGesture(count: 2).onEnded {
+        guard store.engine?.fileViewerPane.canFitInWindow != false else { return }
+        open(item, inFinder: false)
+      }
+    )
     .onDrag { dragProvider(item) }
     .task(id: media.map { thumbnailTaskID(item, media: $0) }) {
       if let media, let downloads {
@@ -300,6 +315,29 @@ struct LibraryDownloadsView: View {
     if inFinder { revealFile(url) } else { openFile(url) }
   }
 
+  private func openInViewerPane(_ item: BrowserDownload, in list: [BrowserDownload]) {
+    guard canUseFileActions, item.canOpen, !store.isPrivate, let pane = store.engine?.fileViewerPane
+    else { return }
+    let viewerList = viewerItems(from: list)
+    guard let selected = viewerList.first(where: { $0.id == item.id }) else { return }
+    pane.open(selected, in: viewerList)
+  }
+
+  private func viewerItems(from list: [BrowserDownload]) -> [FileViewerItem] {
+    let downloadsDir = store.preferences.downloadDirectory(for: profileID)
+    return list.compactMap { item -> FileViewerItem? in
+      guard item.canOpen, let url = item.fileURL else { return nil }
+      return FileViewerItem(
+        id: item.id,
+        url: url,
+        filename: item.filename,
+        fileSize: item.totalBytes ?? item.receivedBytes,
+        date: item.startTime > 0 ? Date(timeIntervalSince1970: item.startTime) : nil,
+        profileID: profileID,
+        downloadsDirectory: downloadsDir)
+    }
+  }
+
   private func preview(_ item: BrowserDownload) {
     guard canUseFileActions, let downloads,
       let url = LibraryDownloadQuery.quickLookURL(
@@ -335,11 +373,12 @@ struct LibraryDownloadsView: View {
 
   private func mediaGrid(_ items: [LibraryMediaDownload]) -> some View {
     let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    let allItems = items.map(\.item)
     return ScrollView {
       LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
         ForEach(items) { result in
           if let downloads {
-            mediaCard(result.item, media: result.file, downloads: downloads)
+            mediaCard(result.item, media: result.file, downloads: downloads, in: allItems)
           }
         }
       }
@@ -357,10 +396,16 @@ struct LibraryDownloadsView: View {
   }
 
   private func mediaCard(
-    _ item: BrowserDownload, media: LibraryMediaFile, downloads: DownloadsModel
+    _ item: BrowserDownload, media: LibraryMediaFile, downloads: DownloadsModel,
+    in list: [BrowserDownload]
   ) -> some View {
-    ZStack {
+    let isSelectedInViewer = store.engine?.fileViewerPane.currentItem?.id == item.id
+    return ZStack {
       RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06))
+        .overlay(
+          RoundedRectangle(cornerRadius: 12)
+            .strokeBorder(isSelectedInViewer ? Color.accentColor : .clear, lineWidth: 2)
+        )
       if let image = thumbnails.image(for: item, media: media, profileID: profileID) {
         Image(nsImage: image).resizable().scaledToFit().padding(10)
       } else {
@@ -374,7 +419,13 @@ struct LibraryDownloadsView: View {
     }
     .aspectRatio(1, contentMode: .fit)
     .contentShape(Rectangle())
-    .onTapGesture(count: 2) { open(item, inFinder: false) }
+    .onTapGesture(count: 1) { openInViewerPane(item, in: list) }
+    .simultaneousGesture(
+      TapGesture(count: 2).onEnded {
+        guard store.engine?.fileViewerPane.canFitInWindow != false else { return }
+        open(item, inFinder: false)
+      }
+    )
     .onDrag { dragProvider(item) }
     .focusable()
     .onKeyPress(keys: [.space], phases: .down) { press in

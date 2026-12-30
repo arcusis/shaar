@@ -153,16 +153,17 @@
     ) async throws -> Bool {
       let id = UUID()
       let entry = Entry(deadline: deadline, beginning: beginning, predicate: predicate)
+      let cancelable = entry.continuation
       return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
-          entry.continuation.install(continuation)
+          cancelable.install(continuation)
           guard !Task.isCancelled else { return }
           entries[id] = entry
           armObservationIfNeeded()
           rescheduleTimer()
         }
       } onCancel: {
-        entry.continuation.resume(throwing: CancellationError())
+        cancelable.resume(throwing: CancellationError())
         Task { @MainActor [weak self] in
           self?.cancel(id)
         }

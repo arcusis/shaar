@@ -75,6 +75,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   private let displaysShareSpace: () -> Bool
   private let now: () -> ContinuousClock.Instant
   private let notifications: NotificationCenter
+  private let floatingVideoHoldLimit: Duration
   private weak var browserWindow: NSWindow?
   private var state = HTMLFullscreenWindowState()
   private var browserIsAnimating = false
@@ -91,6 +92,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   private var escapeMonitor: Any?
   private var afterReturn: [() -> Void] = []
   private var pendingVideo: (tab: UUID, alreadyOpen: Bool, complete: (Bool) -> Void)?
+  private var holdingPageWindowForFloatingVideo: (tab: UUID, until: ContinuousClock.Instant)?
 
   var onDismiss: (() -> Void)?
   var onPresented: (() -> Void)?
@@ -113,12 +115,14 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       !NSScreen.screensHaveSeparateSpaces && NSScreen.screens.count > 1
     },
     now: @escaping () -> ContinuousClock.Instant = { .now },
-    notifications: NotificationCenter = .default
+    notifications: NotificationCenter = .default,
+    floatingVideoHoldLimit: Duration = HTMLFullscreenWindowState.returnLimit
   ) {
     self.host = host
     self.displaysShareSpace = displaysShareSpace
     self.now = now
     self.notifications = notifications
+    self.floatingVideoHoldLimit = floatingVideoHoldLimit
   }
 
   func attach(to window: NSWindow) {
@@ -142,6 +146,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   }
 
   func detach() {
+    holdingPageWindowForFloatingVideo = nil
     finishVideoRequest(false)
     afterReturn.removeAll()
     onDismiss = nil
@@ -176,7 +181,8 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
 
   private var mayEnter: Bool {
     // The user's command waits for the page. A page that asks again must not hold it up.
-    guard afterReturn.isEmpty, pendingVideo == nil else { return false }
+    guard afterReturn.isEmpty, pendingVideo == nil, holdingPageWindowForFloatingVideo == nil
+    else { return false }
     // Another tab can be in fullscreen now. Only one page can have the window, so both leave.
     guard let presented else { return true }
     return host.page()?.tabID == presented.tabID
@@ -199,9 +205,25 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     dismissPageWindow()
   }
 
+  /// Keeps the off-Space page window open until an in-flight floating video request settles.
+  func holdPageWindowForFloatingVideo(for tab: UUID) {
+    guard tab == pageWindowTabID else { return }
+    holdingPageWindowForFloatingVideo = (tab, now() + floatingVideoHoldLimit)
+    scheduleRecheck()
+  }
+
+  func isHoldingPageWindowForFloatingVideo(for tab: UUID) -> Bool {
+    holdingPageWindowForFloatingVideo?.tab == tab && tab == pageWindowTabID
+  }
+
   /// Starts returning the page to the browser window without deferring a floating video.
   func dismissForFloatingVideo(for tab: UUID) {
     guard tab == pageWindowTabID else { return }
+    if holdingPageWindowForFloatingVideo?.tab == tab {
+      holdingPageWindowForFloatingVideo = nil
+      recheck?.cancel()
+      recheck = nil
+    }
     cancelPictureInPicture(for: tab)
     dismissPageWindow()
   }
@@ -212,8 +234,10 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     if dismiss { onDismiss?() }
   }
 
-  func cancelPictureInPicture(for tab: UUID? = nil) {
-    if tab == nil || pendingVideo?.tab == tab { finishVideoRequest(false) }
+  func cancelPictureInPicture(for tab: UUID? = nil, keepingAlreadyOpen: Bool = false) {
+    guard tab == nil || pendingVideo?.tab == tab else { return }
+    if keepingAlreadyOpen && pendingVideo?.alreadyOpen == true { return }
+    finishVideoRequest(false)
   }
 
   private func finishVideoRequest(_ ready: Bool) {
@@ -270,6 +294,21 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     guard state.phase != .idle || mayStart else { return }
     let hadLeft = state.phase == .left
     let surroundings = surroundings(of: browserWindow)
+    if let pending = pendingVideo, state.canFloatBeforeReturn(surroundings) {
+      handOffOffSpaceFloatingVideo(pending)
+      return
+    }
+    if let holding = holdingPageWindowForFloatingVideo {
+      if holding.tab != pageWindowTabID {
+        holdingPageWindowForFloatingVideo = nil
+      } else if now() >= holding.until {
+        dismissForFloatingVideo(for: holding.tab)
+        return
+      } else {
+        scheduleRecheck()
+        return
+      }
+    }
     let canFloat = state.canFloatAfterReturn(surroundings)
     let action = state.next(surroundings, now: now())
     if let action { perform(action) }
@@ -290,6 +329,31 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     scheduleRecheck()
   }
 
+  private func handOffOffSpaceFloatingVideo(
+    _ pending: (tab: UUID, alreadyOpen: Bool, complete: (Bool) -> Void)
+  ) {
+    let wasTransitioning = transitioning
+    state.holdOffSpaceForFloatingVideo()
+    recheck?.cancel()
+    recheck = nil
+    if !pending.alreadyOpen {
+      holdingPageWindowForFloatingVideo = (pending.tab, now() + floatingVideoHoldLimit)
+    }
+    if wasTransitioning && !transitioning {
+      onTransitionEnded?()
+    }
+    // `onTransitionEnded` may have re-evaluated window presence and started an immediate
+    // floating video request, cancelling `pendingVideo` in the process.
+    if pendingVideo != nil {
+      finishVideoRequest(true)
+    }
+    if pending.alreadyOpen {
+      dismissForFloatingVideo(for: pending.tab)
+    } else if holdingPageWindowForFloatingVideo != nil {
+      scheduleRecheck()
+    }
+  }
+
   private func surroundings(of browserWindow: NSWindow) -> HTMLFullscreenWindowState.Surroundings {
     .init(
       browserIsFullscreen: browserWindow.styleMask.contains(.fullScreen),
@@ -303,10 +367,18 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       displaysShareSpace: displaysShareSpace())
   }
 
+  private var recheckDeadline: ContinuousClock.Instant? {
+    if let holding = holdingPageWindowForFloatingVideo, holding.tab == pageWindowTabID {
+      return holding.until
+    }
+    return state.deadline
+  }
+
   /// macOS can ignore a request or report nothing, so every wait has a limit.
   private func scheduleRecheck() {
     recheck?.cancel()
-    guard let deadline = state.deadline else { return }
+    recheck = nil
+    guard let deadline = recheckDeadline else { return }
     let wait = deadline - now()
     recheck = Task { [weak self] in
       do { try await Task.sleep(for: wait) } catch { return }
@@ -421,6 +493,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
     escapeMonitor = nil
     host.showEscapeHint(false)
+    holdingPageWindowForFloatingVideo = nil
     self.presented = nil
     let window = presented.page.window
     let hadKeyboard = window.isKeyWindow

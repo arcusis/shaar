@@ -27,14 +27,17 @@ var sparkleProducts: [Target.Dependency] = [.product(name: "Sparkle", package: "
 // The part of the app that answers the tool. The App Store variant is built without it.
 var agentControlProducts: [Target.Dependency] = ["ShaarAgentProtocol"]
 // The tests of the app also let the code of the tool talk to the app.
-var agentControlTestProducts: [Target.Dependency] = ["ShaarAgentProtocol", "ShaarCLI"]
+var agentControlTestProducts: [Target.Dependency] = [
+  "ShaarAgentProtocol", "ShaarCLI", "AgentTestSupport",
+]
 // The command line tool for AI control. The App Store variant is built without it.
 var cliProducts: [Product] = [.executable(name: "shaar", targets: ["ShaarCLI"])]
 var cliTargets: [Target] = [
   .executableTarget(
     name: "ShaarCLI",
     dependencies: ["ShaarAgentProtocol"]),
-  .testTarget(name: "ShaarCLITests", dependencies: ["ShaarAgentProtocol", "ShaarCLI"]),
+  .testTarget(
+    name: "ShaarCLITests", dependencies: ["ShaarAgentProtocol", "ShaarCLI", "AgentTestSupport"]),
 ]
 if appStoreDistribution {
   distributionSwiftSettings.append(.define("SHAAR_APPSTORE"))
@@ -115,6 +118,9 @@ let package = Package(
       ],
       linkerSettings: bundleFrameworksLinkerSettings),
     .target(name: "BrowserTestSupport", dependencies: ["BrowserCore"], path: "Tests/TestSupport"),
+    .target(
+      name: "AgentTestSupport", dependencies: ["ShaarAgentProtocol"],
+      path: "Tests/AgentTestSupport"),
     .testTarget(
       name: "BrowserCoreTests", dependencies: ["BrowserCore", "BrowserTestSupport", "CSQLite"],
       resources: [.copy("Fixtures/BrowserImport")],
@@ -134,6 +140,7 @@ let package = Package(
         "ChromiumBridgeVerification", "ShaarEngineC", "ShaarVerification",
       ]),
     .testTarget(name: "ShaarEngineABITests", dependencies: ["ShaarEngineABI"]),
-    .testTarget(name: "ShaarAgentProtocolTests", dependencies: ["ShaarAgentProtocol"]),
+    .testTarget(
+      name: "ShaarAgentProtocolTests", dependencies: ["ShaarAgentProtocol", "AgentTestSupport"]),
   ] + cliTargets
 )

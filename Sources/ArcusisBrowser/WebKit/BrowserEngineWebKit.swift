@@ -73,9 +73,10 @@ extension BrowserEngine {
         inTabID: request.tabID.uuidString, profileID: request.profileID.uuidString,
         requestID: request.requestID.uuidString, text: request.query, forward: forward)
     }
-    page.find(request.query, forward: forward) { [weak store] found in
+    page.find(request.query, forward: forward) { [weak store] found, activeMatchRect in
       store?.receiveFindMatch(
-        tabID: request.tabID, requestID: request.requestID, found: found)
+        tabID: request.tabID, requestID: request.requestID, found: found,
+        activeMatchRect: activeMatchRect)
     }
     return true
   }

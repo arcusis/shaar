@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import CoreGraphics
 import Foundation
 
 /// A find query belongs to one selected document and is never saved in the session.
@@ -20,6 +21,7 @@ struct PageFindState: Identifiable {
   var countsMatches = true
   var searching = false
   var unavailable = false
+  var activeMatchRect: CGRect? = nil
 
   var canMove: Bool { !query.isEmpty && (matchCount ?? 0) > 0 && !searching && !unavailable }
 

@@ -14,7 +14,8 @@ enum ShaarMain {
     let version = app?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     let tool = ShaarTool(
       answer: connection.answer, version: version,
-      serve: { await serve(connection, version: version) })
+      serve: { await serve(connection, version: version, handoffFD: nil) },
+      serveHandoff: { fd in await serve(connection, version: version, handoffFD: fd) })
     let output = await tool.run(Array(CommandLine.arguments.dropFirst()))
     if !output.text.isEmpty {
       let writer = CLIWriter(.standardOutput)
@@ -31,24 +32,22 @@ enum ShaarMain {
 
   /// One message per line on standard input, one answer per line on standard output, until the AI
   /// program closes the input. Then nobody waits for an answer any more.
-  private static func serve(_ connection: ShaarConnection, version: String) async {
+  private static func serve(
+    _ connection: ShaarConnection, version: String, handoffFD: Int32?
+  ) async {
     let session = ShaarSession(connection)
-    let (lines, input) = AsyncStream<Data>.makeStream()
-    let writer = CLIWriter(.standardOutput) { input.finish() }
-    let server = AgentMCPServer(
-      version: version, instructions: AgentGuide.short, guide: AgentGuide.text,
-      send: writer.send, execute: session.answer)
-    Thread.detachNewThread {
-      while let line = readLine() {
-        if case .terminated = input.yield(Data(line.utf8)) { return }
-      }
-      input.finish()
-    }
-    for await line in lines where !line.isEmpty { await server.receive(line) }
-    await server.cancelCalls()
-    await session.close()
-    await server.waitForCalls()
-    await writer.drain()
+    let executablePath = Bundle.main.executableURL?.resolvingSymlinksInPath().path
+    let runner = MCPServerRunner(
+      version: version,
+      instructions: AgentGuide.short,
+      guide: AgentGuide.text,
+      executablePath: executablePath,
+      handoffFD: handoffFD,
+      stdinFD: STDIN_FILENO,
+      stdoutFile: .standardOutput,
+      execute: session.answer,
+      closeSession: { await session.close() })
+    await runner.run()
   }
 
   /// The app this tool is part of. A link to the tool may stand anywhere.

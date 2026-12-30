@@ -5,7 +5,7 @@
 #if !SHAAR_APPSTORE
   /// A part of the page as the engine describes it, in the answers to `DOM.getDocument` and
   /// `DOM.describeNode`.
-  struct AgentPageNode {
+  struct AgentPageNode: @unchecked Sendable {
     private let raw: [String: Any]
 
     init(_ raw: Any?) { self.raw = raw as? [String: Any] ?? [:] }

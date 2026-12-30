@@ -58,13 +58,13 @@
     @concurrent
     static func render(
       trees: [Int: AgentScreenReaderTree], names: AgentElementNames, scope: Scope,
-      previous: Self?
+      previous: Self?, prefetchedLayout: AgentSnapshotLayout? = nil
     ) async throws -> (snapshot: Self, names: AgentElementNames, text: Output, isDiff: Bool) {
       dispatchPrecondition(condition: .notOnQueue(.main))
       try Task.checkCancellation()
       var scope = scope
-      var layout = AgentSnapshotLayout()
-      if let session = await AgentPageSession.current {
+      var layout = prefetchedLayout ?? AgentSnapshotLayout()
+      if prefetchedLayout == nil, let session = await AgentPageSession.current {
         guard session.target == scope.target else { throw AgentError.tabIsGone }
         do {
           layout = try await session.snapshotLayout(viewportOnly: scope.viewportOnly)
@@ -155,7 +155,7 @@
   }
 
   extension AgentPageSession {
-    fileprivate func snapshotLayout(viewportOnly: Bool) async throws -> AgentSnapshotLayout {
+    func snapshotLayout(viewportOnly: Bool) async throws -> AgentSnapshotLayout {
       let group = UUID().uuidString
       defer { release(group) }
       let options: [String: Any] = [
@@ -204,11 +204,14 @@
   }
 
   /// Deep serialization supplies backend IDs in one read without marking the DOM.
-  struct AgentSnapshotLayout {
+  struct AgentSnapshotLayout: Sendable {
     var loaderID: String?
     var modal: Int?
     var pointers: Set<Int> = []
     var visible: Set<Int>?
+    var document: String?
+    var url: String?
+    var title: String?
 
     init() {}
 
@@ -216,7 +219,7 @@
       typealias Object = [String: Any]
       guard let result = reply["result"] as? Object,
         let deep = result["deepSerializedValue"] as? Object,
-        let parts = deep["value"] as? [Object], parts.count == 4,
+        let parts = deep["value"] as? [Object], parts.count >= 4,
         let document = parts[0]["value"] as? Object,
         let targets = parts[2]["value"] as? [Object],
         let shown = parts[3]["value"] as? [Object]
@@ -232,6 +235,11 @@
         elements.formUnion(pointers)
         if let modal { elements.insert(modal) }
         visible = elements
+      }
+      if parts.count >= 7 {
+        self.document = parts[4]["value"] as? String
+        url = parts[5]["value"] as? String
+        title = parts[6]["value"] as? String
       }
     }
 
@@ -283,7 +291,10 @@
           }
         }
         scan(document, {left: 0, top: 0, right: innerWidth, bottom: innerHeight});
-        return [document, modal, pointers.filter(n => n !== modal), visible.filter(n => n !== modal)];
+        return [document, modal, pointers.filter(n => n !== modal), visible.filter(n => n !== modal),
+          typeof performance !== 'undefined' ? String(performance.timeOrigin) : '',
+          typeof location !== 'undefined' ? location.href : '',
+          document.title ?? ''];
       })()
       """
     }

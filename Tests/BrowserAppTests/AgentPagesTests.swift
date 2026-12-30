@@ -137,6 +137,9 @@
         let parts: [[String: Any]] = [
           ["value": ["loaderId": loaderID as Any]], modal.map(node) ?? ["type": "null"],
           ["value": pointers.map(node)], ["value": visible.map(node)],
+          ["type": "string", "value": document],
+          ["type": "string", "value": address],
+          ["type": "string", "value": "Example"],
         ]
         completion(["result": ["deepSerializedValue": ["value": parts]]], nil)
       case "Runtime.evaluate":
@@ -177,6 +180,13 @@
       }
       if script == AgentPageScript.focusedElements(measure: true) {
         return ["document": document, "focused": focused, "point": ["x": 30, "y": 30]]
+      }
+      if script.contains("let fill = null;") {
+        var reply: [String: Any] = [
+          "document": document, "focused": focused, "fill": scriptResult,
+        ]
+        if script.contains("measure = true") { reply["point"] = ["x": 30, "y": 30] }
+        return reply
       }
       if script.contains("signature(control)") {
         return seen.merging(["document": document]) { $1 }
@@ -312,7 +322,7 @@
           .count
       }
       try await agent.ask(.fill, ["ref": "e2", "value": "new"])
-      #expect(facts() == 3)
+      #expect(facts() == 2)
       #expect(engine.params(of: .boxOfElement).isEmpty)
       #expect(engine.inspections.compactMap { $0.params["backendNodeId"] as? Int } == [6, 6])
       engine.replies[.describeElement] = [
@@ -320,14 +330,14 @@
       ]
       engine.isPressed = true
       try await agent.ask(.click, ["ref": "e1"])
-      #expect(facts() == 5)
+      #expect(facts() == 4)
       #expect(engine.params(of: .boxOfElement).count == 1)
       #expect(engine.inspections.last?.params["backendNodeId"] as? Int == 5)
       engine.onCall = { [engine] call in
         if call.params["type"] as? String == "mouseReleased" { engine.opensField = true }
       }
       try await agent.ask(.click, ["point": "30,40"])
-      #expect(facts() == 7)
+      #expect(facts() == 6)
       #expect(
         engine.inspections.suffix(3).map(\.method) == [
           "Runtime.evaluate", "Accessibility.getPartialAXTree", "Runtime.releaseObjectGroup",
@@ -415,6 +425,56 @@
       #expect(engine.params(of: .insertText).isEmpty)
     }
 
+    @Test func focusAndPrepareFillSkipsPickerMutationUntilFocusIsProven() throws {
+      let context = try #require(JSContext())
+      context.evaluateScript(
+        """
+        const performance = {timeOrigin: 1}, innerWidth = 100, innerHeight = 100;
+        class HTMLTextAreaElement {}
+        class HTMLInputElement {}
+        const picker = Object.assign(new HTMLInputElement(), {
+          localName: 'input', tagName: 'INPUT', type: 'date', value: '2026-01-01',
+          readOnly: false, disabled: false, ownerDocument: {},
+          getAttribute: name => name === 'type' ? 'date' : (name === 'value' ? '2026-01-01' : '')
+        });
+        picker.ownerDocument.defaultView = {HTMLTextAreaElement, HTMLInputElement};
+        const document = {activeElement: picker};
+        """)
+      let answer = try #require(
+        context.evaluateScript(
+          AgentPageScript.focusAndPrepareFill(
+            expectedSignature: "input|||date|2026-01-01", isAdded: false, measure: false)))
+      #expect(context.exception == nil)
+      #expect(answer.forProperty("fill")?.toString() == "picker")
+      #expect(context.evaluateScript("picker.value")?.toString() == "2026-01-01")
+    }
+
+    @Test func coalescesSnapshotClickAndFillCalls() async throws {
+      // First snapshot: layout+facts (1 inspector eval) + enable + getFullAXTree (0 extra facts).
+      _ = try await ask(.snapshot)
+      #expect(engine.params(of: .script).isEmpty)
+      // Repeat snapshot: layout+facts + getFullAXTree only.
+      let callsBeforeRepeat = engine.calls.count
+      _ = try await ask(.snapshot)
+      #expect(engine.calls.count - callsBeforeRepeat == 1)  // only .accessibilityTree
+      #expect(engine.params(of: .script).isEmpty)
+
+      // In-viewport click: skips scrollToElement and first viewport check.
+      let callsBeforeClick = engine.calls.count
+      _ = try await ask(.click, ["ref": "e1"])
+      let clickCalls = engine.calls.dropFirst(callsBeforeClick).map(\.command)
+      #expect(!clickCalls.contains(.scrollToElement))
+      #expect(clickCalls.count == 10)
+
+      // Fill: skips scrollToElement and combines focusedElements + fill selection.
+      let callsBeforeFill = engine.calls.count
+      _ = try await ask(.fill, ["ref": "e2", "value": "fast"])
+      let fillCalls = engine.calls.dropFirst(callsBeforeFill).map(\.command)
+      #expect(!fillCalls.contains(.scrollToElement))
+      // Only before facts, focusAndPrepareFill, and after facts.
+      #expect(fillCalls.filter { $0 == .script }.count == 3)
+    }
+
     @Test func measuresTheVisibleFieldInsideAFrameOnlyForAPointer() throws {
       let context = try #require(JSContext())
       context.evaluateScript(
@@ -463,7 +523,8 @@
           "mousePressed 30.0,30.0", "mouseReleased 30.0,30.0",
           "mousePressed 30.0,30.0", "mouseReleased 30.0,30.0",
         ])
-      #expect(engine.params(of: .scrollToElement).first?["backendNodeId"] as? Int == 5)
+      // In-viewport elements skip redundant scrollIntoViewIfNeeded.
+      #expect(engine.params(of: .scrollToElement).isEmpty)
       #expect(engine.params(of: .mouse).last?["clickCount"] as? Int == 2)
       #expect(engine.params(of: .elementAtPoint).count == 2)
       #expect(engine.params(of: .describeElement).compactMap { $0["depth"] as? Int } == [0])
@@ -534,7 +595,7 @@
         #expect(AgentError(error).message.contains("input [e2]"))
       }
       #expect(mouse().isEmpty)
-      #expect(engine.params(of: .describeElement).count == 1)
+      #expect(engine.params(of: .describeElement).count == 2)
     }
 
     @Test func bringsAnElementOutFromUnderABarOnce() async throws {
@@ -554,7 +615,7 @@
       }
       try await ask(.click, ["ref": "e1"])
       #expect(scrolls().count == 2 && presses() == 1)
-      #expect(engine.params(of: .describeElement).count == 2)
+      #expect(engine.params(of: .describeElement).count == 4)
     }
 
     @Test func pressesWhatIsInAnElementAndItsLabel() async throws {
@@ -605,7 +666,7 @@
       #expect(presses() == 1)
       #expect(
         engine.params(of: .describeElement).compactMap { $0["backendNodeId"] as? Int } == [
-          8, 5, 8, 7,
+          8, 8, 5, 8, 8, 7,
         ])
     }
 
@@ -624,6 +685,11 @@
       for moment in [AgentEngineCommand.scrollToElement, .elementAtPoint] {
         engine.document = "1"
         engine.onCall = nil
+        // Place the element offscreen when testing navigation during scrollToElement.
+        engine.replies[.boxOfElement] =
+          moment == .scrollToElement
+          ? ["model": ["border": [10, 720, 50, 720, 50, 740, 10, 740]]]
+          : ["model": ["border": [10, 20, 50, 20, 50, 40, 10, 40]]]
         try await ask(.snapshot)
         engine.onCall = { [engine] in if $0.command == moment { engine.document = "2" } }
         #expect(await code { try await ask(.click, ["ref": "e1"]) } == .elementNotFound)
@@ -720,7 +786,8 @@
       try await ask(.snapshot)
       try await ask(.fill, ["ref": "e2", "value": "more", "append": true])
       #expect(engine.params(of: .insertText).first?["text"] as? String == "more")
-      let script = AgentPageScript.fill("more", isAdded: true)
+      let script = AgentPageScript.focusAndPrepareFill(
+        expectedSignature: "button||||", isAdded: true, measure: false)
       #expect(engine.params(of: .script).contains { $0["expression"] as? String == script })
       try await ask(.fill, ["ref": "e2", "value": "", "append": true])
       #expect(engine.params(of: .key).isEmpty)
@@ -858,7 +925,7 @@
         ]
       ]
       try await ask(.type, ["ref": "e1", "text": "hi"])
-      #expect(engine.params(of: .describeElement).compactMap { $0["depth"] as? Int } == [64])
+      #expect(engine.params(of: .describeElement).compactMap { $0["depth"] as? Int } == [0, 64])
       #expect(engine.params(of: .insertText).first?["text"] as? String == "h")
       #expect(engine.params(of: .key).compactMap { $0["text"] as? String } == ["i"])
       #expect(engine.params(of: .accessibilityTree).count == 1)
@@ -994,7 +1061,7 @@
             $0["expression"] as? String ?? "")
         })
       try await ask(.click, ["ref": "e1"])
-      #expect(engine.params(of: .scrollToElement).first?["backendNodeId"] as? Int == 5)
+      #expect(engine.params(of: .describeElement).first?["backendNodeId"] as? Int == 5)
       let outline = try await ask(.snapshot)["snapshot"]?.stringValue
       #expect(outline?.contains("Mail\" [e2]") == true)
       engine.document = "2"
@@ -1029,7 +1096,7 @@
       #expect(result["picture"] != nil)
       #expect(engine.params(of: .scrollToElement).last?["backendNodeId"] as? Int == 6)
       try await ask(.click, ["ref": "e3"])
-      #expect(engine.params(of: .scrollToElement).last?["backendNodeId"] as? Int == 5)
+      #expect(engine.params(of: .describeElement).last?["backendNodeId"] as? Int == 5)
     }
 
     @Test func gridAloneDoesNotReadAccessibility() async throws {
@@ -1282,6 +1349,10 @@
       AgentPageScript.scroll(x: 0, y: -5), AgentPageScript.seen(at: CGPoint(x: 1.5, y: 2)),
       AgentPageScript.focusedElements(measure: true),
       AgentPageScript.focusedElements(measure: false),
+      AgentPageScript.focusAndPrepareFill(
+        expectedSignature: "input|mail||text|", isAdded: false, measure: true),
+      AgentPageScript.focusAndPrepareFill(
+        expectedSignature: "input|mail||text|", isAdded: true, measure: false),
       AgentPageScript.activeElement, AgentPageScript.viewport, AgentPageScript.document,
       AgentPageScript.picture,
       AgentPageScript.drag(from: CGPoint(x: 1.5, y: 2), to: CGPoint(x: 3, y: 4)),

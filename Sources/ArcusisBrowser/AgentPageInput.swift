@@ -142,7 +142,7 @@
       }
     }
 
-    private func describe(_ element: Int, deep: Bool = true) async throws -> AgentPageNode {
+    func describe(_ element: Int, deep: Bool = true) async throws -> AgentPageNode {
       let params: [String: Any] = [
         "backendNodeId": element, "depth": deep ? Self.deepest : 0, "pierce": deep,
       ]
@@ -237,9 +237,21 @@
 
     /// Probe without moving the mouse. Only hover the winning point, since every move
     /// can stall a background tab and can change what the next probe would find.
-    func hitTest(_ element: Int) async throws -> (point: CGPoint, hasState: Bool) {
-      try await show(element)
-      var part = try await visiblePart(of: element)
+    func hitTest(
+      _ element: Int, prefetchedViewport: JSONValue? = nil, prefetchedBox: CGRect? = nil,
+      prefetchedNode: AgentPageNode? = nil
+    ) async throws -> (point: CGPoint, hasState: Bool) {
+      var part: VisiblePart
+      var skippedScroll = false
+      if let prefetchedViewport, let prefetchedBox,
+        let initial = Self.containedPart(box: prefetchedBox, facts: prefetchedViewport)
+      {
+        part = initial
+        skippedScroll = true
+      } else {
+        try await show(element)
+        part = try await visiblePart(of: element)
+      }
       var cached: AgentPageNode?
       var textParents: [Int: Bool] = [:]
       var cover: (name: String, element: Int?)?
@@ -252,6 +264,9 @@
           let node: AgentPageNode
           if let cached {
             node = cached
+          } else if top == element, let prefetchedNode {
+            node = prefetchedNode
+            cached = prefetchedNode
           } else {
             node = try await describe(element, deep: top != element)
             cached = node
@@ -273,8 +288,10 @@
           // A menu can open under the pointer. Never search for a way around a
           // newly opened menu or press a different element through it.
           try await hover(point)
-          let after = try await self.element(at: location)
-          let viewport = try await run(AgentPageScript.viewport)
+          async let afterTask = self.element(at: location)
+          async let viewportTask = run(AgentPageScript.viewport)
+          let after = try await afterTask
+          let viewport = try await viewportTask
           try check(viewport)
           guard viewport["scrollX"]?.doubleValue ?? 0 == part.scrolled.x,
             viewport["scrollY"]?.doubleValue ?? 0 == part.scrolled.y
@@ -288,12 +305,34 @@
           if seen["control"]?.stringValue == node.signature { return (point, node.hasState) }
           throw covered(by: seen["name"]?.stringValue, element: after)
         }
+        guard attempt == 0 else { break }
+        if skippedScroll {
+          skippedScroll = false
+          try await show(element)
+          let revealed = try await visiblePart(of: element)
+          if revealed.box != part.box || revealed.scrolled != part.scrolled {
+            part = revealed
+            continue
+          }
+          part = revealed
+        }
         let way = Int(part.middle.y - part.page.midY)
-        guard attempt == 0, try await run(AgentPageScript.scroll(x: 0, y: way)).boolValue == true
+        guard try await run(AgentPageScript.scroll(x: 0, y: way)).boolValue == true
         else { break }
         part = try await visiblePart(of: element)
       }
       throw covered(by: cover?.name, element: cover?.element)
+    }
+
+    private static func containedPart(box: CGRect, facts: JSONValue) -> VisiblePart? {
+      let width = facts["width"]?.doubleValue ?? 0
+      let height = facts["height"]?.doubleValue ?? 0
+      let page = CGRect(x: 0, y: 0, width: width, height: height)
+      guard !box.isEmpty, page.contains(box) else { return nil }
+      return VisiblePart(
+        box: box, page: page,
+        scrolled: CGPoint(
+          x: facts["scrollX"]?.doubleValue ?? 0, y: facts["scrollY"]?.doubleValue ?? 0))
     }
 
     private func covered(by name: String?, element: Int?) -> AgentError {
@@ -341,8 +380,10 @@
     }
 
     private func visiblePart(of element: Int) async throws -> VisiblePart {
-      let box = try await box(of: element)
-      let facts = try await run(AgentPageScript.viewport)
+      async let boxTask = box(of: element)
+      async let factsTask = run(AgentPageScript.viewport)
+      let box = try await boxTask
+      let facts = try await factsTask
       try check(facts)
       func number(_ name: String) -> Double { facts[name]?.doubleValue ?? 0 }
       let page = CGRect(x: 0, y: 0, width: number("width"), height: number("height"))
@@ -415,10 +456,17 @@
     // MARK: - Fields and keys
 
     /// Replaces what is in a field, or adds to it.
-    func fill(_ element: Int, with value: String, isAdded: Bool) async throws {
-      try await focus(element)
-      let script = AgentPageScript.fill(value, isAdded: isAdded)
-      let answer = try await run(script).stringValue ?? ""
+    func fill(
+      _ element: Int, with value: String, isAdded: Bool, prefetchedNode: AgentPageNode? = nil
+    ) async throws {
+      let prepared = try await focusForFill(
+        element, isAdded: isAdded, prefetchedNode: prefetchedNode)
+      let answer: String
+      if let prepared, prepared != "picker" {
+        answer = prepared
+      } else {
+        answer = try await run(AgentPageScript.fill(value, isAdded: isAdded)).stringValue ?? ""
+      }
       if answer == "done" { return }
       guard answer == "type" else { throw AgentError(.pageError, answer) }
       if value.isEmpty, !isAdded { return try await press(AgentKey("Delete"), in: nil) }
@@ -442,14 +490,17 @@
       }
     }
 
-    func choose(_ option: String, in element: Int) async throws {
-      try await focus(element)
+    func choose(_ option: String, in element: Int, prefetchedNode: AgentPageNode? = nil)
+      async throws
+    {
+      try await focus(element, prefetchedNode: prefetchedNode)
       let answer = try await run(AgentPageScript.choose(option)).stringValue ?? ""
       guard answer == "done" else { throw AgentError(.pageError, answer) }
     }
 
-    func type(_ text: String, into element: Int?) async throws {
-      if let element { try await focus(element) }
+    func type(_ text: String, into element: Int?, prefetchedNode: AgentPageNode? = nil) async throws
+    {
+      if let element { try await focus(element, prefetchedNode: prefetchedNode) }
       var start = text.startIndex
       for index in text.indices {
         let sign = text[index]
@@ -485,25 +536,79 @@
       }
     }
 
-    func press(_ key: AgentKey, in element: Int?) async throws {
-      if let element { try await focus(element) }
+    func press(_ key: AgentKey, in element: Int?, prefetchedNode: AgentPageNode? = nil)
+      async throws
+    {
+      if let element { try await focus(element, prefetchedNode: prefetchedNode) }
       try await call(.key, key.press)
       try await call(.key, key.release)
     }
 
-    private func focus(_ element: Int) async throws {
-      try await show(element)
+    private func focusForFill(
+      _ element: Int, isAdded: Bool, prefetchedNode: AgentPageNode?
+    ) async throws -> String? {
+      guard let prefetchedNode else {
+        try await focus(element, prefetchedNode: nil)
+        return nil
+      }
+      do {
+        try await call(.focusElement, ["backendNodeId": element])
+      } catch  where AgentError(error).code == .pageError {
+        throw AgentError(.pageError, "This element takes no input.")
+      }
+      async let answerTask = run(
+        AgentPageScript.focusAndPrepareFill(
+          expectedSignature: prefetchedNode.signature, isAdded: isAdded, measure: pointer != nil))
+      async let focusedTask = node(of: element).focused.contains(element)
+      let answer = try await answerTask
+      try check(answer)
+      let focused = try await focusedTask
+      let node: AgentPageNode
+      let hasFocus: Bool
+      if focused {
+        node = prefetchedNode
+        hasFocus = true
+      } else {
+        let deepNode = try await describe(element, deep: true)
+        node = deepNode
+        hasFocus = try await self.node(of: nil).focused.contains(where: deepNode.holds)
+      }
+      guard hasFocus, answer["focused"]?.arrayValue?.contains(.string(node.signature)) == true
+      else {
+        throw AgentError(
+          .pageError,
+          "The page moved the focus to another element, so nothing was written. "
+            + "Take a new snapshot.")
+      }
+      if let point = answer["point"], let x = point["x"]?.doubleValue,
+        let y = point["y"]?.doubleValue
+      {
+        pointer?.move(to: CGPoint(x: x, y: y))
+      }
+      return answer["fill"]?.stringValue
+    }
+
+    private func focus(_ element: Int, prefetchedNode: AgentPageNode? = nil) async throws {
       do {
         try await call(.focusElement, ["backendNodeId": element])
       } catch  where AgentError(error).code == .pageError {
         throw AgentError(.pageError, "This element takes no input.")
       }
       // Some pages move the focus on, for example into a field that opens over this one.
-      let answer = try await run(AgentPageScript.focusedElements(measure: pointer != nil))
+      async let answerTask = run(AgentPageScript.focusedElements(measure: pointer != nil))
+      async let focusedTask = node(of: element).focused.contains(element)
+      async let shallowTask: AgentPageNode? =
+        prefetchedNode == nil ? try? await describe(element, deep: false) : prefetchedNode
+      let answer = try await answerTask
       try check(answer)
       // Two fields can look the same to a script. Only inspect descendants for delegated focus.
-      let focused = try await node(of: element).focused.contains(element)
-      let node = try await describe(element, deep: !focused)
+      let focused = try await focusedTask
+      let node: AgentPageNode
+      if focused, let shallow = await shallowTask {
+        node = shallow
+      } else {
+        node = try await describe(element, deep: !focused)
+      }
       let hasFocus =
         if focused { true } else {
           try await self.node(of: nil).focused.contains(where: node.holds)

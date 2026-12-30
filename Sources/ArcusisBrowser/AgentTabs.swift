@@ -166,7 +166,7 @@
       {
         return
       }
-      let isLoaded = try await AgentPatience.wait(loadPatience) {
+      let isLoaded = try await AgentPatience.wait(loadPatience, on: engine) {
         place.hasCrashed || !engine.holds(id) || engine.pages[id].map { !$0.loading } == true
       }
       if isLoaded {
@@ -196,7 +196,7 @@
           }
         }
         engine.openBehind(id)
-        let isOver = try await AgentPatience.wait(.seconds(15)) {
+        let isOver = try await AgentPatience.wait(.seconds(15), on: engine) {
           engine.hasPage(id) || engine.failedTabs.contains(id) || !engine.holds(id)
         }
         guard engine.holds(id) else { return try await wake(id, forGoto: forGoto) }

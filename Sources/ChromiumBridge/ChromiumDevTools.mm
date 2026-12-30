@@ -275,12 +275,9 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 @implementation ARCShaarRuntime (DevToolsDecoding)
 
 + (void)decodeDevToolsPayload:(NSData *)payload completion:(DevToolsCompletion)completion {
-  if (payload.length <= 16 * 1024) {
-    DecodeDevToolsReply(payload, completion);
-    return;
-  }
-  // The engine owns the payload only until the callback returns. An immutable NSData
-  // can return itself from -copy, so take an explicit byte copy before handing it off.
+  // Decode every reply off the main thread, including small ones, so concurrent agent tabs
+  // never stall the UI thread with JSON parsing. The engine owns the payload only until the
+  // callback returns; an immutable NSData can return itself from -copy, so copy explicitly.
   NSData *owned = [NSData dataWithBytes:payload.bytes length:payload.length];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     @autoreleasepool {

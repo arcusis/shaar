@@ -24,8 +24,8 @@ struct ChromiumDevToolsTests {
     }
   }
 
-  @Test(arguments: [16_383, 16_384, 16_385, 512_000])
-  func decodesBorrowedBytesAndCompletesOnMain(size: Int) async throws {
+  @Test(arguments: [64, 16_383, 16_384, 16_385, 512_000])
+  func decodesBorrowedBytesOffMainAndCompletesOnMain(size: Int) async throws {
     let reply = #"{"schemaVersion":1,"result":{"message":"hello"}}"#
     try await check(reply, size: size, expected: "hello")
   }
@@ -48,7 +48,7 @@ struct ChromiumDevToolsTests {
       var returned = false
       let completion: @convention(block) (NSDictionary?, NSError?) -> Void = { result, error in
         #expect(Thread.isMainThread)
-        #expect(returned == (size > 16_384))
+        #expect(returned)
         if let expected {
           #expect(error == nil)
           #expect(result?["message"] as? String == expected)

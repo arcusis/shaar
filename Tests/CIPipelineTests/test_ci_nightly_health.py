@@ -73,16 +73,53 @@ def merge_group_event(tip_pr: int = 101, *, base_sha: str = BASE_SHA, head_sha: 
     }
 
 
+def make_queue_run(
+    run_id: int,
+    *,
+    pr_number: int = 900,
+    conclusion: str | None = "success",
+    age_hours: float = 1.0,
+    branch: str = "production",
+    status: str = "completed",
+) -> dict:
+    return {
+        "id": run_id,
+        "event": "merge_group",
+        "status": status,
+        "conclusion": conclusion,
+        "head_branch": f"gh-readonly-queue/{branch}/pr-{pr_number}-{BASE_SHA}",
+        "created_at": iso(age_hours),
+        "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}",
+    }
+
+
+def make_job(
+    name: str,
+    *,
+    conclusion: str | None = "success",
+    status: str = "completed",
+    job_id: int = 1,
+) -> dict:
+    return {
+        "id": job_id,
+        "name": name,
+        "status": status,
+        "conclusion": conclusion,
+    }
+
+
 class FakeGitHubAPI:
     def __init__(
         self,
         *,
         workflow_runs: dict[tuple[str, str], list[dict]] | None = None,
+        run_jobs: dict[int, list[dict]] | None = None,
         commits: list[dict] | None = None,
         commit_pulls: dict[str, list[dict]] | None = None,
         pulls: dict[int, list[str]] | None = None,
     ):
         self.workflow_runs = workflow_runs or {}
+        self.run_jobs = run_jobs or {}
         self.commits = commits if commits is not None else []
         self.commit_pulls = commit_pulls or {}
         self.pulls = pulls or {}
@@ -95,6 +132,11 @@ class FakeGitHubAPI:
             if path.startswith(prefix):
                 query = dict(item.split("=", 1) for item in path[len(prefix):].split("&"))
                 return {"workflow_runs": list(self.workflow_runs.get((workflow_file, query["event"]), []))}
+        jobs_prefix = f"repos/{REPO}/actions/runs/"
+        if path.startswith(jobs_prefix) and "/jobs?" in path:
+            run_id = int(path[len(jobs_prefix):].split("/jobs?", 1)[0])
+            jobs = list(self.run_jobs.get(run_id, []))
+            return {"total_count": len(jobs), "jobs": jobs}
         if path == f"repos/{REPO}/compare/{BASE_SHA}...{HEAD_SHA}":
             return {"commits": list(self.commits)}
         if path.startswith(f"repos/{REPO}/commits/") and path.endswith("/pulls"):
@@ -365,6 +407,246 @@ class NightlyHealthTests(unittest.TestCase):
         )
         needs["nightly-health"]["result"] = "skipped"
         self.assertEqual(GATE.gate_errors(needs, False, False, merge_group=False), [])
+
+    def test_optional_checks_green_on_newest_finished_queue_run_passes(self):
+        runs = green_runs()
+        runs[("source-checks.yml", "merge_group")] = [make_queue_run(4001, conclusion="success", age_hours=1.0)]
+        api = FakeGitHubAPI(
+            workflow_runs=runs,
+            run_jobs={
+                4001: [
+                    make_job("CI required", conclusion="success", job_id=1),
+                    make_job("Optional checks", conclusion="success", job_id=2),
+                ]
+            },
+        )
+        outcome = HEALTH.evaluate_merge_group(api, REPO, merge_group_event(101), now=NOW)
+        self.assertTrue(outcome.passed)
+        self.assertFalse(outcome.bypassed)
+        self.assertEqual(outcome.failures, [])
+
+    def test_optional_checks_red_on_newest_finished_queue_run_blocks_with_url_and_ways_out(self):
+        runs = green_runs()
+        runs[("source-checks.yml", "merge_group")] = [make_queue_run(4002, conclusion="failure", age_hours=1.0)]
+        api = FakeGitHubAPI(
+            workflow_runs=runs,
+            run_jobs={
+                4002: [
+                    make_job("CI required", conclusion="success", job_id=1),
+                    make_job("Optional checks", conclusion="failure", job_id=2),
+                ]
+            },
+            commits=[{"sha": "1" * 40, "commit": {"message": "Regular change (#101)"}}],
+            pulls={101: ["bug"]},
+        )
+        outcome = HEALTH.evaluate_merge_group(api, REPO, merge_group_event(101), now=NOW)
+        self.assertFalse(outcome.passed)
+        self.assertFalse(outcome.bypassed)
+        self.assertIn("Optional checks", outcome.message)
+        self.assertIn("https://github.com/arcusis/shaar/actions/runs/4002", outcome.message)
+        self.assertIn("failure", outcome.message)
+        self.assertIn("fixes-nightly", outcome.message)
+        self.assertIn("workflow_dispatch", outcome.message)
+
+    def test_optional_checks_skips_in_progress_run_and_uses_previous_finished_run(self):
+        runs = green_runs()
+        runs[("source-checks.yml", "merge_group")] = [
+            make_queue_run(4011, conclusion=None, status="in_progress", age_hours=0.1),
+            make_queue_run(4010, conclusion="success", status="completed", age_hours=1.0),
+        ]
+        api_pass = FakeGitHubAPI(
+            workflow_runs=runs,
+            run_jobs={
+                4011: [make_job("Optional checks", conclusion=None, status="in_progress", job_id=1)],
+                4010: [
+                    make_job("CI required", conclusion="success", job_id=2),
+                    make_job("Optional checks", conclusion="success", job_id=3),
+                ],
+            },
+        )
+        outcome_pass = HEALTH.evaluate_merge_group(api_pass, REPO, merge_group_event(101), now=NOW)
+        self.assertTrue(outcome_pass.passed)
+
+        # If the previous finished run failed Optional checks, it must block.
+        runs_fail = green_runs()
+        runs_fail[("source-checks.yml", "merge_group")] = [
+            make_queue_run(4013, conclusion=None, status="in_progress", age_hours=0.1),
+            make_queue_run(4012, conclusion="failure", status="completed", age_hours=1.0),
+        ]
+        api_fail = FakeGitHubAPI(
+            workflow_runs=runs_fail,
+            run_jobs={
+                4013: [make_job("Optional checks", conclusion=None, status="in_progress", job_id=1)],
+                4012: [
+                    make_job("CI required", conclusion="success", job_id=2),
+                    make_job("Optional checks", conclusion="failure", job_id=3),
+                ],
+            },
+            commits=[{"sha": "1" * 40, "commit": {"message": "Regular change (#101)"}}],
+            pulls={101: []},
+        )
+        outcome_fail = HEALTH.evaluate_merge_group(api_fail, REPO, merge_group_event(101), now=NOW)
+        self.assertFalse(outcome_fail.passed)
+        self.assertIn("https://github.com/arcusis/shaar/actions/runs/4012", outcome_fail.message)
+
+    def test_optional_checks_cancelled_and_skipped_fall_back_to_previous_finished_run(self):
+        # Cancelled Optional checks job falls back to previous finished green run -> pass.
+        runs = green_runs()
+        runs[("source-checks.yml", "merge_group")] = [
+            make_queue_run(4021, conclusion="cancelled", age_hours=0.2),
+            make_queue_run(4020, conclusion="success", age_hours=0.5),
+            make_queue_run(4019, conclusion="success", age_hours=1.0),
+        ]
+        api_pass = FakeGitHubAPI(
+            workflow_runs=runs,
+            run_jobs={
+                4020: [
+                    make_job("CI required", conclusion="success", job_id=1),
+                    make_job("Optional checks", conclusion="cancelled", job_id=2),
+                ],
+                4019: [
+                    make_job("CI required", conclusion="success", job_id=3),
+                    make_job("Optional checks", conclusion="success", job_id=4),
+                ],
+            },
+        )
+        self.assertTrue(HEALTH.evaluate_merge_group(api_pass, REPO, merge_group_event(101), now=NOW).passed)
+
+        # Cancelled or skipped (docs-only) Optional checks job falls back to previous red run -> fail.
+        runs_red = green_runs()
+        runs_red[("source-checks.yml", "merge_group")] = [
+            make_queue_run(4024, conclusion="success", age_hours=0.2),
+            make_queue_run(4023, conclusion="success", age_hours=0.5),
+            make_queue_run(4022, conclusion="failure", age_hours=1.0),
+        ]
+        api_fail = FakeGitHubAPI(
+            workflow_runs=runs_red,
+            run_jobs={
+                4024: [
+                    make_job("CI required", conclusion="success", job_id=1),
+                    make_job("Optional checks", conclusion="skipped", job_id=2),
+                ],
+                4023: [
+                    make_job("CI required", conclusion="success", job_id=3),
+                    make_job("Optional checks", conclusion="cancelled", job_id=4),
+                ],
+                4022: [
+                    make_job("CI required", conclusion="success", job_id=5),
+                    make_job("Optional checks", conclusion="failure", job_id=6),
+                ],
+            },
+            commits=[{"sha": "1" * 40, "commit": {"message": "Regular change (#101)"}}],
+            pulls={101: []},
+        )
+        outcome = HEALTH.evaluate_merge_group(api_fail, REPO, merge_group_event(101), now=NOW)
+        self.assertFalse(outcome.passed)
+        self.assertIn("https://github.com/arcusis/shaar/actions/runs/4022", outcome.message)
+
+    def test_optional_checks_fixes_nightly_bypass_requires_every_pr_in_merge_group(self):
+        runs = green_runs()
+        runs[("source-checks.yml", "merge_group")] = [make_queue_run(4030, conclusion="failure", age_hours=1.0)]
+        jobs = {
+            4030: [
+                make_job("CI required", conclusion="success", job_id=1),
+                make_job("Optional checks", conclusion="failure", job_id=2),
+            ]
+        }
+
+        # Two PRs, only one labeled -> blocked.
+        api_partial = FakeGitHubAPI(
+            workflow_runs=runs,
+            run_jobs=jobs,
+            commits=[
+                {"sha": "1" * 40, "commit": {"message": "Fix engine flake (#101)"}},
+                {"sha": "2" * 40, "commit": {"message": "Unrelated tweak (#102)"}},
+            ],
+            pulls={101: ["fixes-nightly"], 102: ["ui"]},
+        )
+        blocked = HEALTH.evaluate_merge_group(api_partial, REPO, merge_group_event(102), now=NOW)
+        self.assertFalse(blocked.passed)
+        self.assertFalse(blocked.bypassed)
+        self.assertEqual(blocked.pr_numbers, [101, 102])
+        self.assertEqual(blocked.missing_label_prs, [102])
+
+        # Two PRs, both labeled -> bypassed.
+        api_all = FakeGitHubAPI(
+            workflow_runs=runs,
+            run_jobs=jobs,
+            commits=[
+                {"sha": "1" * 40, "commit": {"message": "Fix engine flake (#101)"}},
+                {"sha": "2" * 40, "commit": {"message": "Fix visual baseline (#102)"}},
+            ],
+            pulls={101: ["fixes-nightly"], 102: ["fixes-nightly"]},
+        )
+        bypassed = HEALTH.evaluate_merge_group(api_all, REPO, merge_group_event(102), now=NOW)
+        self.assertTrue(bypassed.passed)
+        self.assertTrue(bypassed.bypassed)
+        self.assertEqual(bypassed.pr_numbers, [101, 102])
+
+    def test_optional_checks_older_run_without_job_passes_cleanly(self):
+        runs = green_runs()
+        runs[("source-checks.yml", "merge_group")] = [make_queue_run(4040, conclusion="success", age_hours=1.0)]
+        api = FakeGitHubAPI(
+            workflow_runs=runs,
+            run_jobs={
+                4040: [
+                    make_job("CI plan", conclusion="success", job_id=1),
+                    make_job("CI required", conclusion="success", job_id=2),
+                ]
+            },
+        )
+        outcome = HEALTH.evaluate_merge_group(api, REPO, merge_group_event(101), now=NOW)
+        self.assertTrue(outcome.passed)
+        self.assertFalse(outcome.bypassed)
+
+    def test_optional_checks_ignores_ejected_runs_other_branches_and_allows_manual_reopen(self):
+        runs = green_runs()
+        runs[("source-checks.yml", "merge_group")] = [
+            # Other branch queue run must be ignored.
+            make_queue_run(4053, conclusion="failure", age_hours=0.1, branch="staging"),
+            # Ejected merge_group run (CI required failed) never landed on production -> skip.
+            make_queue_run(4052, conclusion="failure", age_hours=0.2, branch="production"),
+            # Last merged run passed Optional checks.
+            make_queue_run(4051, conclusion="success", age_hours=1.0, branch="production"),
+        ]
+        api = FakeGitHubAPI(
+            workflow_runs=runs,
+            run_jobs={
+                4053: [make_job("Optional checks", conclusion="failure", job_id=1)],
+                4052: [
+                    make_job("CI required", conclusion="failure", job_id=2),
+                    make_job("Optional checks", conclusion="failure", job_id=3),
+                ],
+                4051: [
+                    make_job("CI required", conclusion="success", job_id=4),
+                    make_job("Optional checks", conclusion="success", job_id=5),
+                ],
+            },
+        )
+        self.assertTrue(HEALTH.evaluate_merge_group(api, REPO, merge_group_event(101), now=NOW).passed)
+
+        # Manual workflow_dispatch on production with green Optional checks reopens after a red queue run.
+        runs_reopen = green_runs()
+        runs_reopen[("source-checks.yml", "merge_group")] = [
+            make_queue_run(4060, conclusion="failure", age_hours=2.0, branch="production"),
+        ]
+        runs_reopen[("source-checks.yml", "workflow_dispatch")] = [
+            make_run(4061, event="workflow_dispatch", conclusion="success", age_hours=0.5, branch="production"),
+        ]
+        api_reopen = FakeGitHubAPI(
+            workflow_runs=runs_reopen,
+            run_jobs={
+                4060: [
+                    make_job("CI required", conclusion="success", job_id=1),
+                    make_job("Optional checks", conclusion="failure", job_id=2),
+                ],
+                4061: [
+                    make_job("CI required", conclusion="success", job_id=3),
+                    make_job("Optional checks", conclusion="success", job_id=4),
+                ],
+            },
+        )
+        self.assertTrue(HEALTH.evaluate_merge_group(api_reopen, REPO, merge_group_event(101), now=NOW).passed)
 
 
 if __name__ == "__main__":

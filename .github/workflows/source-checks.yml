@@ -968,7 +968,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require green Nightly, Swift security and scheduled Source checks
+      - name: Require green Nightly, Swift security, scheduled Source checks and Optional checks
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci_nightly_health.py

@@ -3,10 +3,11 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Merge-queue gate: a red night stops merging.
+"""Merge-queue gate: a red night or red Optional checks stops merging.
 
 Blocks merge_group runs on production when any of the three required night workflows
-(Nightly, Swift security, Source checks) is not green, or when Nightly is older than 3 days.
+(Nightly, Swift security, Source checks) is not green, when Nightly is older than 3 days,
+or when 'Optional checks' failed on the newest finished queue run for production.
 
 Two ways out when blocked:
   1. Add the `fixes-nightly` label to every PR in the merge group if it repairs the failure, OR
@@ -32,6 +33,8 @@ from ci_support import output_file
 TARGET_BRANCH = "production"
 BYPASS_LABEL = "fixes-nightly"
 NIGHTLY_MAX_AGE = timedelta(days=3)
+OPTIONAL_CHECKS_JOB_NAME = "Optional checks"
+CI_REQUIRED_JOB_NAME = "CI required"
 API_TIMEOUT_SECONDS = 20
 RETRY_DELAY_SECONDS = 2.0
 
@@ -88,6 +91,13 @@ WORKFLOW_SPECS: tuple[WorkflowSpec, ...] = (
         events=("schedule", "workflow_dispatch"),
         max_age=None,
     ),
+)
+
+OPTIONAL_CHECKS_SPEC = WorkflowSpec(
+    name="Optional checks",
+    workflow_file="source-checks.yml",
+    events=("merge_group", "workflow_dispatch"),
+    max_age=None,
 )
 
 
@@ -260,6 +270,189 @@ def fetch_workflow_runs(
     return list(by_id.values()) + extra
 
 
+def is_queue_run_for_branch(run: dict, *, branch: str = TARGET_BRANCH) -> bool:
+    """Return True if run is a merge_group or workflow_dispatch run targeting branch."""
+    event = run.get("event")
+    head_branch = run.get("head_branch")
+    if not isinstance(head_branch, str) or not head_branch:
+        return False
+    if event == "merge_group":
+        return head_branch == branch or head_branch.startswith(f"gh-readonly-queue/{branch}/")
+    if event == "workflow_dispatch":
+        return head_branch == branch
+    return False
+
+
+def sorted_completed_queue_runs(
+    runs: list[dict],
+    *,
+    branch: str = TARGET_BRANCH,
+) -> list[dict]:
+    """Return non-cancelled completed queue/manual runs on branch, newest first."""
+    candidates = []
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        if not is_queue_run_for_branch(run, branch=branch):
+            continue
+        if run.get("status") != "completed":
+            continue
+        if run.get("conclusion") == "cancelled":
+            continue
+        created_raw = run.get("created_at")
+        if not isinstance(created_raw, str):
+            continue
+        created = parse_iso8601(created_raw)
+        run_id = int(run.get("id", 0))
+        candidates.append((created, run_id, run))
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [item[2] for item in candidates]
+
+
+def fetch_optional_checks_runs(
+    api_get,
+    repository: str,
+    *,
+    branch: str = TARGET_BRANCH,
+) -> list[dict]:
+    """Fetch recent completed merge_group and manual Source checks runs for branch."""
+    by_id: dict[int, dict] = {}
+    extra: list[dict] = []
+    paths = (
+        f"repos/{repository}/actions/workflows/{OPTIONAL_CHECKS_SPEC.workflow_file}/runs"
+        f"?event=merge_group&status=completed&per_page=20",
+        f"repos/{repository}/actions/workflows/{OPTIONAL_CHECKS_SPEC.workflow_file}/runs"
+        f"?branch={branch}&event=workflow_dispatch&status=completed&per_page=20",
+    )
+    for path in paths:
+        payload = api_get(path)
+        if not isinstance(payload, dict) or not isinstance(payload.get("workflow_runs"), list):
+            raise GitHubAPIError(f"unexpected workflow_runs payload for {path}")
+        for run in payload["workflow_runs"]:
+            if isinstance(run, dict) and isinstance(run.get("id"), int):
+                by_id[run["id"]] = run
+            elif isinstance(run, dict):
+                extra.append(run)
+    return list(by_id.values()) + extra
+
+
+def fetch_run_jobs(api_get, repository: str, run_id: int) -> list[dict]:
+    """Fetch all jobs for a workflow run."""
+    jobs: list[dict] = []
+    page = 1
+    while True:
+        suffix = f"&page={page}" if page > 1 else ""
+        path = f"repos/{repository}/actions/runs/{run_id}/jobs?per_page=100{suffix}"
+        payload = api_get(path)
+        if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+            raise GitHubAPIError(f"unexpected jobs payload for run #{run_id}")
+        page_jobs = [job for job in payload["jobs"] if isinstance(job, dict)]
+        jobs.extend(page_jobs)
+        total_count = payload.get("total_count")
+        if not isinstance(total_count, int) or len(jobs) >= total_count or not page_jobs:
+            break
+        page += 1
+    return jobs
+
+
+def find_job(jobs: list[dict], name: str) -> dict | None:
+    """Return the newest job matching name in a run's job list."""
+    matches = [job for job in jobs if job.get("name") == name]
+    if not matches:
+        return None
+    matches.sort(key=lambda job: int(job.get("id", 0)), reverse=True)
+    return matches[0]
+
+
+def evaluate_optional_checks(
+    api_get,
+    repository: str,
+    runs: list[dict],
+    *,
+    branch: str = TARGET_BRANCH,
+    now: datetime | None = None,
+    spec: WorkflowSpec = OPTIONAL_CHECKS_SPEC,
+) -> WorkflowCheckResult:
+    """Evaluate 'Optional checks' on the newest finished queue/manual run for branch."""
+    current_time = now if now is not None else datetime.now(timezone.utc)
+    ordered = sorted_completed_queue_runs(runs, branch=branch)
+    if not ordered:
+        return WorkflowCheckResult(
+            spec=spec,
+            ok=True,
+            reason=f"no finished queue run found on {branch}",
+            run_id=None,
+            html_url=None,
+            conclusion=None,
+            age_hours=None,
+        )
+
+    for run in ordered:
+        run_id = run.get("id")
+        if not isinstance(run_id, int):
+            continue
+        jobs = fetch_run_jobs(api_get, repository, run_id)
+
+        if run.get("event") == "merge_group":
+            required_job = find_job(jobs, CI_REQUIRED_JOB_NAME)
+            if required_job is not None and required_job.get("conclusion") != "success":
+                continue
+
+        created = parse_iso8601(run["created_at"])
+        age_hours = (current_time - created).total_seconds() / 3600.0
+        html_url = run.get("html_url")
+
+        optional_job = find_job(jobs, OPTIONAL_CHECKS_JOB_NAME)
+        if optional_job is None:
+            return WorkflowCheckResult(
+                spec=spec,
+                ok=True,
+                reason=f"no '{OPTIONAL_CHECKS_JOB_NAME}' job in newest finished queue run",
+                run_id=run_id,
+                html_url=html_url,
+                conclusion=None,
+                age_hours=age_hours,
+            )
+
+        if optional_job.get("status") != "completed":
+            continue
+
+        conclusion = optional_job.get("conclusion")
+        if conclusion in ("cancelled", "skipped"):
+            continue
+
+        if conclusion == "success":
+            return WorkflowCheckResult(
+                spec=spec,
+                ok=True,
+                reason="passed",
+                run_id=run_id,
+                html_url=html_url,
+                conclusion=conclusion,
+                age_hours=age_hours,
+            )
+
+        return WorkflowCheckResult(
+            spec=spec,
+            ok=False,
+            reason=f"'{OPTIONAL_CHECKS_JOB_NAME}' conclusion is '{conclusion}'",
+            run_id=run_id,
+            html_url=html_url,
+            conclusion=conclusion,
+            age_hours=age_hours,
+        )
+
+    return WorkflowCheckResult(
+        spec=spec,
+        ok=True,
+        reason=f"no non-cancelled completed '{OPTIONAL_CHECKS_JOB_NAME}' job found on {branch}",
+        run_id=None,
+        html_url=None,
+        conclusion=None,
+        age_hours=None,
+    )
+
+
 def parse_head_ref_pr(head_ref: str) -> int | None:
     """Extract the tip PR number from a GitHub merge-group head_ref."""
     if not isinstance(head_ref, str) or not head_ref:
@@ -396,14 +589,21 @@ def evaluate_merge_group(
     branch: str = TARGET_BRANCH,
     now: datetime | None = None,
     specs: tuple[WorkflowSpec, ...] = WORKFLOW_SPECS,
+    check_optional: bool = True,
 ) -> GateOutcome:
-    """Check all required night workflows; allow bypass only if EVERY PR in the merge group has fixes-nightly."""
+    """Check required night workflows and Optional checks; allow bypass only if EVERY PR has fixes-nightly."""
     failures: list[WorkflowCheckResult] = []
     for spec in specs:
         runs = fetch_workflow_runs(api_get, repository, spec, branch=branch)
         result = evaluate_workflow(spec, runs, branch=branch, now=now)
         if not result.ok:
             failures.append(result)
+
+    if check_optional:
+        queue_runs = fetch_optional_checks_runs(api_get, repository, branch=branch)
+        optional_result = evaluate_optional_checks(api_get, repository, queue_runs, branch=branch, now=now)
+        if not optional_result.ok:
+            failures.append(optional_result)
 
     if not failures:
         return GateOutcome(
@@ -412,7 +612,7 @@ def evaluate_merge_group(
             failures=[],
             pr_numbers=[],
             missing_label_prs=[],
-            message=f"All required night workflows passed on {branch}.",
+            message=f"All required night workflows and Optional checks passed on {branch}.",
         )
 
     pr_numbers = merge_group_pr_numbers(api_get, repository, event, branch=branch)

@@ -80,11 +80,29 @@ class DevToolsFrontend157Tests(unittest.TestCase):
         ))
         self.assertEqual(listed, expected)
 
+    def test_registration_patch_lets_shaar_panels_read_workspace_folders(self):
+        source = REGISTRATION.read_text()
+        header = "--- a/third_party/devtools-frontend/src/front_end/models/persistence/BUILD.gn\n"
+        self.assertEqual(source.count(header), 1)
+        section = source.split(header, 1)[1].split("\n--- a/", 1)[0]
+        added = [
+            line for line in section.splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        ]
+        removed = [
+            line for line in section.splitlines()
+            if line.startswith("-") and not line.startswith("---")
+        ]
+        self.assertEqual(added, ['+    "../../panels/shaar/*",'])
+        self.assertEqual(removed, [])
+        network_rules = (PANEL / "network-rules/BUILD.gn").read_text()
+        self.assertIn('"../../../models/persistence:bundle"', network_rules)
+
     def test_proof_panel_lists_the_pinned_build(self):
         panel = (FEATURE / "BuildInfoPanel.ts").read_text()
         self.assertIn("shaar-devtools-frontend", panel)
-        self.assertIn("157.0.8103.51", panel)
-        self.assertIn("12ada949de6a27116dea47c600da5322f44c64f4", panel)
+        self.assertIn("159.0.8154.113", panel)
+        self.assertIn("40da9a2f224cd64c35cc55d804891e70885339ba", panel)
         meta = (FEATURE / "build-info-meta.ts").read_text()
         self.assertIn("registerViewExtension", meta)
         self.assertIn("ViewLocationValues.PANEL", meta)
@@ -124,10 +142,10 @@ class DevToolsFrontend157Tests(unittest.TestCase):
     def test_patches_are_pinned_for_the_157_checkout(self):
         manifest = json.loads(MANIFEST.read_text())
         frontend = manifest["devtoolsFrontend157"]
-        self.assertEqual(frontend["chromium"], "157.0.8103.51")
+        self.assertEqual(frontend["chromium"], "159.0.8154.113")
         self.assertEqual(
             frontend["devtoolsFrontendRevision"],
-            "12ada949de6a27116dea47c600da5322f44c64f4",
+            "40da9a2f224cd64c35cc55d804891e70885339ba",
         )
         self.assertEqual(
             frontend["overlay"],

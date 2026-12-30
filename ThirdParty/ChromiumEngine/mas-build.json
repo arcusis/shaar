@@ -14,15 +14,15 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0170-shaar-mas-window-server-calls.patch",
-      "sha256": "214f6265e6941f8632fc64ce4cc98c3a976d18627a7f874af90abd4a30f8bc47"
+      "sha256": "9f9d2e92504a6bde633b826e27083553fc4df5b2f5ab0241397fc1088cc5bddd"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0171-shaar-mas-text-and-fonts.patch",
-      "sha256": "d2b06c84d18d7b12a53ba666084bd747c4836a5f7ce72922a5ae7858ca40a202"
+      "sha256": "9b25f4af72613831bf262ea3f2b5878fe3c350f6cb6a557aaed5baa3fb484705"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0172-shaar-mas-remote-accessibility.patch",
-      "sha256": "2ed8713c516e56aac8db379b35e1fbf1e78ab404e40cf4f52c4dcb7849284972"
+      "sha256": "5f6b2b74d89db08fb7e2dff7358c5c877e260e8623b395238be1d8d34d85051a"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0173-shaar-mas-appkit-private-api.patch",
@@ -34,7 +34,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0175-shaar-mas-launch-services-and-os-integration.patch",
-      "sha256": "e9a9fea54dc19961f644bba7deed47e8d88efc1f1626211d724c2392d32d879d"
+      "sha256": "0561c8dae20ab88a1f4cee2734bf1fbfb90807871064064f9f7e6cdcc89bfde5"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0176-shaar-mas-libcxx-os-sync.patch",
@@ -54,7 +54,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0180-shaar-mas-crashpad-startup.patch",
-      "sha256": "1e5938b61a1f59ec117b56db519f590c98a81c0e92c7a3f9aa31c9af57286d57"
+      "sha256": "c70c4725707fbddcecda5ddb1a548d3737becb97ee03281f896837c0ac3e08eb"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0181-shaar-mas-rendezvous-app-group.patch",
@@ -62,7 +62,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0185-shaar-mas-unguarded-private-calls.patch",
-      "sha256": "11502180eaf87f882048ef34e35a8e1ece7b5e548625a2218924742a0423a235"
+      "sha256": "99e389ed60280f5493ebbb7b5f46215267af4580769e9737cad47563ecfe2f43"
     }
   ]
 }

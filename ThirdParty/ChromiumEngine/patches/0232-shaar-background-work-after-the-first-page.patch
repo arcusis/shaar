@@ -1,0 +1,15 @@
+diff --git a/chrome/browser/after_startup_task_utils.cc b/chrome/browser/after_startup_task_utils.cc
+--- a/chrome/browser/after_startup_task_utils.cc
++++ b/chrome/browser/after_startup_task_utils.cc
+@@ -350,6 +350,11 @@
+     return false;
+   }
+ #endif
++  // Shaar passes --no-startup-window and opens its windows itself, so a tab
++  // becomes visible at startup as usual.
++  if (command_line.HasSwitch("shaar-embedder")) {
++    return false;
++  }
+   return command_line.HasSwitch(switches::kNoStartupWindow) ||
+          command_line.HasSwitch(switches::kSilentLaunch);
+ }

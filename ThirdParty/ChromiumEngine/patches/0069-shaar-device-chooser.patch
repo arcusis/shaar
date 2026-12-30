@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/hid/hid_chooser_controller.cc b/chrome/browser/ui/hid/hid_chooser_controller.cc
-index 2e86152..3f7b397 100644
+index 441606f0f3..0766159228 100644
 --- a/chrome/browser/ui/hid/hid_chooser_controller.cc
 +++ b/chrome/browser/ui/hid/hid_chooser_controller.cc
 @@ -96,6 +96,7 @@ HidChooserController::HidChooserController(
@@ -9,9 +9,9 @@ index 2e86152..3f7b397 100644
 +  SetShaarTransport("hid");
    // The use above of GetMainFrame is safe as content::HidService instances are
    // not created for fenced frames.
-   DCHECK(!render_frame_host->IsNestedWithinFencedFrame());
+   CHECK(!render_frame_host->IsNestedWithinFencedFrame(),
 diff --git a/chrome/browser/ui/serial/serial_chooser_controller.cc b/chrome/browser/ui/serial/serial_chooser_controller.cc
-index 45d7f70..37c21e9 100644
+index 12e26b3570..faec3f5ca0 100644
 --- a/chrome/browser/ui/serial/serial_chooser_controller.cc
 +++ b/chrome/browser/ui/serial/serial_chooser_controller.cc
 @@ -108,6 +108,7 @@ SerialChooserController::SerialChooserController(
@@ -23,7 +23,7 @@ index 45d7f70..37c21e9 100644
  
    auto* profile =
 diff --git a/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc b/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
-index 6f672ac..8cd8c6c 100644
+index d3672a73a2..d6a7d359fa 100644
 --- a/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
 +++ b/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
 @@ -2,8 +2,10 @@
@@ -37,7 +37,7 @@ index 6f672ac..8cd8c6c 100644
  #include "base/functional/callback_helpers.h"
  #include "base/memory/raw_ptr.h"
  #include "base/memory/weak_ptr.h"
-@@ -46,6 +48,17 @@
+@@ -47,6 +49,17 @@
  #include "extensions/common/extension.h"
  #endif
  
@@ -55,7 +55,7 @@ index 6f672ac..8cd8c6c 100644
  using bubble_anchor_util::AnchorConfiguration;
  
  namespace {
-@@ -329,6 +342,13 @@ base::OnceClosure ShowDeviceChooserDialogForExtension(
+@@ -355,6 +368,13 @@ base::OnceClosure ShowDeviceChooserDialogForExtension(
  base::OnceClosure ShowDeviceChooserDialog(
      content::RenderFrameHost* owner,
      std::unique_ptr<permissions::ChooserController> controller) {
@@ -70,10 +70,10 @@ index 6f672ac..8cd8c6c 100644
    auto* contents = content::WebContents::FromRenderFrameHost(owner);
  
 diff --git a/chrome/browser/usb/usb_chooser_controller.cc b/chrome/browser/usb/usb_chooser_controller.cc
-index 084f267..ad33856 100644
+index 0ef9b3d388..72c4876ec2 100644
 --- a/chrome/browser/usb/usb_chooser_controller.cc
 +++ b/chrome/browser/usb/usb_chooser_controller.cc
-@@ -99,6 +99,7 @@ UsbChooserController::UsbChooserController(
+@@ -98,6 +98,7 @@ UsbChooserController::UsbChooserController(
        options_(std::move(options)),
        callback_(std::move(callback)),
        render_frame_host_id_(render_frame_host->GetGlobalId()) {
@@ -82,7 +82,7 @@ index 084f267..ad33856 100644
    origin_ = main_frame->GetLastCommittedOrigin();
    Profile* profile =
 diff --git a/components/permissions/bluetooth_chooser_controller.cc b/components/permissions/bluetooth_chooser_controller.cc
-index 9dc4430..5a88d7f 100644
+index 9dc4430f38..5a88d7f6df 100644
 --- a/components/permissions/bluetooth_chooser_controller.cc
 +++ b/components/permissions/bluetooth_chooser_controller.cc
 @@ -20,7 +20,9 @@ BluetoothChooserController::BluetoothChooserController(
@@ -97,7 +97,7 @@ index 9dc4430..5a88d7f 100644
  BluetoothChooserController::~BluetoothChooserController() {
    if (event_handler_) {
 diff --git a/components/permissions/chooser_controller.h b/components/permissions/chooser_controller.h
-index 87ccddf..24c11ce 100644
+index 87ccddf2aa..24c11ce7a3 100644
 --- a/components/permissions/chooser_controller.h
 +++ b/components/permissions/chooser_controller.h
 @@ -193,10 +193,16 @@ class ChooserController {

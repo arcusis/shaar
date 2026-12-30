@@ -30,14 +30,17 @@ class FedCmDetachedWidgetPatchTests(unittest.TestCase):
         self.assertIn("/*parent=*/top_level_widget ? top_level_widget->GetNativeView()", patch)
         self.assertIn(": gfx::NativeView()));", patch)
 
-    def test_lifecycle_disables_fedcm_alongside_https_first_dialog_ui(self):
+    def test_lifecycle_disables_what_shaar_has_no_place_for(self):
+        source = "".join(LIFECYCLE.read_text().split())
         self.assertIn(
-            'arguments.push_back("--disable-features=HttpsFirstDialogUi,FedCm");',
-            LIFECYCLE.read_text(),
+            '"--disable-features=HttpsFirstDialogUi,FedCm,WebAppInstallation,"'
+            '"InstallElement,WebAuthenticationAmbientSignin"',
+            source,
         )
         self.assertIn(
-            '"--disable-features=HttpsFirstDialogUi,FedCm"',
-            LIFECYCLE_TEST.read_text(),
+            '"--disable-features=HttpsFirstDialogUi,FedCm,""WebAppInstallation,InstallElement,"'
+            '"WebAuthenticationAmbientSignin"',
+            "".join(LIFECYCLE_TEST.read_text().split()),
         )
 
 

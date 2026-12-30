@@ -9,13 +9,16 @@ import("../../visibility.gni")
 devtools_ui_module("network_rules") {
   sources = [
     "NetworkRules.ts",
+    "NetworkRulesScope.ts",
     "NetworkRulesView.ts",
+    "ProjectFolders.ts",
   ]
 
   ts_deps = [
     "../../../core/common:bundle",
     "../../../core/i18n:bundle",
     "../../../core/sdk:bundle",
+    "../../../models/persistence:bundle",
     "../../../ui/legacy:bundle",
     "../../../ui/lit:bundle",
   ]
@@ -55,12 +58,20 @@ devtools_entrypoint("meta") {
 ts_library("unittests") {
   testonly = true
 
-  sources = [ "NetworkRules.test.ts" ]
+  sources = [
+    "NetworkRules.test.ts",
+    "NetworkRulesScope.test.ts",
+    "NetworkRulesView.test.ts",
+  ]
 
   ts_deps = [
     ":bundle",
+    "../../../core/common:bundle",
+    "../../../core/host:bundle",
     "../../../core/i18n:bundle",
+    "../../../core/platform:bundle",
     "../../../core/sdk:bundle",
+    "../../../models/persistence:bundle",
     "../../../testing",
     "../../../ui/legacy:bundle",
     "../../../ui/lit:bundle",

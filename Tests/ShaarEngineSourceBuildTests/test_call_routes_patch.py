@@ -30,7 +30,9 @@ class CallRouteTests(unittest.TestCase):
     def test_profile_defaults_include_public_interface_udp(self):
         self.assertEqual(re.findall(r"^diff --git a/(\S+)", self.patch, re.M), [
             "components/autofill/core/common/autofill_prefs.cc",
-            "chrome/browser/download/download_prefs.cc", DEFAULTS])
+            "chrome/browser/download/download_prefs.cc",
+            DEFAULTS,
+            "components/password_manager/core/browser/password_manager.cc"])
         self.assertIn("-                               blink::kWebRTCIPHandlingDisableNonProxiedUdp);\n", self.patch)
         self.assertIn("blink::kWebRTCIPHandlingDefaultPublicInterfaceOnly);", added(self.patch))
 

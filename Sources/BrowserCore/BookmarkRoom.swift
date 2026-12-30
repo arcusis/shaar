@@ -6,8 +6,8 @@ import Foundation
 
 /// How many bookmarks a profile can still take. Past its limits the engine lists no bookmark of the
 /// profile at all, also not those from before (#4347).
-public struct BookmarkRoom {
-  /// What the engine lists in one answer: `kMaxNodes` and `kMaxInputBytes` in shaar_bookmarks.cc.
+public struct BookmarkRoom: Equatable, Sendable {
+  /// Older engines advertise no limits. Preserve their original read budget.
   enum EngineLimit {
     static let entries = 10_000
     static let bytes = 1_024 * 1_024
@@ -24,27 +24,36 @@ public struct BookmarkRoom {
 
   /// The room for an import. Without a tree nothing is known to be there.
   public init(in tree: BookmarkTree?) {
-    self.init(beside: tree?.items ?? [])
+    self = tree?.room ?? BookmarkRoom(payload: [:])
     entries -= Self.entriesKeptFree
     bytes -= Self.bytesKeptFree
   }
 
-  private init(beside items: [BrowserBookmark]) {
-    for item in items { _ = take(title: item.title, address: item.address) }
+  init(payload: [String: Any]) {
+    if let nodes = payload["maxTreeNodes"] as? Int, nodes > 0,
+      let limit = payload["maxTreeBytes"] as? Int, limit > 0
+    {
+      entries = min(nodes, 100_000)
+      bytes = min(limit, 32 << 20)
+    }
   }
 
-  /// Whether a bookmark or folder that the person adds or edits by hand still has room. An edit that
-  /// makes it shorter always has.
+  mutating func count(title: String, address: String?, key: String?) {
+    _ = take(title: title, address: address)
+    if let key { bytes -= 9 + Self.sizeOfTitle(key) }
+  }
+
+  /// An edit that makes a bookmark smaller always fits.
   public static func takes(_ change: [String: Any], in tree: BookmarkTree) -> Bool {
     guard let title = change["t"] as? String else { return true }
     let address = change["u"] as? String
-    let id = (change["id"] as? String).flatMap(UUID.init)
-    if let old = tree.items.first(where: { $0.id == id }),
-      size(title, address) <= size(old.title, old.address)
+    var room = tree.room
+    if let id = (change["id"] as? String).flatMap(UUID.init),
+      let old = tree.items.first(where: { $0.id == id })
     {
-      return true
+      let growth = size(title, address ?? old.address) - size(old.title, old.address)
+      return growth <= 0 || room.bytes >= growth
     }
-    var room = BookmarkRoom(beside: tree.items.filter { $0.id != id })
     return room.take(title: title, address: address)
   }
 

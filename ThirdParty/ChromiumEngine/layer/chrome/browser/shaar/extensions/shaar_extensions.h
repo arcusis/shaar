@@ -68,8 +68,28 @@ bool ClosePopup(shaar_engine*, shaar_profile*, std::string_view);
 content::WebContents* ProbePopupContents(shaar_engine*, shaar_profile*,
                                          shaar_window*, shaar_tab*,
                                          std::string_view popup_id);
-// Resolves the owning regular tab's WebContents when a prompt originates from
-// an embedded extension popup (for example chrome.permissions.request).
+// Inputs evaluated when retargeting an open popup on owner tab close or
+// resolving the active tab for an embedded popup prompt.
+struct PopupTargetFacts {
+  bool engine_quitting = false;
+  bool window_closing = false;
+  bool browser_closing = false;
+  bool browser_is_off_the_record = false;
+  bool browser_matches_window_profile = false;
+  bool browser_is_active_in_window = false;
+  bool active_tab_matches_browser = false;
+  bool active_tab_matches_window = false;
+  bool active_tab_is_closing_tab = false;
+};
+
+// True only when a popup may target the active tab of the same regular profile
+// and window. Never crosses profiles, windows, or into a private window.
+bool CanUsePopupTarget(const PopupTargetFacts& facts,
+                       bool require_active_browser);
+
+// Resolves the currently active regular tab's WebContents in the popup's own
+// profile and window when a prompt originates from an embedded extension popup
+// (for example chrome.permissions.request).
 content::WebContents* OwnerTabContentsForPopup(shaar_engine*,
                                                content::WebContents* popup_contents);
 bool RegisterBundledManager(Profile*);

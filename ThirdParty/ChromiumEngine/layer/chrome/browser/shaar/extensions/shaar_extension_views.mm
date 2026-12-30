@@ -33,6 +33,7 @@
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
@@ -119,9 +120,84 @@ bool OwnedWindow(shaar_engine* engine, shaar_window* window) {
          shaar::windows_tabs::Registry().FindWindowOwner(window) == engine;
 }
 
+struct ActivePopupTarget {
+  shaar_tab* tab = nullptr;
+  content::WebContents* contents = nullptr;
+};
+
+// Resolves the active regular tab belonging to `host`'s exact (engine, window,
+// browser). Never crosses profiles, windows, or into a private/OTR browser,
+// and never grants new activeTab permissions.
+std::optional<ActivePopupTarget> ActiveTabForPopup(
+    const PopupHost& host,
+    shaar_tab* excluded_tab,
+    bool require_active_browser) {
+  if (!host.engine || !host.window || !host.browser)
+    return std::nullopt;
+  auto& registry = shaar::windows_tabs::Registry();
+  Profile* browser_profile = host.browser->GetProfile();
+  auto* state = registry.FindWindowState(host.engine, host.window);
+  bool browser_matches_window_profile = false;
+  if (state) {
+    for (const auto& [profile_id, registered] : state->browsers_by_profile) {
+      if (registered == host.browser) {
+        browser_matches_window_profile = true;
+        break;
+      }
+    }
+  }
+  TabStripModel* model = host.browser->tab_strip_model();
+  content::WebContents* active =
+      model ? model->GetActiveWebContents() : nullptr;
+  const bool active_matches_profile =
+      active && browser_profile &&
+      active->GetBrowserContext() == browser_profile;
+  auto regular = active_matches_profile
+                     ? (require_active_browser
+                            ? registry.FindSelectedRegularTab(host.engine,
+                                                              active)
+                            : registry.FindRegularTab(host.engine, active))
+                     : std::nullopt;
+  shaar::extensions_host::PopupTargetFacts facts = {
+      .engine_quitting = registry.EngineQuitRequested(host.engine),
+      .window_closing = !state || state->closing,
+      .browser_closing = registry.IsClosingBrowser(host.browser),
+      .browser_is_off_the_record =
+          !browser_profile || browser_profile->IsOffTheRecord(),
+      .browser_matches_window_profile = browser_matches_window_profile,
+      .browser_is_active_in_window =
+          state != nullptr && state->active_browser == host.browser,
+      .active_tab_matches_browser =
+          regular.has_value() &&
+          registry.FindBrowserForTab(host.engine, host.window, regular->tab) ==
+              host.browser,
+      .active_tab_matches_window =
+          regular.has_value() && regular->window == host.window,
+      .active_tab_is_closing_tab =
+          regular.has_value() && regular->tab == excluded_tab,
+  };
+  if (!shaar::extensions_host::CanUsePopupTarget(facts, require_active_browser))
+    return std::nullopt;
+  return ActivePopupTarget{regular->tab, active};
+}
+
 }  // namespace
 
 namespace shaar::extensions_host {
+
+bool CanUsePopupTarget(const PopupTargetFacts& facts,
+                       bool require_active_browser) {
+  if (facts.engine_quitting || facts.window_closing || facts.browser_closing ||
+      facts.browser_is_off_the_record ||
+      !facts.browser_matches_window_profile ||
+      !facts.active_tab_matches_browser || !facts.active_tab_matches_window ||
+      facts.active_tab_is_closing_tab) {
+    return false;
+  }
+  if (require_active_browser && !facts.browser_is_active_in_window)
+    return false;
+  return true;
+}
 
 bool ValidProbeExtensionPath(const base::FilePath& data_root,
                              const base::FilePath& requested) {
@@ -154,8 +230,8 @@ std::optional<std::string> OpenPopup(shaar_engine* engine,
                                      Profile* profile,
                                      const extensions::Extension& extension,
                                      const GURL& url) {
-  if (!OwnedWindow(engine, window) || !profile_handle || !browser ||
-      browser->GetProfile() != profile ||
+  if (!OwnedWindow(engine, window) || !profile_handle || !browser || !profile ||
+      profile->IsOffTheRecord() || browser->GetProfile() != profile ||
       !ValidPopupOrigin(extension.id(), url))
     return std::nullopt;
   auto host = extensions::ExtensionViewHostFactory::CreatePopupHost(
@@ -204,9 +280,14 @@ content::WebContents* ProbePopupContents(shaar_engine* engine,
   if (entry == Popups().end())
     return nullptr;
   PopupHost& host = entry->second;
+  auto& registry = shaar::windows_tabs::Registry();
+  const bool tab_in_same_browser =
+      host.owner_tab == tab ||
+      (host.browser &&
+       registry.FindBrowserForTab(engine, window, tab) == host.browser);
   if (host.engine != engine || host.profile != profile ||
-      host.window != window || host.owner_tab != tab ||
-      shaar::windows_tabs::Registry().FindTabWindow(tab) != window)
+      host.window != window || !tab_in_same_browser ||
+      registry.FindTabWindow(tab) != window)
     return nullptr;
   content::WebContents* contents = host.host ? host.host->host_contents() : nullptr;
   if (!contents || !host.browser ||
@@ -227,8 +308,10 @@ content::WebContents* OwnerTabContentsForPopup(
     if (host.engine != engine || !host.host ||
         host.host->host_contents() != popup_contents)
       continue;
-    return shaar::windows_tabs::Registry().FindWebContents(
-        engine, host.window, host.owner_tab);
+    auto target =
+        ActiveTabForPopup(host, /*excluded_tab=*/nullptr,
+                          /*require_active_browser=*/true);
+    return target ? target->contents : nullptr;
   }
   return nullptr;
 }
@@ -378,8 +461,17 @@ void ClosePopupsForTab(shaar_engine* engine, shaar_tab* tab) {
   std::vector<PopupHost> removed;
   for (auto it = Popups().begin(); it != Popups().end();) {
     if (it->second.engine == engine && it->second.owner_tab == tab) {
-      removed.push_back(std::move(it->second));
-      it = Popups().erase(it);
+      // Keep the popup open by retargeting to the active tab of the same
+      // regular profile and window. Close only when no such tab remains.
+      if (auto target =
+              ActiveTabForPopup(it->second, tab,
+                                /*require_active_browser=*/false)) {
+        it->second.owner_tab = target->tab;
+        ++it;
+      } else {
+        removed.push_back(std::move(it->second));
+        it = Popups().erase(it);
+      }
     } else {
       ++it;
     }
@@ -454,13 +546,21 @@ extern "C" SHAAR_EXPORT void* shaar_extension_popup_view(shaar_engine* engine,
     return nullptr;
   auto entry = Popups().find(std::string(popup_id.data, popup_id.size));
   if (entry == Popups().end() || entry->second.engine != engine ||
-      entry->second.window != window)
+      entry->second.window != window || !entry->second.host ||
+      !entry->second.host->host_contents())
     return nullptr;
   shaar_tab* tab = entry->second.owner_tab;
   if (tab && shaar::windows_tabs::Registry().FindTabWindow(tab) != window) {
-    PopupHost removed = std::move(entry->second);
-    Popups().erase(entry);
-    return nullptr;
+    if (auto target =
+            ActiveTabForPopup(entry->second, tab,
+                              /*require_active_browser=*/false)) {
+      entry->second.owner_tab = target->tab;
+    } else {
+      // Between WebContentsDestroyed and CleanupTab the closing tab is already
+      // unbound; do not erase the popup here — leave teardown to CleanupTab /
+      // ClosePopupsFor*.
+      return nullptr;
+    }
   }
   NSView* view =
       entry->second.host->host_contents()->GetNativeView().GetNativeNSView();

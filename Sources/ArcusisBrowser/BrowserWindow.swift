@@ -276,12 +276,6 @@ struct BrowserWindow: View {
         BrowserChromeSurface(store: store, engine: store.engine)
         Divider().opacity(0.4)
       }
-      if FindPresentationStyle.current == .legacyBar, !store.htmlFullscreenFillsWindow,
-        let find = store.pageFind
-      {
-        PageFindBar(store: store, state: find)
-        Divider().opacity(0.4)
-      }
       if !store.htmlFullscreenFillsWindow, !store.showsHistoryPage, let engine = store.engine,
         let tab = engine.notificationNoticeTab, store.session.selectedPage?.tab.id == tab
       {

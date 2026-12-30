@@ -5,15 +5,6 @@
 import AppKit
 import SwiftUI
 
-/// Presentation style for Find in page. Keeping the switch here lets reviewers compare the
-/// compact floating glass capsule against the legacy full-width bar in one line.
-enum FindPresentationStyle: String, Equatable, Sendable {
-  case floatingCapsule
-  case legacyBar
-
-  static let current: Self = .floatingCapsule
-}
-
 extension View {
   /// Mounts the floating Find capsule above a page surface, measuring pane size without adding a
   /// hit-testing GeometryReader over the web view.
@@ -55,16 +46,12 @@ private struct FindFloatingOverlayModifier: ViewModifier {
 struct FindFloatingOverlay: View {
   let store: BrowserStore
   var paneTabID: UUID? = nil
-  var style: FindPresentationStyle = .current
   var availableWidth: CGFloat? = nil
   var alignment: Alignment = FindFloatingBar.overlayAlignment
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  static func visibleFindState(
-    store: BrowserStore, paneTabID: UUID? = nil, style: FindPresentationStyle = .current
-  ) -> PageFindState? {
-    guard style == .floatingCapsule, !store.htmlFullscreenFillsWindow, let find = store.pageFind
-    else { return nil }
+  static func visibleFindState(store: BrowserStore, paneTabID: UUID? = nil) -> PageFindState? {
+    guard !store.htmlFullscreenFillsWindow, let find = store.pageFind else { return nil }
     if let paneTabID {
       return store.selectedSplit != nil && find.tabID == paneTabID ? find : nil
     }
@@ -80,7 +67,7 @@ struct FindFloatingOverlay: View {
   }
 
   var body: some View {
-    if let find = Self.visibleFindState(store: store, paneTabID: paneTabID, style: style) {
+    if let find = Self.visibleFindState(store: store, paneTabID: paneTabID) {
       let isLeading = alignment == .topLeading
       let isBottom = alignment == .bottomTrailing
       FindFloatingBar(store: store, state: find, availableWidth: availableWidth)
@@ -113,8 +100,8 @@ struct FindFloatingBar: View {
   static let leadingMinimumInset: CGFloat = 12
   static let occlusionMargin: CGFloat = 8
   static let overlayAlignment: Alignment = .topTrailing
-  static let closeShortcut = PageFindBar.closeShortcut
-  static let queryFieldIdentifier = PageFindBar.queryFieldIdentifier
+  static let closeShortcut = KeyboardShortcut.cancelAction
+  static let queryFieldIdentifier = "page-find-query"
 
   let store: BrowserStore
   let state: PageFindState
@@ -216,7 +203,7 @@ struct FindFloatingBar: View {
           focusRequest: state.focusRequest,
           identifier: Self.queryFieldIdentifier,
           label: prompt,
-          canFocus: { [store, state] in PageFindBar.canFocus(store: store, state: state) },
+          canFocus: { [store, state] in Self.canFocus(store: store, state: state) },
           expectedText: { [store] in store.pageFind?.query ?? "" },
           onSettled: { [store, state] in
             guard state.focusRequest == store.pageFind?.focusRequest else { return }
@@ -287,6 +274,13 @@ struct FindFloatingBar: View {
   }
 
   private var isCurrent: Bool { store.pageFind?.id == state.id && state.matches(store.session) }
+
+  static func canFocus(store: BrowserStore, state: PageFindState) -> Bool {
+    store.pageFind?.id == state.id
+      && store.pageFind?.focusRequest == state.focusRequest
+      && state.matches(store.session)
+      && store.keyboardHolder == .findField
+  }
 
   func updateQuery(_ query: String) {
     guard isCurrent else { return }

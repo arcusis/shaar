@@ -18,12 +18,11 @@ struct FindFloatingBarTests {
     return store
   }
 
-  @Test func defaultPresentationStyleIsFloatingCapsule() {
-    #expect(FindPresentationStyle.current == .floatingCapsule)
+  @Test func floatingBarConstantsAndIdentifiers() {
     #expect(FindFloatingBar.barHeight == 36)
     #expect(FindFloatingBar.overlayAlignment == .topTrailing)
     #expect(FindFloatingBar.closeShortcut == .cancelAction)
-    #expect(FindFloatingBar.queryFieldIdentifier == PageFindBar.queryFieldIdentifier)
+    #expect(FindFloatingBar.queryFieldIdentifier == "page-find-query")
   }
 
   @Test func compactStatusFormatsActiveAndTotalMatchesWithSlash() throws {
@@ -54,13 +53,12 @@ struct FindFloatingBarTests {
     #expect(!FindFloatingBar.submitMovesForward(modifiers: [.shift, .command]))
   }
 
-  @Test func overlayShowsOnSinglePageAndHidesInLegacyOrFullscreenModes() throws {
+  @Test func overlayShowsOnSinglePageAndHidesInSplitOrFullscreenModes() throws {
     let store = store()
     store.showPageFind()
     let find = try #require(store.pageFind)
 
     #expect(FindFloatingOverlay.visibleFindState(store: store)?.id == find.id)
-    #expect(FindFloatingOverlay.visibleFindState(store: store, style: .legacyBar) == nil)
     #expect(FindFloatingOverlay.visibleFindState(store: store, paneTabID: find.tabID) == nil)
   }
 
@@ -117,6 +115,53 @@ struct FindFloatingBarTests {
     bar.move(forward: true)
     #expect(store.pageFind == nil)
     #expect(requests.count == 2)
+  }
+
+  @Test func staleBarActionsCannotChangeAnotherFindSession() throws {
+    let store = store()
+    var requests = 0
+    store.onFindRequest = { _, _ in
+      requests += 1
+      return true
+    }
+    store.showPageFind()
+    let stale = try #require(store.pageFind)
+    let bar = FindFloatingBar(store: store, state: stale)
+    store.cycleSpace(by: 1)
+    store.perform(.open(URL(string: "https://example.org/replacement")!))
+    store.showPageFind()
+    store.updatePageFindQuery("current query")
+    let current = try #require(store.pageFind)
+    store.receiveFindResult(
+      tabID: current.tabID, requestID: current.requestID, count: 2, active: 1, final: true)
+
+    bar.updateQuery("stale query")
+    bar.move(forward: true)
+    bar.close()
+
+    #expect(store.pageFind?.id == current.id)
+    #expect(store.pageFind?.query == "current query")
+    #expect(requests == 1)
+  }
+
+  @Test func closingStaleBarPreservesReplacementFindSession() throws {
+    let store = store()
+    let tabID = try #require(store.session.selectedSpace.selectedTabID)
+    store.showPageFind()
+    let staleState = try #require(store.pageFind)
+
+    store.nativeTabChanged(
+      tabID, url: URL(string: "https://example.com/page?revision=2")!, title: "Updated")
+    store.showPageFind()
+    let replacement = try #require(store.pageFind)
+    #expect(replacement.id != staleState.id)
+    var stoppedTabs: [UUID] = []
+    store.onStopFinding = { stoppedTabs.append($0) }
+
+    FindFloatingBar(store: store, state: staleState).close()
+
+    #expect(store.pageFind?.id == replacement.id)
+    #expect(stoppedTabs.isEmpty)
   }
 
   @Test func narrowPaneShrinksCapsuleToFit300ptWithoutOverflow() throws {

@@ -55,7 +55,10 @@ struct HTMLFullscreenWindowControllerTests {
     var time = ContinuousClock.now
     private(set) var controller: HTMLFullscreenWindowController!
 
-    init() throws {
+    init(
+      useLiveClock: Bool = false,
+      floatingVideoHoldLimit: Duration = HTMLFullscreenWindowState.returnLimit
+    ) throws {
       store.perform(.open(URL(string: "https://video.example")!))
       let tab = try #require(store.session.selectedPage?.tab.id)
       self.tab = tab
@@ -77,7 +80,9 @@ struct HTMLFullscreenWindowControllerTests {
           keyboardLocked: { [unowned self] _ in self.keyboardLocked },
           showEscapeHint: { [weak store] in store?.showsSecondEscapeHint = $0 }),
         displaysShareSpace: { [unowned self] in self.sharesSpace },
-        now: { [unowned self] in self.time }, notifications: notifications)
+        now: useLiveClock ? { .now } : { [unowned self] in self.time },
+        notifications: notifications,
+        floatingVideoHoldLimit: floatingVideoHoldLimit)
       controller.attach(to: browser)
       store.bindHTMLFullscreen(controller)
     }
@@ -609,6 +614,119 @@ struct HTMLFullscreenWindowControllerTests {
     #expect(scene.page.superview === scene.home)
     #expect(scene.closed == 1)
     #expect(scene.store.pageWindowTabID == nil)
+  }
+
+  @Test(arguments: [false, true])
+  func automaticVideoHoldDismissesAtLimitWhenReplyNeverArrives(viaDeferredHandoff: Bool)
+    async throws
+  {
+    let scene = try Scene()
+    defer { scene.end() }
+    let runtime = PageWindowRuntime()
+    runtime.deferPictureInPictureReply = true
+    runtime.tabWindowIDs[scene.tab.uuidString] = "video-no-reply"
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "video-no-reply",
+      store: scene.store)
+    engine.liveTabs.insert(scene.tab)
+    engine.windowReport = { [weak scene] window in
+      let source = window ?? scene?.browser
+      return WindowReport(
+        isKey: source?.isKeyWindow == true,
+        isDrawn: source?.occlusionState.contains(.visible) == true,
+        isOnActiveSpace: source?.isOnActiveSpace == true,
+        hasNormalWindowInFront: true)
+    }
+    scene.store.media.update(
+      scene.tab,
+      state: MediaSessionState(playbackState: .playing, actions: [.pause], hasVideo: true))
+    engine.handOffPictureInPicture()
+    await scene.show()
+
+    if viaDeferredHandoff {
+      scene.own.key = false
+      engine.handOffPictureInPicture()
+      #expect(runtime.floated.isEmpty)
+    }
+
+    scene.own.key = false
+    scene.own.drawn = false
+    scene.own.elsewhere = true
+    scene.browser.key = false
+    scene.browser.drawn = false
+    scene.browser.elsewhere = true
+    if viaDeferredHandoff {
+      scene.own.report(NSWindow.didChangeOcclusionStateNotification)
+    }
+    engine.handOffPictureInPicture()
+    await scene.turn()
+
+    #expect(runtime.floated == [scene.tab.uuidString])
+    #expect(runtime.pictureInPictureReplies.count == 1)
+    #expect(scene.controller.isHoldingPageWindowForFloatingVideo(for: scene.tab))
+    #expect(scene.closed == 0)
+
+    await scene.pass(HTMLFullscreenWindowState.returnLimit - .milliseconds(1))
+    #expect(scene.controller.isHoldingPageWindowForFloatingVideo(for: scene.tab))
+    #expect(scene.closed == 0)
+    #expect(scene.store.pageWindowTabID == scene.tab)
+
+    await scene.pass(.milliseconds(1))
+    await scene.turn()
+    #expect(!scene.controller.isHoldingPageWindowForFloatingVideo(for: scene.tab))
+    #expect(!scene.store.isHTMLFullscreen)
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(scene.store.pageWindowTabID == nil)
+
+    scene.own.fullscreen = false
+    scene.own.elsewhere = false
+    scene.own.drawn = true
+    scene.browser.elsewhere = false
+    scene.browser.drawn = true
+    scene.browser.key = true
+    await scene.enter()
+    #expect(scene.opened == 2)
+  }
+
+  @Test func automaticVideoHoldRecheckFiresWithoutNotificationsWhenReplyNeverArrives()
+    async throws
+  {
+    let scene = try Scene(useLiveClock: true, floatingVideoHoldLimit: .milliseconds(25))
+    defer { scene.end() }
+    let runtime = PageWindowRuntime()
+    runtime.deferPictureInPictureReply = true
+    runtime.tabWindowIDs[scene.tab.uuidString] = "video-timeout"
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "video-timeout",
+      store: scene.store)
+    engine.liveTabs.insert(scene.tab)
+    engine.windowReport = { [weak scene] window in
+      let source = window ?? scene?.browser
+      return WindowReport(isKey: source?.isKeyWindow == true, hasNormalWindowInFront: true)
+    }
+    scene.store.media.update(
+      scene.tab,
+      state: MediaSessionState(playbackState: .playing, actions: [.pause], hasVideo: true))
+    engine.handOffPictureInPicture()
+    await scene.show()
+
+    scene.own.elsewhere = true
+    scene.browser.elsewhere = true
+    scene.own.key = false
+    scene.browser.key = false
+    engine.handOffPictureInPicture()
+    #expect(runtime.floated == [scene.tab.uuidString])
+    #expect(scene.controller.isHoldingPageWindowForFloatingVideo(for: scene.tab))
+    #expect(scene.closed == 0)
+
+    #expect(
+      await eventually {
+        !scene.controller.isHoldingPageWindowForFloatingVideo(for: scene.tab)
+          && scene.closed == 1
+          && scene.page.superview === scene.home
+          && scene.store.pageWindowTabID == nil
+      })
   }
 
   @Test(arguments: [false, true])

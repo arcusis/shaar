@@ -66,26 +66,26 @@ Each shard installs the app into `/Applications`, then `scripts/real_window/run.
 - `baseline` is the last release, from its published disk image. `Tests/RealWindowTests/builds.json` names it, and this is the only place that changes after a release ("Post-release baseline").
 - `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `builds.json` names the run; `null` means the newest successful production run. The `select` job chooses the run once, so all jobs test the same app. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
 
-The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. The unit tests of the scenarios (`Tests/RealWindowTests/test_*.py`) do not count, because Source checks runs them. What others merged into production in the meantime does not count either. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
+Only nightly and manual runs start this workflow. Pull requests run the Python tests of the scenarios in Source checks. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
 
 ```sh
 gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26
 ```
 
-The run of a pull request never has the app of that pull request: the candidate is the newest build of production. When the pull request changes `Sources`, the top of the run says so, and names the commit of the app. A scenario that belongs to the change can fail in this run, and a green run says nothing about the change. Test the app of the branch by hand:
+To test a branch, first build its shipping candidate by hand and pass that run number to the window workflow.
 
 ```sh
 gh workflow run source-checks.yml --ref <branch>
 gh workflow run real-window.yml --ref <branch> -f scenarios=<names> -f build=candidate -f candidate_run=<run id of Source checks>
 ```
 
-The name of a run in the Actions list says what it was for: `-f reason="check 0.3.7 before the release"`. Without a reason it names the draft, the release check, the chosen scenarios or the pull request.
+The name of a run in the Actions list says what it was for: `-f reason="check 0.3.7 before the release"`. Without a reason it names the draft, the release check, the chosen scenarios or all scenarios.
 
 The candidate can have another engine than the branch pins, for example in a pull request that changes `pin.json`: production has no build with the new engine yet. Such a run says nothing about the new engine. `verify` compares the two, says so at the top of the run and fails. Start the workflow by hand on that branch, with the Source checks run of the branch as `candidate_run`. When you choose a candidate with another engine on purpose, the run only warns.
 
 `CI required` does not wait for this workflow. A release needs a run with `-f release=true`; see "Release gate".
 
-`NEEDS_ENGINE` in `select_runs.py` names the engine that a scenario needs. A run of all scenarios leaves such a scenario out, with a notice, until `ThirdParty/ChromiumEngine/pin.json` pins that engine. A scenario that you name, or that a pull request changes alone, always runs, and a release run leaves out none. Before you pin the engine, run these scenarios against the last release and add what it fails to `builds.json`.
+`NEEDS_ENGINE` in `select_runs.py` names the engine that a scenario needs. A run of all scenarios leaves such a scenario out, with a notice, until `ThirdParty/ChromiumEngine/pin.json` pins that engine. A scenario that you name always runs, and a release run leaves out none. Before you pin the engine, run these scenarios against the last release and add what it fails to `builds.json`.
 
 `ONLY_BY_NAME` in `select_runs.py` names the scenarios that only measure, and those that need public servers of others. No run of all scenarios has them, also no release run.
 
@@ -121,6 +121,8 @@ In `agent_pages`, the never-shown tab keeps its own event log because a secondar
 Reading the accessibility tree switches on Chromium's accessibility mode, as a screen reader does. In Profiles, the horizontal profile strip and the vertical form overlap along the x-axis. Scroll the area containing the requested control.
 
 ## Input delivery and retry policy
+
+If the first-run window times out before a scenario starts, the harness stops the app, resets the disposable profile and launches once more. Crash collection covers both launches. The summary and `retries.json` record the retry. A second timeout fails the scenario. Once the scenario starts, no assertion gets a retry.
 
 A hosted Mac sometimes loses a click of the test tool, or only its release, and then believes that the button is held. `desktop.click()` therefore reads how often macOS counted the press and the release:
 

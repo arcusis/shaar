@@ -187,7 +187,7 @@ def select_half(case: Case, page: str, points: Points) -> None:
     if not points:
         raise BrowserError(f"The picture does not show {page}, so nothing can be clicked")
     case.desktop.click(*sorted(points, key=lambda point: (point[1], point[0]))[len(points) * 9 // 10])
-    time.sleep(1)
+    wait_until(lambda: bool(split_buttons(case.browser, page)[page].get("selected")), 1.0, 0.1)
     tab = split_buttons(case.browser, page)[page]
     case.check(f"a click selects the half with {page}", bool(tab.get("selected")), tab)
 
@@ -288,7 +288,7 @@ def opened_again(case: Case) -> None:
     before = tabs(case.browser)
     quit_app(case)
     case.browser.launch()
-    time.sleep(3)
+    wait_until(lambda: len(tabs(case.browser)) == len(before), 3.0, 0.2)
     case.look("restarted")
     after = tabs(case.browser)
     case.check("a restart keeps the tabs", without_sign(after) == without_sign(before),
@@ -443,12 +443,28 @@ CASES = {
 }
 
 
-def run(browser: Browser, evidence: Evidence) -> None:
+MORE = (
+    "engine change in the left half",
+    "engine change in the right half",
+    "Split View with WebKit on the left",
+    "Split View with WebKit on the right",
+    "engine of a tab that opens again",
+    "Use Chromium for a site",
+    "engine switch and own sites",
+    "plain http with secure connections on",
+)
+
+
+def run_selected(browser: Browser, evidence: Evidence, names: tuple[str, ...]) -> None:
     if not takes_player_sites(browser, evidence):
         return
     # Set before the first page opens, so every connection gets this handler.
     browser.site.RequestHandlerClass = RedirectHandler
     try:
-        run_cases(browser, evidence, {name: with_player_site(action) for name, action in CASES.items()})
+        run_cases(browser, evidence, {name: with_player_site(CASES[name]) for name in names})
     finally:
         browser.site.RequestHandlerClass = Handler
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    run_selected(browser, evidence, tuple(name for name in CASES if name not in MORE))

@@ -102,7 +102,8 @@ class StartInheritedTests(unittest.TestCase):
         app = Browser.__new__(Browser)
         app.app = Path("/Applications/Shaar.app")
         with mock.patch.object(Browser, "running", return_value=7), mock.patch.object(Browser, "window"), \
-                mock.patch("browser.subprocess.run") as finder, mock.patch("browser.time.sleep"):
+                mock.patch.object(Browser, "has_keyboard", return_value=True), \
+                mock.patch("browser.subprocess.run") as finder:
             start = mock.Mock()
             app.launch(start)
             start.assert_called_once_with()

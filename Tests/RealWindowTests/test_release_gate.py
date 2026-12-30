@@ -318,6 +318,33 @@ class GateTests(unittest.TestCase):
             self.assertLessEqual({"fullscreen", public_sites.ENTERS, public_sites.HOLDS}, names)
             self.assertEqual(len(names), 6)
 
+    def test_a_release_branch_is_allowed_with_exact_commit_verification(self):
+        for branch in ("release/v0.3.7", "release/0.3.7"):
+            with self.subTest(branch=branch), \
+                    mock.patch.dict(self.runs[RUN], {"head_branch": branch}), \
+                    mock.patch.dict(self.runs[SOURCE], {"head_branch": branch}):
+                status, output = self.run_gate()
+                self.assertEqual(status, 0, output)
+                status, output = self.run_gate("--release-branch", branch)
+                self.assertEqual(status, 0, output)
+
+    def test_a_release_branch_still_rejects_wrong_commit_or_other_branch(self):
+        with mock.patch.dict(self.runs[RUN], {"head_branch": "release/v0.3.7", "head_sha": OTHER}):
+            self.assert_stops(f"real-window run {RUN}: head_sha is {OTHER}")
+        for bad_branch in ("release/foo", "release/", "topic", "main"):
+            with self.subTest(branch=bad_branch), mock.patch.dict(self.runs[RUN], {"head_branch": bad_branch}):
+                self.assert_stops(f"real-window run {RUN}: head_branch is {bad_branch}")
+        with mock.patch.dict(self.runs[RUN], {"head_branch": "release/v0.3.8"}):
+            status, output = self.run_gate("--release-branch", "release/v0.3.7")
+            self.assertEqual(status, 1, output)
+            self.assertIn("expected production or release/v0.3.7", output)
+
+    def test_reused_baseline_metadata_is_validated(self):
+        self.result["builds"]["baseline"]["reused_from"] = {"run": 99, "suite_version": "abc123"}
+        self.assertEqual(self.run_gate()[0], 0)
+        self.result["builds"]["baseline"]["reused_from"] = {"run": 99}
+        self.assert_stops("reused baseline is missing source run or suite_version")
+
 
 class CompareTests(unittest.TestCase):
     def compare(self, built, tested=TOOLCHAIN):

@@ -53,15 +53,34 @@ MISSED_ROUNDS = 2
 NEEDED_SOMETIMES = "own window, two quick swipes / the page stays fullscreen"
 # What must be the same in the tested and in the released bundle. The signature and the Mac differ.
 COMPARED = ("minos", "sdk", "linker", "libs", "dt_xcode_build", "dt_sdk_build", "engine", "engine_uuid")
+PRODUCTION_BRANCH = "production"
+RELEASE_BRANCH = re.compile(r"^release/v?\d+\.\d+\.\d+$")
 
 
-def run_problems(name: str, run: dict, workflow: str, event: str, commit: str) -> list[str]:
-    """Whether GitHub describes the run as a successful one of this workflow on production, for this commit."""
-    expected = {"path": workflow, "event": event, "head_branch": "production", "head_sha": commit,
+def is_allowed_branch(branch: str | None, release_branch: str | None = None) -> bool:
+    """Production or a release branch (release/vX.Y.Z or release/X.Y.Z). Exact commit is always required."""
+    if not branch:
+        return False
+    if release_branch is not None:
+        if not RELEASE_BRANCH.fullmatch(release_branch):
+            return False
+        return branch in (PRODUCTION_BRANCH, release_branch)
+    return branch == PRODUCTION_BRANCH or bool(RELEASE_BRANCH.fullmatch(branch))
+
+
+def run_problems(name: str, run: dict, workflow: str, event: str, commit: str,
+                 release_branch: str | None = None) -> list[str]:
+    """Whether GitHub describes the run as a successful one on production or a release branch, for this commit."""
+    expected = {"path": workflow, "event": event, "head_sha": commit,
                 "status": "completed", "conclusion": "success"}
     actual = {**run, "path": str(run.get("path", "")).split("@")[0]}
-    return [f"{name}: {key} is {actual.get(key)}, expected {wanted}"
-            for key, wanted in expected.items() if actual.get(key) != wanted]
+    problems = [f"{name}: {key} is {actual.get(key)}, expected {wanted}"
+                for key, wanted in expected.items() if actual.get(key) != wanted]
+    branch = actual.get("head_branch")
+    if not is_allowed_branch(branch, release_branch):
+        allowed = f"{PRODUCTION_BRANCH} or {release_branch}" if release_branch else f"{PRODUCTION_BRANCH} or release/vX.Y.Z"
+        problems.append(f"{name}: head_branch is {branch}, expected {allowed}")
+    return problems
 
 
 def result_problems(result: dict, run: dict, commit: str) -> list[str]:
@@ -79,6 +98,11 @@ def result_problems(result: dict, run: dict, commit: str) -> list[str]:
         found.append("the SHA-256 of the tested package is not recorded")
     if tested_engine(candidate) is None:
         found.append("nobody knows which engine the tested app has")
+    baseline = result["builds"].get("baseline", {})
+    reused = baseline.get("reused_from")
+    if reused is not None:
+        if not isinstance(reused, dict) or not reused.get("run") or not reused.get("suite_version"):
+            found.append("reused baseline is missing source run or suite_version")
     return found + [f"{name}: {problem}" for name, build in result["builds"].items() for problem in build["problems"]]
 
 
@@ -161,10 +185,12 @@ def download_result(repository: str, run: dict) -> dict:
         return json.loads((Path(directory) / "real-window-result.json").read_text(encoding="utf-8"))
 
 
-def package_problems(repository: str, package: dict, commit: str) -> list[str]:
-    """Whether the tested package is the one that Source checks built from this commit on production."""
+def package_problems(repository: str, package: dict, commit: str,
+                     release_branch: str | None = None) -> list[str]:
+    """Whether the tested package is the one that Source checks built from this commit."""
     source = package["run"]
-    found = run_problems(f"Source checks {source}", workflow_run(repository, source), SOURCE_CHECKS, "push", commit)
+    found = run_problems(f"Source checks {source}", workflow_run(repository, source), SOURCE_CHECKS, "push", commit,
+                         release_branch=release_branch)
     if found:
         return found
     with tempfile.TemporaryDirectory() as directory:
@@ -172,9 +198,11 @@ def package_problems(repository: str, package: dict, commit: str) -> list[str]:
     return [] if actual == package["sha256"] else [f"tested package {package['sha256']}, Source checks built {actual}"]
 
 
-def check(repository: str, commit: str, number: int, today: datetime.date) -> tuple[dict, list[str]]:
+def check(repository: str, commit: str, number: int, today: datetime.date,
+          release_branch: str | None = None) -> tuple[dict, list[str]]:
     run = workflow_run(repository, number)
-    found = run_problems(f"real-window run {number}", run, REAL_WINDOW, "workflow_dispatch", commit)
+    found = run_problems(f"real-window run {number}", run, REAL_WINDOW, "workflow_dispatch", commit,
+                         release_branch=release_branch)
     if found:
         return {}, found
     result = download_result(repository, run)
@@ -183,7 +211,8 @@ def check(repository: str, commit: str, number: int, today: datetime.date) -> tu
         return result, found
     allowed = json.loads(NOT_TESTED.read_text(encoding="utf-8"))
     return result, [*coverage_problems(result, allowed, today),
-                    *package_problems(repository, result["builds"]["candidate"]["package"], commit)]
+                    *package_problems(repository, result["builds"]["candidate"]["package"], commit,
+                                      release_branch=release_branch)]
 
 
 def summary(result: dict) -> str:
@@ -214,6 +243,8 @@ def argument_parser() -> argparse.ArgumentParser:
     before.add_argument("--commit", required=True)
     before.add_argument("--run", type=int, required=True)
     before.add_argument("--save", type=Path, help="keep the result file here for compare")
+    before.add_argument("--release-branch", default=None,
+                        help="optional second allowed release branch (e.g. release/v0.3.7)")
     last = commands.add_parser("summary", help="what the saved result of check says, for the person who publishes")
     last.add_argument("--result", type=Path, required=True)
     after = commands.add_parser("compare", help="whether a bundle was built like the tested one")
@@ -230,7 +261,8 @@ def run_command(options: argparse.Namespace) -> int:
         return report(differences(tested, inspect_bundle(options.app)),
                       "The bundle has the engine and the toolchain of the tested one.")
     result, problems = check(options.repository, options.commit, options.run,
-                             datetime.datetime.now(datetime.timezone.utc).date())
+                             datetime.datetime.now(datetime.timezone.utc).date(),
+                             release_branch=options.release_branch)
     if problems:
         return report(problems, "")
     if options.save:

@@ -120,7 +120,7 @@ Hide window 7 uptime 100.125 100.25 100.5"""
                          {"window": None, "pages": 0, "first page": None, "last page": None})
 
     def passes(self, action, *times):
-        with mock.patch.multiple(scenario, open_page=mock.Mock(), open_many=mock.Mock(),
+        with mock.patch.multiple(scenario, open_page=mock.Mock(), open_saved_many=mock.Mock(),
                                  closing_time=mock.Mock(side_effect=[{"window": taken} for taken in times])):
             action(self.case)
         return self.case.check.call_args_list[-2].args[1]
@@ -143,6 +143,35 @@ Hide window 7 uptime 100.125 100.25 100.5"""
         self.assertTrue(self.passes(scenario.many_pages(100), 499))
         self.assertFalse(self.passes(scenario.many_pages(100), None))
         self.assertFalse(self.passes(scenario.many_pages(300), scenario.LIMIT_MS))
+
+    def test_with_open_tabs_builds_keep_alive_tabs_and_optional_second_space(self):
+        base = {
+            "profiles": [{"id": "P1", "name": "Personal"}],
+            "selectedSpaceID": "S1",
+            "spaces": [{"id": "S1", "name": "Personal", "profileID": "P1",
+                        "tabs": [{"id": "T0", "title": "Page tab-001", "url": "http://127.0.0.1:9/titled.html?name=tab-001"}],
+                        "folders": [], "splits": [], "selectedTabID": "T0"}],
+        }
+        updated = scenario.with_open_tabs(base, "http://127.0.0.1:9", 300, two_spaces=True)
+        self.assertEqual(len(updated["spaces"]), 2)
+        tabs = updated["spaces"][0]["tabs"]
+        self.assertEqual(len(tabs), 300)
+        self.assertTrue(all(tab["keepAlive"] is True for tab in tabs))
+        self.assertEqual(tabs[0]["url"], "http://127.0.0.1:9/titled.html?name=open-0")
+        self.assertEqual(tabs[-1]["url"], "http://127.0.0.1:9/titled.html?name=open-299")
+        self.assertEqual(updated["spaces"][0]["selectedTabID"], tabs[0]["id"])
+
+    def test_open_saved_many_waits_for_all_pages_and_errors_if_short(self):
+        def fake_start_saved(case, change, shown):
+            self.assertEqual(shown, "open-0")
+            for number in range(5):
+                self.report(f"open-{number}", "load")
+
+        with mock.patch.object(scenario, "start_saved", side_effect=fake_start_saved), \
+                mock.patch.object(scenario, "wait_until", side_effect=lambda condition, *_: condition()):
+            scenario.open_saved_many(self.case, 5)
+            with self.assertRaisesRegex(BrowserError, "5 of 6"):
+                scenario.open_saved_many(self.case, 6)
 
 
 class QuitTests(unittest.TestCase):
@@ -206,8 +235,8 @@ class QuitTests(unittest.TestCase):
     def failed(self, after_quit, count=2, after_cancel=lambda: None, text=scenario.TEXT, in_front=True):
         self.after_command_q(after_quit)
 
-        def open_many(case, others, kind):
-            self.assertEqual((others, kind), (count - 1, "/leave.html?wait=20&"))
+        def open_saved_many(case, others, kind, two_spaces=False):
+            self.assertEqual((others, kind, two_spaces), (count - 1, "/leave.html?wait=20&", True))
             for number in range(others):
                 self.report(f"open-{number}", "load")
 
@@ -217,7 +246,7 @@ class QuitTests(unittest.TestCase):
             return pressed
 
         self.case.press.side_effect = press
-        with mock.patch.multiple(scenario, open_many=open_many, comes_on_screen=lambda *_: in_front,
+        with mock.patch.multiple(scenario, open_saved_many=open_saved_many, comes_on_screen=lambda *_: in_front,
                                  open_page_that_asks=lambda case: self.report(scenario.ASKS, "load"),
                                  has_text=lambda *_, **__: text, AFTER_CANCEL=0), \
                 mock.patch.object(scenario.time, "sleep"):
@@ -270,7 +299,7 @@ class QuitTests(unittest.TestCase):
             steps(False)
 
     def test_pages_that_are_missing_stop_the_case(self):
-        with mock.patch.multiple(scenario, open_many=mock.Mock(), open_page_that_asks=mock.Mock()), \
+        with mock.patch.multiple(scenario, open_saved_many=mock.Mock(), open_page_that_asks=mock.Mock()), \
                 self.assertRaisesRegex(BrowserError, "0 of 100"):
             scenario.quit_and_cancel(100, 1)(self.case)
 

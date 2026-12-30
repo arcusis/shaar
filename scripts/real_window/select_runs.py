@@ -20,6 +20,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from baseline_cache import BaselineCacheError, cache_key, load_snapshot, suite_version
 from install_build import candidate_metadata, candidate_run
 from toolchain import engine_number, engine_tag
 
@@ -39,6 +40,7 @@ ALLOWED_RUNNERS = ("macos-26", "xcode-27")
 SPLIT = {
     "fullscreen_rounds": ("fullscreen_rounds_more",),
     "own_fullscreen_window": ("own_window_departures", "own_window_rounds"),
+    "webkit_engine_change": ("webkit_engine_change_more",),
     "webkit_pages": ("webkit_page_media",),
 }
 
@@ -95,6 +97,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("popup_blank_repeats", ("popup_blank_repeats",)),
     ("signin_popup_rounds", ("signin_popup_rounds",)),
     ("webkit_change", ("webkit_failed_pages", "webkit_engine_change")),
+    ("webkit_change_more", ("webkit_engine_change_more",)),
     ("webkit_pages", ("webkit_pages",)),
     ("webkit_page_media", ("webkit_page_media",)),
     ("webkit_video", ("webkit_protected_video", "webkit_public_sites", "webkit_public_music")),
@@ -115,7 +118,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # jobs of an account at once and mostly starts the jobs of a matrix in their order, so the longest come first.
 # A shard that is missing here comes last. The values need not be exact.
 MINUTES = {
-    "webkit_change": 27, "stored_data": 27, "prompts": 27, "fullscreen_rounds": 26, "space_that_closes": 24,
+    "webkit_change": 19, "webkit_change_more": 19, "stored_data": 27, "prompts": 27, "fullscreen_rounds": 26, "space_that_closes": 24,
     "tabs": 23, "close_window_time": 23, "engine": 22, "agents": 22, "panels": 22, "core": 21, "agent_tools": 21,
     "webkit_pages": 21, "many_tabs": 21, "fullscreen_rounds_more": 20, "departures": 20,
     "close_window_question": 20, "popup_blank_repeats": 20, "state": 19, "private_commands": 19,
@@ -223,6 +226,7 @@ def main() -> None:
     parser.add_argument("--runner", default="")
     parser.add_argument("--release", default="")
     parser.add_argument("--candidate-run", default="")
+    parser.add_argument("--baseline-cache", default="")
     options = parser.parse_args()
     release = options.release == "true"
     if release and (options.scenarios or options.build not in ("", "both")):
@@ -244,6 +248,20 @@ def main() -> None:
     runner = runner_for(options.runner)
     records = json.loads(BUILDS.read_text())
     builds = [options.build] if options.build not in ("", "both") else list(records)
+    baseline_record = records.get("baseline", {})
+    baseline_release = baseline_record.get("release", "unknown")
+    version = suite_version(ROOT, runner, baseline_record)
+    key = cache_key(baseline_release, runner, version)
+    baseline_reused = False
+    if options.baseline_cache and "baseline" in builds and "candidate" in builds:
+        try:
+            load_snapshot(Path(options.baseline_cache), expected_version=version,
+                          expected_release=baseline_release, expected_runner=runner,
+                          expected_shards=[item["name"] for item in shards])
+            builds = [name for name in builds if name != "baseline"]
+            baseline_reused = True
+        except BaselineCacheError as reason:
+            print(f"::notice::Baseline cache not reused: {reason}")
     candidate = (candidate_run(os.environ["GITHUB_REPOSITORY"], records["candidate"], options.candidate_run)
                  if "candidate" in builds else "")
     if candidate and any(path.startswith(APP_SOURCES) for path in changed):
@@ -255,6 +273,8 @@ def main() -> None:
         f"full_run={'true' if full_run else 'false'}",
         f"runner={runner}",
         f"candidate_run={candidate}",
+        f"baseline_cache_key={key}",
+        f"baseline_reused={'true' if baseline_reused else 'false'}",
     ]
     print("\n".join(lines))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

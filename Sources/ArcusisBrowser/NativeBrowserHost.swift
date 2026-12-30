@@ -1131,7 +1131,7 @@ final class NativeBrowserHost:
   /// using crash-safe ordering: flush workspace.json -> pop last-closed-window -> clean archive.
   @discardableResult
   private func restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: Bool) throws -> UUID? {
-    if let leavingContext {
+    if !onlyIfWasLastRegularWindow, let leavingContext {
       leavingContext.engine.bringWindowBack()
       return leavingContext.id
     }

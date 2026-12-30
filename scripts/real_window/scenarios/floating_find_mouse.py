@@ -217,7 +217,7 @@ def focus_split_pane(case: Case, pane: str) -> dict:
             raise BrowserError(f"Split pane {pane!r} not found")
         frame = address["frame"]
     click_x = frame["x"] + frame["width"] * 0.5
-    click_y = frame["y"] + min(260, frame["height"] * 0.6)
+    click_y = frame["y"] + 98
     case.desktop.click(click_x, click_y)
     if not wait_until(lambda: (state := case.site.state(pane)) and state.get("focused"), 6, 0.3):
         raise BrowserError(f"Split pane {pane!r} did not take focus")

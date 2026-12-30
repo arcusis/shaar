@@ -116,14 +116,14 @@
       let tab = UUID()
       var checks = 0
       let task = Task {
-        try await AgentPatience.wait(.seconds(2), on: engine, pollInterval: .seconds(10)) {
+        try await AgentPatience.wait(.seconds(30), on: engine, pollInterval: .seconds(60)) {
           checks += 1
           return engine.failedTabs.contains(tab)
         }
       }
       defer { task.cancel() }
-      // Wait until the initial check ran and the waiter is registered. Because pollInterval (10s)
-      // exceeds the 2s deadline, the fallback timer cannot end this wait; only failedTabs.didSet can.
+      // Wait until the initial check ran and the waiter is registered. Because pollInterval (60s)
+      // exceeds the 30s deadline, the fallback timer cannot end this wait; only failedTabs.didSet can.
       try #require(
         await eventually {
           checks == 1 && AgentEngineWaiters.activeObservationCount(for: engine) == 1

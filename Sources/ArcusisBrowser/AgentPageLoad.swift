@@ -133,7 +133,15 @@
         self.beginning = beginning
         self.pollInterval = pollInterval
         self.predicate = predicate
-        let first = ContinuousClock.now + (pollInterval ?? backoff.next())
+        var initialBackoff = AgentPageWait.Backoff()
+        let initialDelay: Duration
+        if let pollInterval {
+          initialDelay = pollInterval
+        } else {
+          initialDelay = initialBackoff.next()
+        }
+        self.backoff = initialBackoff
+        let first = ContinuousClock.now + initialDelay
         nextPoll = beginning.map { min(first, $0) } ?? first
       }
     }

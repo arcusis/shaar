@@ -99,14 +99,15 @@ def design_styles_search_audit_light(case: Case) -> None:
         case.desktop.type("focus")
         time.sleep(1.0)
         case.look("search-focus-light")
-        audit_match = wait_until(lambda: case.browser.element("Accessibility audit"), 6)
+        audit_match = wait_until(
+            lambda: case.browser.element("Accessibility audit, focus order"), 6)
         if case.check("Accessibility audit search match is present", audit_match):
             case.desktop.click(*center(audit_match["frame"]))
             time.sleep(1.2)
             run_button = wait_until(lambda: case.browser.element("Run audit"), 6)
             if case.check("Run audit button is present", run_button):
                 case.desktop.click(*center(run_button["frame"]))
-                time.sleep(3.0)
+                time.sleep(3.5)
                 case.look("audit-light")
         clear = case.browser.element("Clear search")
         if clear:

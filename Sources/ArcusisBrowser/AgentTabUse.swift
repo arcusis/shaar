@@ -41,6 +41,8 @@
     private(set) var stopped: Set<UUID> = []
     /// Tabs that an agent closes right now.
     @ObservationIgnored private(set) var closing: Set<UUID> = []
+    /// Tabs whose last input came from an agent rather than the person.
+    @ObservationIgnored private(set) var lastInputByAgent: Set<UUID> = []
 
     private struct Dialog {
       let request: JavaScriptDialogRequest
@@ -160,7 +162,22 @@
       if stopped.contains(tab) { throw Self.takenBack }
     }
 
+    func recordAgentInput(in tab: UUID) {
+      lastInputByAgent.insert(tab)
+      ARCShaarActivationGuard()?.setAgentInput(true)
+    }
+
+    func recordPersonInput(in tab: UUID?) {
+      if let tab { lastInputByAgent.remove(tab) }
+      ARCShaarActivationGuard()?.setAgentInput(false)
+    }
+
+    func isLastInputByAgent(_ tab: UUID) -> Bool {
+      lastInputByAgent.contains(tab)
+    }
+
     func mark(_ tab: UUID, by agent: String?) {
+      recordAgentInput(in: tab)
       let name = agent.map { String($0.prefix(40)) } ?? names[tab] ?? ""
       if names[tab] != name { names[tab] = name }
       ends[tab]?.cancel()
@@ -203,6 +220,7 @@
 
     func stop(_ tab: UUID) {
       stopped.insert(tab)
+      lastInputByAgent.remove(tab)
       end(tab, for: Self.takenBack)
       forget(tab)
       onTakenBack?(tab)
@@ -221,6 +239,8 @@
         forget(tab)
       }
       stopped = []
+      lastInputByAgent = []
+      ARCShaarActivationGuard()?.setAgentInput(false)
     }
   }
 

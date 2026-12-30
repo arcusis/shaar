@@ -27,6 +27,7 @@ static BOOL ShaarOrNotificationIsInFront(void) {
   std::atomic<NSTimeInterval> _leftAt;
   // macOS may report this on a queue of its own.
   std::atomic<NSTimeInterval> _notificationUsedAt;
+  std::atomic<BOOL> _agentInput;
 }
 
 - (instancetype)init {
@@ -40,6 +41,7 @@ static BOOL ShaarOrNotificationIsInFront(void) {
     _isInFront = [isInFront copy];
     _leftAt = -INFINITY;
     _notificationUsedAt = -INFINITY;
+    _agentInput = NO;
   }
   return self;
 }
@@ -57,10 +59,19 @@ static BOOL ShaarOrNotificationIsInFront(void) {
   _notificationUsedAt = _clock();
 }
 
+- (void)setAgentInput:(BOOL)isAgent {
+  _agentInput = isAgent;
+}
+
+- (BOOL)hasRecentNotificationClick {
+  return (_clock() - _notificationUsedAt) < kClickCounts;
+}
+
 - (BOOL)keepsShaarBehind {
   const NSTimeInterval now = _clock();
-  if (now - _leftAt >= kClickCounts) return NO;
   if (now - _notificationUsedAt < kClickCounts) return NO;
+  if (_agentInput.load()) return !_isInFront();
+  if (now - _leftAt >= kClickCounts) return NO;
   return !_isInFront();
 }
 

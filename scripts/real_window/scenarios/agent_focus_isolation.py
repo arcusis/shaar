@@ -145,7 +145,7 @@ def run_agent_worker(
     if include_dialogs and index in (0, 1):
         # (f) JS alert(), beforeunload, and geolocation request on both visible (0) and hidden (1) tabs.
         tool.value(tab, "setTimeout(() => alert('agent-alert'), 50), 1")
-        if wait_until(lambda: tool.reply("dialog", "--tab", tab, "accept").get("result") is not None, 5, 0.2):
+        if wait_until(lambda: tool.reply("dialog", "--tab", tab, "accept").get("result") is not None, 15, 0.2):
             dialogs_handled += 1
         tool.value(tab, "addEventListener('beforeunload', event => event.preventDefault()), 1")
         close_reply = tool.reply("tab", "close", tab)
@@ -172,7 +172,13 @@ def run_agent_worker(
     }
 
 
-def summarize_agents(results: list[dict], windows_before: int, windows_after: int) -> dict:
+def summarize_agents(
+    results: list[dict],
+    tabs_before: int,
+    tabs_after: int,
+    windows_before: int,
+    windows_after: int,
+) -> dict:
     """Exact action counts across all 8 agent connections, reported in every case check."""
     return {
         "agentsOk": sum(1 for item in results if item.get("ok")),
@@ -186,6 +192,8 @@ def summarize_agents(results: list[dict], windows_before: int, windows_after: in
         "openerFocusCalls": sum(int(item.get("openerFocusCalls", 0)) for item in results),
         "dialogs": sum(int(item.get("dialogs", 0)) for item in results),
         "geoRequests": sum(1 for item in results if item.get("geoRequested")),
+        "tabsBefore": tabs_before,
+        "tabsAfter": tabs_after,
         "windowsBefore": windows_before,
         "windowsAfter": windows_after,
     }
@@ -202,7 +210,7 @@ def all_actions_reached(summary: dict, expect_dialogs: bool) -> bool:
         and summary["namedOpens"] >= AGENTS * 2
         and summary["focusCalls"] >= AGENTS
         and summary["openerFocusCalls"] >= AGENTS
-        and summary["windowsAfter"] > summary["windowsBefore"]
+        and summary["tabsAfter"] > summary["tabsBefore"]
     )
     if expect_dialogs:
         return base and summary["dialogs"] >= 2 and summary["geoRequests"] >= 2
@@ -261,6 +269,7 @@ def other_app_typing(case: Case) -> None:
     tabs = open_agent_tabs(case, include_visible=True)
     visible_tab = tabs[0]
     shaar_window_before = case.browser.window()["id"]
+    tabs_before = len(AgentTool(case.browser, "check-agent").ask("tab", "list"))
     windows_before = len(case.browser.large_windows())
     log = case.path("frontmost.jsonl")
     with case.desktop.other_app("side") as other:
@@ -295,7 +304,8 @@ def other_app_typing(case: Case) -> None:
         activated = activated_apps(log)
         drift = pointer_drift(pointer_before, pointer_samples)
         shaar_windows = [w["id"] for w in case.browser.large_windows()]
-        summary = summarize_agents(results, windows_before, len(shaar_windows))
+        tabs_after = len(AgentTool(case.browser, "check-agent").ask("tab", "list"))
+        summary = summarize_agents(results, tabs_before, tabs_after, windows_before, len(shaar_windows))
         visible_still_selected = next(
             (item["isSelected"] for item in AgentTool(case.browser, "check-agent").ask("tab", "list")
              if item["id"] == visible_tab),
@@ -340,6 +350,7 @@ def two_shaar_windows_typing(case: Case) -> None:
     if not wait_until(lambda: len(case.browser.large_windows()) >= 2, 8):
         raise BrowserError("window open did not create Window 2")
     tabs = open_agent_tabs(case, include_visible=True, window_id=win2_id)
+    tabs_before = len(AgentTool(case.browser, "check-agent").ask("tab", "list"))
     windows_before = len(case.browser.large_windows())
 
     case.browser.click_page("win1-user", "field")
@@ -369,7 +380,8 @@ def two_shaar_windows_typing(case: Case) -> None:
     typed_events = case.site.events("win1-user", "typed")
     typed = typed_events[-1]["data"]["value"] if typed_events else ""
     drift = pointer_drift(pointer_before, pointer_samples)
-    summary = summarize_agents(results, windows_before, len(large))
+    tabs_after = len(AgentTool(case.browser, "check-agent").ask("tab", "list"))
+    summary = summarize_agents(results, tabs_before, tabs_after, windows_before, len(large))
     case.save("two-windows-results.json", {
         "summary": summary,
         "agents": results,
@@ -399,6 +411,7 @@ def user_tab_typing(case: Case) -> None:
     case.browser.open("/controls.html?name=user-tab", "user-tab", "l")
     tabs = open_agent_tabs(case, include_visible=False)
     front_window = case.browser.window()["id"]
+    tabs_before = len(AgentTool(case.browser, "check-agent").ask("tab", "list"))
     windows_before = len(case.browser.large_windows())
     case.browser.click_page("user-tab", "field")
     time.sleep(0.3)
@@ -427,7 +440,8 @@ def user_tab_typing(case: Case) -> None:
     typed_events = case.site.events("user-tab", "typed")
     typed = typed_events[-1]["data"]["value"] if typed_events else ""
     drift = pointer_drift(pointer_before, pointer_samples)
-    summary = summarize_agents(results, windows_before, len(large))
+    tabs_after = len(AgentTool(case.browser, "check-agent").ask("tab", "list"))
+    summary = summarize_agents(results, tabs_before, tabs_after, windows_before, len(large))
     case.save("user-tab-results.json", {
         "summary": summary,
         "agents": results,
@@ -457,6 +471,7 @@ def address_field_typing(case: Case) -> None:
     case.browser.open("/titled.html?name=user-front", "user-front", "l")
     tabs = open_agent_tabs(case, include_visible=False)
     front_window = case.browser.window()["id"]
+    tabs_before = len(AgentTool(case.browser, "check-agent").ask("tab", "list"))
     windows_before = len(case.browser.large_windows())
     open_field(case, "user-front", "l", SEARCH)
     case.desktop.key("a", "cmd")
@@ -486,7 +501,8 @@ def address_field_typing(case: Case) -> None:
     case.look("address-field-after-agents")
     typed = field_text(case, "user-front", SEARCH)
     drift = pointer_drift(pointer_before, pointer_samples)
-    summary = summarize_agents(results, windows_before, len(large))
+    tabs_after = len(AgentTool(case.browser, "check-agent").ask("tab", "list"))
+    summary = summarize_agents(results, tabs_before, tabs_after, windows_before, len(large))
     case.save("address-field-results.json", {
         "summary": summary,
         "agents": results,

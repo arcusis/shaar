@@ -248,6 +248,7 @@ final class NativeBrowserHost:
   /// Set from Sparkle's Install and Relaunch until its quit is cancelled or the update cycle ends.
   private(set) var updateRelaunchPending = false
   private var shortcutMonitor: Any?
+  private var personInputMonitor: Any?
   private var previousMenu: NSMenu?
   private var previousServicesMenu: NSMenu?
   private var previousWindowsMenu: NSMenu?
@@ -1427,6 +1428,8 @@ final class NativeBrowserHost:
     events.onQuitCancelled = nil
     if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
     shortcutMonitor = nil
+    if let personInputMonitor { NSEvent.removeMonitor(personInputMonitor) }
+    personInputMonitor = nil
     floatingPages.stop()
     locationQuestion.stop()
     privateHost?.detach()
@@ -2188,10 +2191,14 @@ final class NativeBrowserHost:
     _ context: NativeBrowserContext, openedBy tab: UUID, in source: NativeBrowserContext
   ) {
     let isInWindowInUse = source.id == context.openedOver
-    guard source.engine.isUsedByAgent(tab),
-      !isInWindowInUse || source.engine.isUsedBehind(tab)
+    guard
+      source.engine.isLastInputByAgent(tab)
+        || (source.engine.isUsedByAgent(tab)
+          && (!isInWindowInUse || source.engine.isUsedBehind(tab)))
     else { return }
     context.staysBehind = true
+    context.mayTakeKeyboard = false
+    context.engine.popupKeyboard = nil
     guard let front = context.openedOver else { return }
     do { try workspace.focusWindow(front) } catch { report(error) }
   }
@@ -2720,6 +2727,18 @@ final class NativeBrowserHost:
     shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) {
       [weak self] event in
       self?.takesKey(event) == true ? nil : event
+    }
+    personInputMonitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+    ) { [weak self] event in
+      #if !SHAAR_APPSTORE
+        if let self, let window = event.window,
+          let context = self.contexts.values.first(where: { $0.window === window })
+        {
+          AgentTabUse.shared.recordPersonInput(in: context.store.session.selectedPage?.tab.id)
+        }
+      #endif
+      return event
     }
     Self.keyHost = self
     Self.handleKeysBeforeAppKit

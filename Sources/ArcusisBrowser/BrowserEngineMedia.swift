@@ -264,6 +264,18 @@ extension BrowserEngine {
     }
   }
 
+  /// Engine-originated tab activation (window.focus, named window.open, opener.focus, or a
+  /// notification click). Ignored when the last input in that tab came from an agent, unless the
+  /// person just clicked a website notification.
+  func handleTabActivationRequest(
+    _ identity: String,
+    hasRecentNotificationClick: Bool = ARCShaarActivationGuard()?.hasRecentNotificationClick == true
+  ) {
+    guard let id = ownedLiveTab(identity) else { return }
+    if !hasRecentNotificationClick && isLastInputByAgent(id) { return }
+    showRequestedTab(identity)
+  }
+
   /// Back to Tab in the picture-in-picture window, or a page that focuses itself.
   func showRequestedTab(_ identity: String) {
     guard let id = ownedLiveTab(identity), let store else { return }

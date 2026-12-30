@@ -156,6 +156,20 @@ extension BrowserEngine {
     #endif
   }
 
+  func isLastInputByAgent(_ tab: UUID) -> Bool {
+    #if SHAAR_APPSTORE
+      return false
+    #else
+      return AgentTabUse.shared.isLastInputByAgent(tab)
+    #endif
+  }
+
+  func recordAgentInput(in tab: UUID) {
+    #if !SHAAR_APPSTORE
+      AgentTabUse.shared.recordAgentInput(in: tab)
+    #endif
+  }
+
   /// Whether an agent works in this tab of this window while the user sees another one there.
   func isUsedBehind(_ tab: UUID) -> Bool {
     guard let store, isUsedByAgent(tab), store.session.page(forTabID: tab) != nil else {

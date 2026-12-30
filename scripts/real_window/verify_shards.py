@@ -111,6 +111,7 @@ def build_result(infos: list[dict], checks: list[Check], excused: dict[str, str 
     return {"package": package_of(info), "toolchain": info.get("toolchain", {}),
             "counts": dict(Counter(item.status for item in checks)),
             "not_tested": {item.key: item.detail for item in checks if item.status == NOT_TESTED},
+            "tested": sorted({round_n(item.key) for item in checks if item.status != NOT_TESTED}),
             "known_failures": excused, "proven_sites": proven_sites(checks), "problems": issues}
 
 
@@ -207,6 +208,7 @@ def main() -> int:
     parser.add_argument("--test-jobs", default="", help="how the test jobs ended together, as GitHub names it")
     parser.add_argument("--candidate-run", default="",
                         help="the Source checks run that somebody chose as the candidate")
+    parser.add_argument("--runner", default="", help="macOS runner label for the test shards")
     parser.add_argument("--output", type=Path, help="write the result file for the release here")
     options = parser.parse_args()
 
@@ -250,11 +252,14 @@ def main() -> int:
         check_sections.append(short_report(f"Real window merged ({build})", jobs))
 
     if options.output:
-        write_result(options.output, {
+        payload = {
             "commit": os.environ["GITHUB_SHA"], "run": int(os.environ["GITHUB_RUN_ID"]),
             "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]), "full_run": full_run, "release": release,
             "test_jobs": options.test_jobs, "builds": results,
-            "missing_from_candidate": missing_checks(checks.get("baseline", []), checks.get("candidate", []))})
+            "missing_from_candidate": missing_checks(checks.get("baseline", []), checks.get("candidate", []))}
+        if options.runner:
+            payload["runner"] = options.runner
+        write_result(options.output, payload)
     summary_parts = [announce(difference, bool(options.candidate_run)), toolchain_comparison(builds_info),
                      *check_sections]
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

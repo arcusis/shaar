@@ -21,7 +21,7 @@ from ci_support import github_api
 
 
 # Workflows with a schedule. nightly-report.yml starts after each of them.
-WORKFLOWS = {"nightly.yml": "Window tests on macOS 27", "swift-security.yml": "Swift security",
+WORKFLOWS = {"nightly.yml": "Window tests on macOS 26 and 27", "swift-security.yml": "Swift security",
              "source-checks.yml": "Sanitizers, dead code and repeated probes"}
 TITLE = "Nightly checks are failing"
 FINE = ("success", "skipped", "neutral")

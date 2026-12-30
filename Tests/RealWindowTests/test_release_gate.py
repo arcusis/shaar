@@ -308,6 +308,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual([check for entry in entries if "needed" in entry for check in entry["checks"]],
                          [gate.NEEDED_SOMETIMES])
         self.assertEqual([problem for entry in entries for problem in gate.sometimes_problems(entry)], [])
+        self.assertEqual([problem for entry in entries for problem in gate.runner_problems(entry)], [])
 
     def test_the_list_in_the_repository_marks_every_site_that_the_scenario_visits(self):
         marked = [entry for entry in json.loads(gate.NOT_TESTED.read_text()) if "public_site" in entry]
@@ -317,6 +318,134 @@ class GateTests(unittest.TestCase):
             names = {check.split(" / ", 1)[1] for check in entry["checks"]}
             self.assertLessEqual({"fullscreen", public_sites.ENTERS, public_sites.HOLDS}, names)
             self.assertEqual(len(names), 6)
+
+
+class CoverageCommandTests(unittest.TestCase):
+    """The coverage subcommand that nightly runs on its merged result file."""
+
+    MACOS_27_WEBKIT_CHECKS = [
+        "failed pages with secure connections required / control: the page before is in the macOS web engine",
+        "failed pages with secure connections required / Back returns to the page before a server without TLS",
+        "failed pages with secure connections required / Back returns to the page before an unknown name",
+        "failed pages with secure connections required / a good address loads after the message",
+        "text in both engines / the text of a page is drawn in webkit",
+    ]
+
+    def setUp(self):
+        self.result = copy.deepcopy(RESULT)
+        del self.result["builds"]["baseline"]
+        self.result["release"] = False
+        self.candidate = self.result["builds"]["candidate"]
+        self.allowed = [
+            copy.deepcopy(ENTRY),
+            {**ENTRY, "checks": ["update the installed build / About shows the new version"]},
+        ]
+
+    def run_coverage(self, today=TODAY, runner=None, use_repo_list=False):
+        out, errors = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            result_path = Path(directory) / "real-window-result.json"
+            result_path.write_text(json.dumps(self.result), encoding="utf-8")
+            listed = gate.NOT_TESTED if use_repo_list else Path(directory) / "not_tested.json"
+            if not use_repo_list:
+                listed.write_text(json.dumps(self.allowed), encoding="utf-8")
+            clock = mock.Mock(wraps=datetime.datetime)
+            clock.now.return_value = datetime.datetime.combine(today, datetime.time())
+            arguments = ["coverage", "--result", str(result_path)]
+            if runner is not None:
+                arguments += ["--runner", runner]
+            with mock.patch.object(gate, "NOT_TESTED", listed), \
+                    mock.patch.object(gate.datetime, "datetime", clock), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(errors):
+                status = gate.main(arguments)
+        return status, out.getvalue() + errors.getvalue()
+
+    def test_allowlisted_not_tested_passes_for_candidate_only_run(self):
+        """Baseline-only entries in not_tested.json do not falsely fail a candidate-only nightly run."""
+        status, output = self.run_coverage()
+        self.assertEqual(status, 0, output)
+        self.assertIn("Every untested check is listed", output)
+
+    def test_unallowlisted_not_tested_fails_nightly_coverage(self):
+        self.candidate["not_tested"][DISPLAY] = "one display"
+        status, output = self.run_coverage()
+        self.assertEqual(status, 1, output)
+        self.assertIn("coverage check failed", output)
+        self.assertIn(f"{DISPLAY}: not tested (one display)", output)
+
+    def test_expired_allowlist_entry_fails_nightly_coverage(self):
+        self.allowed[0]["until"] = "2027-01-09"
+        status, output = self.run_coverage()
+        self.assertEqual(status, 1, output)
+        self.assertIn("allowed until 2027-01-09 only; ask the maintainer (#1)", output)
+
+    def test_fewer_than_three_proven_sites_fails_nightly_coverage(self):
+        self.candidate["proven_sites"] = ["TED", "Vimeo"]
+        status, output = self.run_coverage()
+        self.assertEqual(status, 1, output)
+        self.assertIn("fullscreen held on 2 public sites", output)
+
+    def test_both_builds_still_flags_baseline_only_gaps_and_unneeded_entries(self):
+        self.result["builds"]["baseline"] = copy.deepcopy(RESULT["builds"]["baseline"])
+        self.result["missing_from_candidate"] = [DISPLAY]
+        status, output = self.run_coverage()
+        self.assertEqual(status, 1, output)
+        self.assertIn(f"{DISPLAY}: checked for the last release, not for the candidate", output)
+        self.assertIn("update the installed build / About shows the new version: no longer needed", output)
+
+    def test_macos_27_allowlists_the_five_webkit_checks(self):
+        self.candidate["not_tested"] = {
+            check: "a plain WebKit window shows no text on this Mac either"
+            for check in self.MACOS_27_WEBKIT_CHECKS
+        }
+        status, output = self.run_coverage(runner="xcode-27", use_repo_list=True)
+        self.assertEqual(status, 0, output)
+        # Also works when the runner comes from result metadata rather than --runner.
+        self.result["runner"] = "xcode-27"
+        status, output = self.run_coverage(use_repo_list=True)
+        self.assertEqual(status, 0, output)
+
+    def test_macos_26_still_rejects_the_five_webkit_checks_when_not_tested(self):
+        self.candidate["not_tested"] = {
+            check: "a plain WebKit window shows no text on this Mac either"
+            for check in self.MACOS_27_WEBKIT_CHECKS
+        }
+        status, output = self.run_coverage(runner="macos-26", use_repo_list=True)
+        self.assertEqual(status, 1, output)
+        for check in self.MACOS_27_WEBKIT_CHECKS:
+            self.assertIn(f"{check}: not tested", output)
+
+    def test_macos_26_passes_when_the_five_webkit_checks_run(self):
+        self.candidate["not_tested"] = {}
+        self.candidate["tested"] = list(self.MACOS_27_WEBKIT_CHECKS)
+        status, output = self.run_coverage(runner="macos-26", use_repo_list=True)
+        self.assertEqual(status, 0, output)
+
+    def test_stale_scoped_entry_fails_when_check_runs_on_its_runner(self):
+        ran_check = self.MACOS_27_WEBKIT_CHECKS[-1]
+        self.candidate["not_tested"] = {
+            check: "a plain WebKit window shows no text on this Mac either"
+            for check in self.MACOS_27_WEBKIT_CHECKS[:-1]
+        }
+        self.candidate["tested"] = [ran_check]
+        status, output = self.run_coverage(runner="xcode-27", use_repo_list=True)
+        self.assertEqual(status, 1, output)
+        self.assertIn(f"not_tested.json, {ran_check}: no longer needed, remove it", output)
+
+    def test_stale_global_entry_fails_when_check_runs_in_candidate_only_run(self):
+        self.candidate["not_tested"] = {}
+        self.candidate["tested"] = [CAMERA]
+        status, output = self.run_coverage(runner="macos-26")
+        self.assertEqual(status, 1, output)
+        self.assertIn(f"not_tested.json, {CAMERA}: no longer needed, remove it", output)
+
+    def test_invalid_runners_field_fails_validation(self):
+        for bad in ([], "xcode-27", ["macos-99"]):
+            with self.subTest(bad=bad):
+                self.allowed = [{**ENTRY, "runners": bad}]
+                status, output = self.run_coverage(runner="xcode-27")
+                self.assertEqual(status, 1, output)
+                self.assertIn("invalid runners", output)
 
 
 class CompareTests(unittest.TestCase):
@@ -368,7 +497,7 @@ class ResultFileTests(unittest.TestCase):
         info = {"toolchain": TOOLCHAIN, "install": {"run": SOURCE, "headSha": COMMIT, "sha256": digest}}
         (directory / "results.json").write_text(json.dumps({"build": info, "checks": [vars(item) for item in checks]}))
 
-    def verify(self, candidate_digests=("1", "1"), without_results=""):
+    def verify(self, candidate_digests=("1", "1"), without_results="", runner=""):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             old = [Check("a", "works (round 1)", PASS), Check("a", "gone", KNOWN_FAILURE),
@@ -386,6 +515,8 @@ class ResultFileTests(unittest.TestCase):
             arguments = ["verify_shards.py", "--artifacts", str(root), "--builds", '["baseline", "candidate"]',
                          "--shards", '[{"name": "core", "scenarios": "a"}, {"name": "files", "scenarios": "b"}]', "--full-run", "true",
                          "--release", self.release, "--test-jobs", self.test_jobs, "--output", str(output)]
+            if runner:
+                arguments += ["--runner", runner]
             environment = {"GITHUB_SHA": COMMIT, "GITHUB_RUN_ID": str(RUN), "GITHUB_RUN_ATTEMPT": "1",
                            "GITHUB_STEP_SUMMARY": ""}
             with mock.patch.object(sys, "argv", arguments), mock.patch.dict(os.environ, environment), \
@@ -395,14 +526,16 @@ class ResultFileTests(unittest.TestCase):
             return status, json.loads(output.read_text())
 
     def test_it_holds_what_the_gate_reads(self):
-        status, result = self.verify()
+        status, result = self.verify(runner="xcode-27")
         candidate = result["builds"]["candidate"]
         self.assertEqual(status, 0)
         self.assertEqual({key: result[key] for key in RESULT if key not in ("builds", "missing_from_candidate")},
                          {key: RESULT[key] for key in RESULT if key not in ("builds", "missing_from_candidate")})
+        self.assertEqual(result["runner"], "xcode-27")
         self.assertEqual(candidate["package"], {"run": SOURCE, "headSha": COMMIT, "sha256": "1"})
         self.assertEqual(candidate["counts"], {PASS: 2, NOT_TESTED: 2})
         self.assertEqual(candidate["not_tested"], {"a / camera": "no camera"})
+        self.assertEqual(candidate["tested"], ["a / works (round n)"])
         self.assertEqual(result["missing_from_candidate"], ["a / gone"])
         self.assertEqual(gate.result_problems(result, {"id": RUN, "run_attempt": 1}, COMMIT), [])
 

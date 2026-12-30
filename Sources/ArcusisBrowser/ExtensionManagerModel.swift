@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import Observation
+import os
 
 private struct ExtensionManagerKey: Hashable {
   let runtime: ObjectIdentifier
@@ -24,6 +25,7 @@ private final class WeakExtensionManager {
 @MainActor @Observable
 final class ExtensionManagerModel {
   private static var models: [ExtensionManagerKey: WeakExtensionManager] = [:]
+  private static let logger = Logger(subsystem: "com.arcusis.shaar", category: "Extensions")
 
   let profileID: UUID
   private let runtime: ARCChromiumRuntime?
@@ -36,6 +38,8 @@ final class ExtensionManagerModel {
   private(set) var status: String?
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var iconTask: Task<Void, Never>?
+  @ObservationIgnored private var hasLoadedProfile = false
+  @ObservationIgnored private var needsDeveloperModeRetry = false
   private var developerModeRequestID = UUID()
   private var extensionAccessRequestID = UUID()
   private var statusRequestID = UUID()
@@ -159,7 +163,12 @@ final class ExtensionManagerModel {
           let list = try? JSONDecoder().decode([ManagedExtension].self, from: data)
         else { return }
         self.extensions = Self.sortedExtensions(list)
+        self.hasLoadedProfile = true
         self.loadIcons()
+        if self.needsDeveloperModeRetry, self.developerMode {
+          self.needsDeveloperModeRetry = false
+          self.verifyStoredDeveloperMode(isRetry: true)
+        }
       }
     }
   }
@@ -291,6 +300,7 @@ final class ExtensionManagerModel {
   ) {
     let request = beginStatusRequest()
     developerModeRequestID = request
+    needsDeveloperModeRetry = false
     let previousValue = developerMode
     developerMode = enabled
     preferences?.setExtensionDeveloperMode(enabled, for: profileID)
@@ -317,20 +327,46 @@ final class ExtensionManagerModel {
     }
   }
 
-  private func verifyStoredDeveloperMode() {
+  private func verifyStoredDeveloperMode(isRetry: Bool = false) {
     let request = beginStatusRequest()
     developerModeRequestID = request
+    let started = ContinuousClock.now
     submitDeveloperMode(true) { [weak self] reply in
       guard let self, self.developerModeRequestID == request else { return }
+      let elapsedMs = Int((ContinuousClock.now - started) / .milliseconds(1))
       switch reply {
       case .updated:
+        self.needsDeveloperModeRetry = false
         self.updateStatus(nil, for: request)
       case .unsupported:
+        self.needsDeveloperModeRetry = false
+        Self.logger.notice(
+          """
+          Stored developer mode unsupported (retry=\(isRetry, privacy: .public), \
+          elapsedMs=\(elapsedMs, privacy: .public))
+          """
+        )
         self.restoreDeveloperMode(false)
         self.updateStatus(ExtensionInstallNotice.needsNewerEngine, for: request)
       case .prompted, .failed:
-        self.restoreDeveloperMode(false)
-        self.updateStatus(ExtensionInstallNotice.developerModeFailed, for: request)
+        let replyName = String(describing: reply)
+        Self.logger.error(
+          """
+          Stored developer mode check failed (reply=\(replyName, privacy: .public), \
+          retry=\(isRetry, privacy: .public), elapsedMs=\(elapsedMs, privacy: .public))
+          """
+        )
+        // Never overwrite the stored developerMode setting on a failed startup check.
+        if isRetry {
+          self.needsDeveloperModeRetry = false
+          self.updateStatus(ExtensionInstallNotice.developerModeFailed, for: request)
+        } else if self.hasLoadedProfile {
+          self.needsDeveloperModeRetry = false
+          self.verifyStoredDeveloperMode(isRetry: true)
+        } else {
+          self.needsDeveloperModeRetry = true
+          self.updateStatus(nil, for: request)
+        }
       }
     }
   }

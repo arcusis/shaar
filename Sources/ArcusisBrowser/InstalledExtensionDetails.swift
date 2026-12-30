@@ -108,6 +108,9 @@ struct InstalledExtensionDetails: View {
       .controlSize(.small)
       footer(copy?.item)
     }
+    .onChange(of: item.id) { _, _ in
+      showsPermissions = false
+    }
   }
 
   private func heading(_ copy: ManagedExtension?) -> some View {
@@ -221,6 +224,8 @@ struct InstalledExtensionDetails: View {
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityValue(
+          SettingsL10n.string(showsPermissions ? "Expanded" : "Collapsed"))
         if showsPermissions {
           ForEach(Array(permissions.enumerated()), id: \.offset) { _, permission in
             SettingsTechnicalText(permission)

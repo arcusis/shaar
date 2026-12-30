@@ -348,6 +348,8 @@ def capture_all(case: Case) -> None:
                    find(browser, "settings.extensions.useInSome", timeout=5) is not None)
         case.check("Remove button visible in footer",
                    find(browser, "settings.extensions.remove", timeout=5) is not None)
+        case.check("no red error banner after restart with Developer mode ON",
+                   find(browser, "settings.extensions.status", timeout=1) is None)
 
         # (a) Light, 780x560, 6 profiles, 30 ext, All profiles
         capture_settings_window(case, "light-780x560-6prof-30ext-all-profiles")

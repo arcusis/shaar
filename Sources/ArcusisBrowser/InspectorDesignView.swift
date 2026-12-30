@@ -62,8 +62,9 @@ struct InspectorDesignView: View {
   }
 
   var body: some View {
-    ScrollView {
-      VStack(spacing: 0) {
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(spacing: 0) {
         InspectorSection(
           InspectorL10n.string("Layout"), id: "Layout",
           searchTerms: InspectorSearch.layoutTerms(selection: selection),
@@ -158,8 +159,10 @@ struct InspectorDesignView: View {
           InspectorOverlayControls(inspector: model, model: model.details.overlays)
             .padding(.horizontal, -12).padding(.vertical, -8)
         }
-      }
-    }.scrollBounceBehavior(.basedOnSize)
+        }
+      }.scrollBounceBehavior(.basedOnSize)
+        .inspectorScrollToTarget(presentation: model.presentation, proxy: proxy)
+    }
   }
 
   private var previewFont: String {

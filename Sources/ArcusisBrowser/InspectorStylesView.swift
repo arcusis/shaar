@@ -208,6 +208,8 @@ struct InspectorStylesView: View {
         }
       }
       .scrollBounceBehavior(.basedOnSize)
+      .inspectorScrollToTarget(
+        presentation: inspector.presentation, proxy: proxy, trigger: model.selectedID ?? -1)
       .task(id: inspector.documentGeneration) {
         while !Task.isCancelled {
           await model.refresh()

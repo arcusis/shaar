@@ -20,8 +20,9 @@ struct InspectorDetailsView: View {
   }
 
   var body: some View {
-    ScrollView {
-      VStack(spacing: 0) {
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(spacing: 0) {
         if hasActiveOverlayOutput {
           InspectorOverlayControls(inspector: inspector, model: model.overlays, showTrigger: false)
           Divider()
@@ -52,15 +53,18 @@ struct InspectorDetailsView: View {
           Text(failure).font(.system(size: 11)).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }
-      }
-    }.scrollBounceBehavior(.basedOnSize)
-      .task(id: inspector.documentGeneration) {
-        while !Task.isCancelled {
-          await model.overlays.refresh()
-          await model.refresh()
-          do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
         }
-      }
+      }.scrollBounceBehavior(.basedOnSize)
+        .inspectorScrollToTarget(
+          presentation: inspector.presentation, proxy: proxy, trigger: model.selectedID ?? -1)
+        .task(id: inspector.documentGeneration) {
+          while !Task.isCancelled {
+            await model.overlays.refresh()
+            await model.refresh()
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+          }
+        }
+    }
   }
 
   @ViewBuilder private var component: some View {

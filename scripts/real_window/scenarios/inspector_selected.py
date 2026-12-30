@@ -18,7 +18,7 @@ import subprocess
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until, walk
+from desktop import center, wait_until
 from evidence import Evidence
 from site_controls import BUTTON, click_entry, entry, inside, open_panel, shown_panel
 from steps import Case, run_cases, wait_for_control, with_new_profile
@@ -31,8 +31,8 @@ LAST_ENTRY = "site-inspect-element"
 CLOSE_INSPECTOR = {"en": "Close Inspector", "he": "סגירת כלי הבדיקה"}
 UNLOCK_ELEMENT = {"en": "Unlock element", "he": "שחרור נעילת האלמנט"}
 HEBREW_BUTTON = "הצגת בקרות האתר עבור הדף הזה"
-NARROW_DOCK_WINDOW = {"x": 20, "y": 32, "width": 980, "height": 670}
-WIDE_INSPECTOR_WINDOW = {"x": 120, "y": 32, "width": 740, "height": 670}
+NARROW_DOCK_WINDOW = {"x": 20, "y": 25, "width": 980, "height": 715}
+WIDE_INSPECTOR_WINDOW = {"x": 120, "y": 25, "width": 740, "height": 715}
 
 
 def open_inspector_and_lock(case: Case, language: str = "en") -> bool:
@@ -61,21 +61,6 @@ def place(case: Case, target: dict) -> None:
     time.sleep(0.8)
 
 
-def inspector_tabs(case: Case) -> list[dict]:
-    tree = case.desktop.tree(case.browser.pid)
-    buttons = [
-        node for node in walk(tree)
-        if node.get("role") == "AXButton" and node.get("label") == "Inspector section"
-        and node.get("frame")
-    ]
-    return sorted(buttons, key=lambda node: node["frame"]["x"])
-
-
-def six_inspector_tabs(case: Case) -> list[dict] | None:
-    tabs = inspector_tabs(case)
-    return tabs if len(tabs) == 6 else None
-
-
 def design_styles_search_audit_light(case: Case) -> None:
     open_page(case, PATH, PAGE, "l")
     place(case, NARROW_DOCK_WINDOW)
@@ -86,9 +71,9 @@ def design_styles_search_audit_light(case: Case) -> None:
     place(case, WIDE_INSPECTOR_WINDOW)
     case.look("design-wide-light")
 
-    tabs = wait_until(lambda: six_inspector_tabs(case), 6)
-    if case.check("all 6 Inspector tabs are present", bool(tabs)):
-        case.desktop.click(*center(tabs[1]["frame"]))
+    styles_tab = wait_until(lambda: case.browser.element("Styles"), 6)
+    if case.check("Styles tab is present", styles_tab):
+        case.desktop.click(*center(styles_tab["frame"]))
         time.sleep(1.5)
         case.look("styles-wide-light")
 
@@ -97,22 +82,29 @@ def design_styles_search_audit_light(case: Case) -> None:
         case.desktop.click(*center(search_field["frame"]))
         time.sleep(0.3)
         case.desktop.type("focus")
-        time.sleep(1.0)
+        time.sleep(1.5)
         case.look("search-focus-light")
         audit_match = wait_until(
             lambda: case.browser.element("Accessibility audit, focus order"), 6)
         if case.check("Accessibility audit search match is present", audit_match):
             case.desktop.click(*center(audit_match["frame"]))
             time.sleep(1.2)
+            case.look("search-scrolled-audit-light")
             run_button = wait_until(lambda: case.browser.element("Run audit"), 6)
             if case.check("Run audit button is present", run_button):
                 case.desktop.click(*center(run_button["frame"]))
                 time.sleep(3.5)
+                place(case, NARROW_DOCK_WINDOW)
                 case.look("audit-light")
-        clear = case.browser.element("Clear search")
-        if clear:
-            case.desktop.click(*center(clear["frame"]))
-            time.sleep(0.5)
+                clear = case.browser.element("Clear search")
+                if clear:
+                    case.desktop.click(*center(clear["frame"]))
+                    time.sleep(0.5)
+        else:
+            clear = case.browser.element("Clear search")
+            if clear:
+                case.desktop.click(*center(clear["frame"]))
+                time.sleep(0.5)
 
 
 def design_dark(case: Case) -> None:

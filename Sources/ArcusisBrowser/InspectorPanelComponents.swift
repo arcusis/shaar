@@ -125,6 +125,38 @@ struct InspectorSection<Content: View>: View {
       }
     }.frame(maxWidth: .infinity, alignment: .leading)
       .overlay(alignment: .bottom) { Divider() }.onHover { hovered = $0 }
+      .id(key)
+  }
+}
+
+extension View {
+  func inspectorScrollToTarget(
+    presentation: InspectorPresentation,
+    proxy: ScrollViewProxy,
+    trigger: Int = 0
+  ) -> some View {
+    self
+      .onAppear {
+        guard let target = presentation.scrollTarget else { return }
+        Task { @MainActor in
+          await Task.yield()
+          proxy.scrollTo(target.sectionID, anchor: .top)
+        }
+      }
+      .onChange(of: presentation.scrollTarget) { _, target in
+        guard let target else { return }
+        Task { @MainActor in
+          await Task.yield()
+          proxy.scrollTo(target.sectionID, anchor: .top)
+        }
+      }
+      .onChange(of: trigger) { _, _ in
+        guard let target = presentation.scrollTarget else { return }
+        Task { @MainActor in
+          await Task.yield()
+          proxy.scrollTo(target.sectionID, anchor: .top)
+        }
+      }
   }
 }
 
@@ -177,11 +209,17 @@ struct InspectorProperty: View {
     self.copy = copy
   }
   var body: some View {
+    let copyVisible = InspectorCopyButtonVisibility.isVisible(
+      hovered: hovered, keyboardFocused: copyFocused,
+      accessibilityFocused: copyAccessibilityFocused)
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Text(title).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
       Spacer(minLength: 4)
       Text(value).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
         .environment(\.layoutDirection, .leftToRight)
+        .padding(.trailing, copyVisible ? 18 : 0)
+    }
+    .overlay(alignment: .trailing) {
       Button {
         copy(value)
       } label: {
@@ -190,14 +228,11 @@ struct InspectorProperty: View {
       .buttonStyle(.plain)
       .focused($copyFocused)
       .accessibilityFocused($copyAccessibilityFocused)
-      .opacity(
-        InspectorCopyButtonVisibility.isVisible(
-          hovered: hovered, keyboardFocused: copyFocused,
-          accessibilityFocused: copyAccessibilityFocused) ? 1 : 0
-      )
+      .opacity(copyVisible ? 1 : 0)
       .accessibilityLabel(InspectorL10n.format("Copy %@", arguments: [.string(copyLabel)]))
       .help(InspectorL10n.format("Copy %@", arguments: [.string(copyLabel)]))
-    }.frame(minHeight: 24).contentShape(Rectangle())
+    }
+    .frame(minHeight: 24).contentShape(Rectangle())
       .onTapGesture { copy(value) }
       .onHover { hovered = $0 }.help(value)
   }

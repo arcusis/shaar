@@ -29,6 +29,7 @@ struct InspectorPanel: View {
   var layout: InspectorLayoutSnapshot? = nil
   @State private var copyButtonFrame = CGRect.zero
   @State private var breadcrumbPosition: Int?
+  @State private var breadcrumbContentWidth: CGFloat = 0
   @State private var activePopover: HeaderPopover?
   @State private var viewportWorkbench: DeveloperViewportModel?
   static var titleAccessibilityTraits: AccessibilityTraits { .isHeader }
@@ -63,6 +64,18 @@ struct InspectorPanel: View {
     model.close()
     return .closedInspector
   }
+  static func searchResultsMaxHeight(matchCount: Int) -> CGFloat {
+    guard matchCount > 0 else { return 0 }
+    return min(CGFloat(matchCount) * 26, 132)
+  }
+
+  private var searchPreloadTaskID: String {
+    guard model.presentation.isSearching, let selection = model.selection, selection.locked else {
+      return ""
+    }
+    return "\(selection.id):\(model.documentGeneration)"
+  }
+
   var body: some View {
     GeometryReader { geometry in
       VStack(spacing: 0) {
@@ -148,6 +161,10 @@ struct InspectorPanel: View {
       }
     }
     .onChange(of: model.selection?.id) { model.presentation.copyMenuOpen = false }
+    .task(id: searchPreloadTaskID) {
+      guard !searchPreloadTaskID.isEmpty else { return }
+      await model.prepareSearchIfNeeded()
+    }
     .onExitCommand { _ = Self.handleEscape(for: model) }
     .onMoveCommand(perform: moveAction)
     .inspectorViewportSheet(workbench: $viewportWorkbench, target: model.viewportTarget)
@@ -284,23 +301,32 @@ struct InspectorPanel: View {
         .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
         Spacer()
       }
-      ForEach(matches.prefix(4)) { match in
-        Button {
-          model.presentation.collapsedSections.remove(match.id)
-          model.presentation.searchExpandedOverrides[match.id] = true
-          model.tab = match.tab
-        } label: {
-          HStack(spacing: 6) {
-            Text(match.sectionTitle).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-            Spacer(minLength: 4)
-            Text(match.detail).font(.system(size: 10, design: .monospaced))
-              .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-              .environment(\.layoutDirection, .leftToRight)
+      if !matches.isEmpty {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 4) {
+            ForEach(matches) { match in
+              Button {
+                model.presentation.collapsedSections.remove(match.id)
+                model.presentation.searchExpandedOverrides[match.id] = true
+                model.tab = match.tab
+                model.presentation.scrollToSection(match.id)
+              } label: {
+                HStack(spacing: 6) {
+                  Text(match.sectionTitle).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                  Spacer(minLength: 4)
+                  Text(match.detail).font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .environment(\.layoutDirection, .leftToRight)
+                }
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 4))
+                .contentShape(Rectangle())
+              }.buttonStyle(.plain)
+            }
           }
-          .padding(.horizontal, 6).padding(.vertical, 3)
-          .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 4))
-          .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }
+        .scrollIndicators(.automatic)
+        .frame(maxHeight: Self.searchResultsMaxHeight(matchCount: matches.count))
       }
     }
   }
@@ -314,18 +340,31 @@ struct InspectorPanel: View {
         Button {
           model.setPanelMode(value)
         } label: {
-          InspectorL10n.text(value.rawValue).font(
+          Text(modeTitle(value)).font(
             .system(size: 11, weight: model.panelMode == value ? .medium : .regular)
           )
           .foregroundStyle(model.panelMode == value ? .primary : .secondary)
-          .frame(width: 72, height: 23)
+          .frame(maxWidth: .infinity, minHeight: 24)
           .background(
             model.panelMode == value ? Color(nsColor: .controlBackgroundColor) : .clear,
             in: RoundedRectangle(cornerRadius: 4))
         }.buttonStyle(.plain).accessibilityAddTraits(model.panelMode == value ? .isSelected : [])
       }
-    }.padding(2).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
-      .accessibilityLabel(InspectorL10n.string("Inspector mode"))
+    }
+    .padding(2)
+    .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+    .padding(.horizontal, 12)
+    .frame(maxWidth: .infinity)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(InspectorL10n.string("Inspector mode"))
+  }
+
+  private func modeTitle(_ mode: InspectorModel.PanelMode) -> String {
+    switch mode {
+    case .element: InspectorL10n.string("Element")
+    case .page: InspectorL10n.string("Page")
+    case .api: InspectorL10n.string("API")
+    }
   }
 
   private func elementHeader(_ selection: InspectorSelection) -> some View {
@@ -392,34 +431,29 @@ struct InspectorPanel: View {
   }
 
   private func tabs(width: CGFloat) -> some View {
-    let showsLabels = width >= 420
-    return HStack(spacing: 4) {
+    HStack(spacing: 2) {
       ForEach(InspectorModel.Tab.allCases, id: \.self) { value in
         Button {
           model.presentation.copyMenuOpen = false
           model.tab = value
         } label: {
-          HStack(spacing: 4) {
-            Image(systemName: symbol(value)).font(.system(size: 10))
-            if showsLabels {
-              InspectorL10n.text(value.rawValue).font(.system(size: 11)).lineLimit(1).fixedSize()
-            }
-          }.fontWeight(model.tab == value ? .semibold : .regular)
+          Text(tabTitle(value))
+            .font(.system(size: 11, weight: model.tab == value ? .semibold : .regular))
+            .lineLimit(1)
+            .minimumScaleFactor(0.82)
             .foregroundStyle(model.tab == value ? .primary : .secondary)
-            .padding(.horizontal, showsLabels ? 5 : 0)
-            .frame(maxWidth: showsLabels ? nil : .infinity, minHeight: 32).contentShape(
-              Rectangle()
-            )
+            .padding(.horizontal, 3)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
               if model.tab == value {
-                Rectangle().fill(.primary.opacity(0.8)).frame(height: 2).padding(.horizontal, 7)
+                Rectangle().fill(Color.accentColor).frame(height: 2).padding(.horizontal, 4)
               }
             }
-        }.buttonStyle(.plain).help(
-          InspectorL10n.string(value == .accessibility ? "Accessibility" : value.rawValue)
-        ).accessibilityLabel(
-          InspectorL10n.string(value == .accessibility ? "Accessibility" : value.rawValue)
-        )
+        }
+        .buttonStyle(.plain)
+        .help(tabAccessibilityTitle(value))
+        .accessibilityLabel(tabAccessibilityTitle(value))
         .accessibilityAddTraits(model.tab == value ? .isSelected : [])
         .onGeometryChange(for: CGRect.self) {
           $0.frame(in: .named("InspectorPanel"))
@@ -427,18 +461,32 @@ struct InspectorPanel: View {
           layout?.tabFrames[value.rawValue] = $0
         }
       }
-    }.frame(maxWidth: .infinity).padding(.horizontal, 6).accessibilityLabel(
-      InspectorL10n.string("Inspector section"))
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.horizontal, 8)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(InspectorL10n.string("Inspector section"))
   }
 
-  private func symbol(_ tab: InspectorModel.Tab) -> String {
+  private func tabTitle(_ tab: InspectorModel.Tab) -> String {
     switch tab {
-    case .design: "slider.horizontal.3"
-    case .styles: "chevron.left.forwardslash.chevron.right"
-    case .component: "cube"
-    case .accessibility: "accessibility"
-    case .assets: "photo.on.rectangle"
-    case .notes: "square.and.pencil"
+    case .design: InspectorL10n.string("Design")
+    case .styles: InspectorL10n.string("Styles")
+    case .component: InspectorL10n.string("Comp.")
+    case .accessibility: InspectorL10n.string("A11y")
+    case .assets: InspectorL10n.string("Assets")
+    case .notes: InspectorL10n.string("Notes")
+    }
+  }
+
+  private func tabAccessibilityTitle(_ tab: InspectorModel.Tab) -> String {
+    switch tab {
+    case .design: InspectorL10n.string("Design")
+    case .styles: InspectorL10n.string("Styles")
+    case .component: InspectorL10n.string("Component")
+    case .accessibility: InspectorL10n.string("Accessibility")
+    case .assets: InspectorL10n.string("Assets")
+    case .notes: InspectorL10n.string("Notes")
     }
   }
 
@@ -473,12 +521,26 @@ struct InspectorPanel: View {
             }
           }.id(ancestor.id)
         }
-      }.scrollTargetLayout()
+      }
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.width
+      } action: { contentWidth in
+        breadcrumbContentWidth = contentWidth
+        if contentWidth > width {
+          breadcrumbPosition = selection.id
+        } else {
+          breadcrumbPosition = nil
+        }
+      }
+      .frame(minWidth: width, alignment: .leading)
+      .scrollTargetLayout()
     }.scrollIndicators(.never)
       .scrollPosition(id: $breadcrumbPosition, anchor: .trailing)
-      .defaultScrollAnchor(.trailing)
+      .defaultScrollAnchor(.leading)
       .frame(width: width, height: 20).environment(\.layoutDirection, .leftToRight)
-      .onChange(of: selection.id, initial: true) { breadcrumbPosition = selection.id }
+      .onChange(of: selection.id, initial: true) {
+        breadcrumbPosition = breadcrumbContentWidth > width ? selection.id : nil
+      }
   }
 
   @ViewBuilder private var content: some View {

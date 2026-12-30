@@ -36,6 +36,16 @@ struct SystemInspectorToastScheduler: InspectorToastScheduling {
 }
 
 @MainActor @Observable final class InspectorPresentation {
+  struct ScrollTarget: Equatable {
+    let sectionID: String
+    let nonce: Int
+  }
+
+  struct SearchPreloadKey: Equatable {
+    let selectionID: Int
+    let generation: Int
+  }
+
   static let defaultCollapsedSections: Set<String> = [
     "Design:Flex and grid",
     "Design:Visual overlays",
@@ -63,6 +73,9 @@ struct SystemInspectorToastScheduler: InspectorToastScheduling {
   var searchExpandedOverrides: [String: Bool] = [:]
   var isSearchFocused = false
   private(set) var searchFocusNonce = 0
+  private(set) var scrollTarget: ScrollTarget?
+  @ObservationIgnored private var scrollNonce = 0
+  @ObservationIgnored private var lastSearchPreload: SearchPreloadKey?
   var copyMenuOpen = false
   private(set) var toast: String?
   @ObservationIgnored weak var hostView: NSView?
@@ -77,6 +90,22 @@ struct SystemInspectorToastScheduler: InspectorToastScheduling {
 
   func requestSearchFocus() {
     searchFocusNonce += 1
+  }
+
+  func scrollToSection(_ key: String) {
+    scrollNonce += 1
+    scrollTarget = ScrollTarget(sectionID: key, nonce: scrollNonce)
+  }
+
+  func beginSearchPreload(selectionID: Int, generation: Int) -> Bool {
+    let key = SearchPreloadKey(selectionID: selectionID, generation: generation)
+    guard lastSearchPreload != key else { return false }
+    lastSearchPreload = key
+    return true
+  }
+
+  func resetSearchPreload() {
+    lastSearchPreload = nil
   }
 
   func isSectionCollapsed(_ key: String, searchMatches: @autoclosure () -> Bool) -> Bool {
@@ -124,6 +153,8 @@ struct SystemInspectorToastScheduler: InspectorToastScheduling {
     searchQuery = ""
     searchExpandedOverrides.removeAll()
     isSearchFocused = false
+    scrollTarget = nil
+    lastSearchPreload = nil
     toastGeneration += 1
     toastTimeout?.cancel()
     toastTimeout = nil

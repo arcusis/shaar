@@ -192,6 +192,96 @@ private final class ManualToastScheduler: InspectorToastScheduling {
       InspectorPanel.agentIndicatorState(connected: true, revocationUnconfirmed: true) == .warning)
   }
 
+  @Test func searchPreloadsMissingDetailsOncePerSelectionAndIsTabIndependent() async throws {
+    let model = InspectorModel(
+      target: .init(tabID: UUID(), profileID: UUID(), url: URL(string: "https://example.com")!),
+      engine: nil)
+    model.open()
+    defer { model.close() }
+    let selection = InspectorPanelTests.fixtureSelection()
+    try model.receive(selection)
+    model.tab = .styles
+
+    var preloadCount = 0
+    model.presentation.searchQuery = "f"
+    await model.prepareSearchIfNeeded {
+      preloadCount += 1
+      let a11y = InspectorAccessibilityData(
+        aria: [], tabOrder: 1, tabLimit: false, warnings: [], role: "button",
+        name: "Save changes", nameSource: "contents", ignored: false,
+        properties: [.init(name: "focusable", value: "true")])
+      try? model.details.receive(
+        .accessibility(a11y), selectionID: selection.id, generation: model.documentGeneration,
+        requireActiveTab: false)
+    }
+    #expect(preloadCount == 1)
+
+    // Subsequent keystrokes for the same selection must NOT re-trigger preloading.
+    model.presentation.searchQuery = "fo"
+    await model.prepareSearchIfNeeded { preloadCount += 1 }
+    model.presentation.searchQuery = "focus"
+    await model.prepareSearchIfNeeded { preloadCount += 1 }
+    #expect(preloadCount == 1)
+
+    // Search results match identically on Styles, Design, and Accessibility tabs.
+    let stylesMatches = InspectorSearch.search(query: "focus", in: model).map(\.id)
+    #expect(stylesMatches.contains("A11y:Accessibility"))
+    #expect(stylesMatches.contains("A11y:Accessibility audit"))
+    #expect(stylesMatches.contains("Code:Force state"))
+    model.tab = .design
+    #expect(InspectorSearch.search(query: "focus", in: model).map(\.id) == stylesMatches)
+    model.tab = .accessibility
+    #expect(InspectorSearch.search(query: "focus", in: model).map(\.id) == stylesMatches)
+  }
+
+  @Test func scrollToSectionUpdatesTargetAndNonceForRepeatedClicks() {
+    let presentation = InspectorPresentation()
+    #expect(presentation.scrollTarget == nil)
+
+    presentation.scrollToSection("A11y:Accessibility audit")
+    let first = presentation.scrollTarget
+    #expect(first?.sectionID == "A11y:Accessibility audit")
+    #expect(first?.nonce == 1)
+
+    presentation.scrollToSection("A11y:Accessibility audit")
+    let second = presentation.scrollTarget
+    #expect(second?.sectionID == "A11y:Accessibility audit")
+    #expect(second?.nonce == 2)
+    #expect(first != second)
+
+    presentation.dismiss()
+    #expect(presentation.scrollTarget == nil)
+  }
+
+  @Test func searchReturnsAllMatchesAndCapsScrollableStripHeight() throws {
+    let model = InspectorModel(
+      target: .init(tabID: UUID(), profileID: UUID(), url: URL(string: "https://example.com")!),
+      engine: nil)
+    model.open()
+    defer { model.close() }
+    var selection = InspectorPanelTests.fixtureSelection()
+    selection.display = "flex"
+    try model.receive(selection)
+    try model.styles.receive(
+      rules: [
+        .init(
+          id: 0, selector: ".card", source: "/app.css:1",
+          declarations: [.init(name: "padding", value: "12px")])
+      ],
+      computed: [
+        .init(name: "display", value: "flex"),
+        .init(name: "padding", value: "12px"),
+      ],
+      selectionID: selection.id, generation: model.documentGeneration)
+
+    // Query "e" matches > 4 sections across Design, Styles, Overlays, and Details.
+    let matches = InspectorSearch.search(query: "e", in: model)
+    #expect(matches.count > 4)
+    #expect(InspectorPanel.searchResultsMaxHeight(matchCount: 0) == 0)
+    #expect(InspectorPanel.searchResultsMaxHeight(matchCount: 2) == 52)
+    #expect(InspectorPanel.searchResultsMaxHeight(matchCount: matches.count) == 132)
+  }
+
   @Test func searchFindsMatchesAcrossFoldedSectionsAndCompactEdgesFormatsCleanly() throws {
     #expect(InspectorSearch.compactEdges(["8px", "8px", "8px", "8px"]) == "8px")
     #expect(InspectorSearch.compactEdges(["8px", "14px", "8px", "14px"]) == "8px 14px")

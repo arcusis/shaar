@@ -163,23 +163,159 @@ import XCTest
     }
   }
 
+  func testShowsFocusRingOnOpenDistinguishesMouseKeyboardAndVoiceOver() throws {
+    let mouseDown = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    let mouseUp = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+    let keyDown = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false,
+        keyCode: 49))
+    let keyUp = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false,
+        keyCode: 49))
+
+    XCTAssertFalse(ExtensionGrid.showsFocusRingOnOpen(event: mouseDown, isVoiceOverEnabled: false))
+    XCTAssertFalse(ExtensionGrid.showsFocusRingOnOpen(event: mouseUp, isVoiceOverEnabled: false))
+    XCTAssertFalse(ExtensionGrid.showsFocusRingOnOpen(event: mouseUp, isVoiceOverEnabled: true))
+    XCTAssertTrue(ExtensionGrid.showsFocusRingOnOpen(event: keyDown, isVoiceOverEnabled: false))
+    XCTAssertTrue(ExtensionGrid.showsFocusRingOnOpen(event: keyUp, isVoiceOverEnabled: false))
+    XCTAssertFalse(ExtensionGrid.showsFocusRingOnOpen(event: nil, isVoiceOverEnabled: false))
+    XCTAssertTrue(ExtensionGrid.showsFocusRingOnOpen(event: nil, isVoiceOverEnabled: true))
+  }
+
+  func testMouseOpenHidesFocusRingAndKeyboardOpenShowsIt() throws {
+    let items = (1...3).map { item($0) }
+    let folder = URL(fileURLWithPath: "build/Verification/extensions-panel/4594", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+    for (theme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      let log = Log()
+      let mousePage = page(
+        items, run: { log.lines.append($0.name) }, height: 130, appearance: appearance,
+        showsFocusRingInitially: false, initialFocusedID: items[0].id)
+      defer { mousePage.close() }
+      let keyboardPage = page(
+        items, run: { log.lines.append($0.name) }, height: 130, appearance: appearance,
+        showsFocusRingInitially: true, initialFocusedID: items[0].id)
+      defer { keyboardPage.close() }
+
+      let mouseBitmap = try VisualCapture.bitmap(of: mousePage.host)
+      let keyboardBitmap = try VisualCapture.bitmap(of: keyboardPage.host)
+      try XCTUnwrap(mouseBitmap.representation(using: .png, properties: [:]))
+        .write(to: folder.appending(path: "4594-mouse-\(theme).png"))
+      try XCTUnwrap(keyboardBitmap.representation(using: .png, properties: [:]))
+        .write(to: folder.appending(path: "4594-keyboard-\(theme).png"))
+
+      let firstTile = try XCTUnwrap(mousePage.button("Example 1"))
+      let secondTile = try XCTUnwrap(mousePage.button("Example 2"))
+
+      XCTAssertGreaterThan(
+        differingBorderPixels(around: firstTile.frame, in: mouseBitmap, and: keyboardBitmap), 50,
+        "Keyboard open should draw the focus ring on the first tile in \(theme) mode")
+      XCTAssertEqual(
+        differingBorderPixels(around: secondTile.frame, in: mouseBitmap, and: keyboardBitmap), 0,
+        "Unfocused tile should match between mouse and keyboard open in \(theme) mode")
+      XCTAssertEqual(
+        differingBorderPixels(
+          first: firstTile.frame, second: secondTile.frame, in: mouseBitmap), 0,
+        "Mouse open should draw no focus ring on the first tile in \(theme) mode")
+
+      mousePage.press(firstTile)
+      XCTAssertEqual(log.lines, ["Example 1"])
+    }
+  }
+
   private func page(
     _ items: [ManagedExtension], run: @escaping (ManagedExtension) -> Void = { _ in },
     menu: @escaping (ManagedExtension) -> [ExtensionMenuItem] = { _ in [] },
     canRun: Bool = true, withoutRoom: Set<String> = [], height: CGFloat = 560,
-    direction: LayoutDirection = .leftToRight, appearance: NSAppearance.Name = .aqua
+    direction: LayoutDirection = .leftToRight, appearance: NSAppearance.Name = .aqua,
+    showsFocusRingInitially: Bool = false, initialFocusedID: String? = nil
   ) -> UnseenPage {
     UnseenPage(
       VStack(alignment: .leading, spacing: 0) {
         ExtensionGrid(
           extensions: items, withoutRoom: withoutRoom, profileName: "Work", hasManyProfiles: true,
-          icons: [:], canRun: canRun, run: run, menu: menu)
+          icons: [:], canRun: canRun, showsFocusRingInitially: showsFocusRingInitially,
+          initialFocusedID: initialFocusedID, run: run, menu: menu)
       }
       .frame(width: 320)
       .frame(maxHeight: .infinity, alignment: .top)
       .background(Color(nsColor: .windowBackgroundColor))
       .environment(\.layoutDirection, direction),
       size: NSSize(width: 320, height: height), appearance: appearance)
+  }
+
+  private func differingBorderPixels(
+    around frame: NSRect, in first: NSBitmapImageRep, and second: NSBitmapImageRep
+  ) -> Int {
+    guard let a = first.bitmapData, let b = second.bitmapData else { return 0 }
+    let rect = pixelRect(for: frame, in: first)
+    let inset = rect.insetBy(dx: 4, dy: 4)
+    var count = 0
+    for y in Int(rect.minY)..<Int(rect.maxY) {
+      for x in Int(rect.minX)..<Int(rect.maxX) {
+        if inset.contains(NSPoint(x: x, y: y)) { continue }
+        let offsetA = y * first.bytesPerRow + x * first.samplesPerPixel
+        let offsetB = y * second.bytesPerRow + x * second.samplesPerPixel
+        if abs(Int(a[offsetA]) - Int(b[offsetB])) > 12
+          || abs(Int(a[offsetA + 1]) - Int(b[offsetB + 1])) > 12
+          || abs(Int(a[offsetA + 2]) - Int(b[offsetB + 2])) > 12
+        {
+          count += 1
+        }
+      }
+    }
+    return count
+  }
+
+  private func differingBorderPixels(
+    first: NSRect, second: NSRect, in bitmap: NSBitmapImageRep
+  ) -> Int {
+    guard let bytes = bitmap.bitmapData else { return 0 }
+    let rectA = pixelRect(for: first, in: bitmap)
+    let rectB = pixelRect(for: second, in: bitmap)
+    let width = min(Int(rectA.width), Int(rectB.width))
+    let height = min(Int(rectA.height), Int(rectB.height))
+    var count = 0
+    for dy in 0..<height {
+      for dx in 0..<width {
+        if dx >= 4 && dx < width - 4 && dy >= 4 && dy < height - 4 { continue }
+        let offsetA =
+          (Int(rectA.minY) + dy) * bitmap.bytesPerRow
+          + (Int(rectA.minX) + dx) * bitmap.samplesPerPixel
+        let offsetB =
+          (Int(rectB.minY) + dy) * bitmap.bytesPerRow
+          + (Int(rectB.minX) + dx) * bitmap.samplesPerPixel
+        if abs(Int(bytes[offsetA]) - Int(bytes[offsetB])) > 12
+          || abs(Int(bytes[offsetA + 1]) - Int(bytes[offsetB + 1])) > 12
+          || abs(Int(bytes[offsetA + 2]) - Int(bytes[offsetB + 2])) > 12
+        {
+          count += 1
+        }
+      }
+    }
+    return count
+  }
+
+  private func pixelRect(for frame: NSRect, in bitmap: NSBitmapImageRep) -> NSRect {
+    let scale = CGFloat(bitmap.pixelsWide) / max(1, bitmap.size.width)
+    return NSRect(
+      x: frame.minX * scale,
+      y: CGFloat(bitmap.pixelsHigh) - frame.maxY * scale,
+      width: frame.width * scale,
+      height: frame.height * scale
+    ).integral.intersection(
+      NSRect(x: 0, y: 0, width: bitmap.pixelsWide, height: bitmap.pixelsHigh))
   }
 
   private func tiles(of page: UnseenPage) -> [String] {

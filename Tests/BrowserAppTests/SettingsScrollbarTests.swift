@@ -161,8 +161,12 @@ struct SettingsScrollbarTests {
           initialBackward.frame.minX < initialForward.frame.minX,
           "Backward button sits on the left in LTR")
       }
-      #expect(initialForward.isEnabled, "Forward button must start enabled (\(direction), \(profileCount))")
-      #expect(!initialBackward.isEnabled, "Backward button must start disabled (\(direction), \(profileCount))")
+      #expect(
+        initialForward.isEnabled,
+        "Forward button must start enabled (\(direction), \(profileCount))")
+      #expect(
+        !initialBackward.isEnabled,
+        "Backward button must start disabled (\(direction), \(profileCount))")
 
       // One forward press advances off the leading edge.
       page.press(initialForward) {
@@ -170,16 +174,20 @@ struct SettingsScrollbarTests {
       }
       #expect(
         page.element("settings.profiles.scrollBackward")?.isEnabled == true,
-        "Backward button must become enabled after first forward press (\(direction), \(profileCount))")
+        "Backward button must become enabled after first forward press (\(direction), \(profileCount))"
+      )
       if profileCount == 12 {
         #expect(
           page.element("settings.profiles.scrollForward")?.isEnabled == true,
-          "12-profile strip must be in the middle with both arrows enabled after first forward press (\(direction))")
+          "12-profile strip must be in the middle with both arrows enabled after first forward press (\(direction))"
+        )
       }
 
       // Advance forward until reaching the trailing end.
       for _ in 0..<10 {
-        guard let fwd = page.element("settings.profiles.scrollForward"), fwd.isEnabled else { break }
+        guard let fwd = page.element("settings.profiles.scrollForward"), fwd.isEnabled else {
+          break
+        }
         page.press(fwd) { true }
         settle(page, rounds: 3)
       }
@@ -192,13 +200,16 @@ struct SettingsScrollbarTests {
 
       // Walk backward until returning to the leading start.
       for _ in 0..<10 {
-        guard let bwd = page.element("settings.profiles.scrollBackward"), bwd.isEnabled else { break }
+        guard let bwd = page.element("settings.profiles.scrollBackward"), bwd.isEnabled else {
+          break
+        }
         page.press(bwd) { true }
         settle(page, rounds: 3)
       }
       #expect(
         page.element("settings.profiles.scrollBackward")?.isEnabled == false,
-        "Backward button must become disabled back at leading start (\(direction), \(profileCount))")
+        "Backward button must become disabled back at leading start (\(direction), \(profileCount))"
+      )
       #expect(
         page.element("settings.profiles.scrollForward")?.isEnabled == true,
         "Forward button must be enabled back at leading start (\(direction), \(profileCount))")

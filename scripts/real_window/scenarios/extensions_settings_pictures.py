@@ -14,7 +14,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, remove, wait_until, walk
 from evidence import Evidence
-from scenarios.session import close_settings, find, open_settings, press, reveal, text_of
+from scenarios.session import close_settings, find, open_settings, press, text_of
 from steps import Case, go_to, run_cases, use_language, wait_for_new_window
 
 
@@ -93,25 +93,41 @@ def capture_settings_window(case: Case, name: str) -> Path:
     return target
 
 
-def enable_developer_mode_and_load(case: Case, folders: list[Path]) -> None:
+def open_add_menu(browser: Browser) -> None:
+    add_btn = find(browser, "settings.extensions.add", timeout=10)
+    if not add_btn:
+        raise BrowserError("Add Extensions menu button not found")
+    browser.desktop.click(*center(add_btn["frame"]))
+    time.sleep(0.4)
+
+
+def enable_developer_mode(browser: Browser) -> None:
+    open_add_menu(browser)
+    if find(browser, "Load unpacked…", "AXMenuItem", timeout=1):
+        browser.desktop.key("escape")
+        time.sleep(0.2)
+        return
+    dev_item = find(browser, "Developer mode", "AXMenuItem", timeout=5)
+    if not dev_item:
+        raise BrowserError("Developer mode menu item not found in Add Extensions menu")
+    browser.desktop.click(*center(dev_item["frame"]))
+    time.sleep(0.6)
+
+
+def load_unpacked_folders(case: Case, folders: list[Path]) -> None:
     browser = case.browser
-    press(browser, "settings.section.developer")
-    time.sleep(0.5)
-    load_btn = find(browser, "settings.extensions.loadUnpacked", "AXButton", timeout=2)
-    if not load_btn:
-        dev_toggle = reveal(browser, "settings.extensions.developerMode")
-        browser.desktop.click(*center(dev_toggle["frame"]))
-        time.sleep(0.5)
-        load_btn = reveal(browser, "settings.extensions.loadUnpacked")
     for folder in folders:
-        load_btn = find(browser, "settings.extensions.loadUnpacked", "AXButton", timeout=10)
-        if not load_btn:
-            load_btn = reveal(browser, "settings.extensions.loadUnpacked")
-        wait_for_new_window(case, lambda btn=load_btn: browser.desktop.click(*center(btn["frame"])))
+        open_add_menu(browser)
+        load_item = find(browser, "Load unpacked…", "AXMenuItem", timeout=5)
+        if not load_item:
+            raise BrowserError(f"Load unpacked menu item missing before {folder.name}")
+        before_count = len(browser.windows())
+        wait_for_new_window(case, lambda item=load_item: browser.desktop.click(*center(item["frame"])))
         go_to(case, folder)
-        case.desktop.key("return")
-        wait_until(lambda: find(browser, "settings.extensions.loadUnpacked", "AXButton", timeout=0) is not None, 10, 0.2)
         time.sleep(0.25)
+        case.desktop.key("return")
+        wait_until(lambda: len(browser.windows()) <= before_count, 10, 0.2)
+        time.sleep(0.35)
 
 
 def focused_description(browser: Browser) -> str:
@@ -174,20 +190,25 @@ def capture_all(case: Case) -> None:
     )
     subprocess.run(["defaults", "write", "-g", "AppleShowScrollBars", "Always"], check=True)
     try:
+        # Boot the Chromium profile first so Developer mode & loadUnpacked succeed.
+        browser.open("/darkened.html?name=seed", "seed")
+        time.sleep(2.0)
+
         open_settings(browser, "extensions")
         place_settings_780x560(browser)
+        enable_developer_mode(browser)
 
         # 1 extension, Light mode, 780x560, Always scrollbars
-        enable_developer_mode_and_load(case, folders[:1])
-        press(browser, "settings.section.extensions")
-        time.sleep(0.6)
+        load_unpacked_folders(case, folders[:1])
+        first_loaded = wait_until(lambda: find(browser, "1Password", timeout=0) is not None, 15, 0.3)
+        case.check("1Password loaded in Extensions list", bool(first_loaded))
         place_settings_780x560(browser)
         capture_settings_window(case, "light-780x560-1ext-scrollbars")
 
         # 30 extensions, Light mode, 780x560, Always scrollbars
-        enable_developer_mode_and_load(case, folders[1:])
-        press(browser, "settings.section.extensions")
-        time.sleep(0.8)
+        load_unpacked_folders(case, folders[1:])
+        last_loaded = wait_until(lambda: find(browser, "Zulip", timeout=0) is not None, 15, 0.3)
+        case.check("30th extension Zulip loaded in Extensions list", bool(last_loaded))
         place_settings_780x560(browser)
         capture_settings_window(case, "light-780x560-30ext-scrollbars")
 
@@ -209,8 +230,10 @@ def capture_all(case: Case) -> None:
         browser.quit()
         use_language(browser, "he")
         browser.launch()
+        browser.open("/darkened.html?name=he-seed", "he-seed")
+        time.sleep(2.0)
         open_settings(browser, "extensions")
-        time.sleep(1.0)
+        wait_until(lambda: find(browser, "1Password", timeout=0) is not None, 15, 0.3)
         place_settings_780x560(browser)
         capture_settings_window(case, "he-rtl-780x560-30ext")
     finally:

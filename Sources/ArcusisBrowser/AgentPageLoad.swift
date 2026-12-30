@@ -86,14 +86,14 @@
     /// engine so 50 simultaneous reloads do not trigger an O(N^2) observation storm on MainActor.
     static func wait(
       _ patience: Duration, on engine: BrowserEngine, beginning: ContinuousClock.Instant? = nil,
-      until isSo: @escaping @MainActor () throws -> Bool
+      pollInterval: Duration? = nil, until isSo: @escaping @MainActor () throws -> Bool
     ) async throws -> Bool {
       try Task.checkCancellation()
       let end = ContinuousClock.now + patience
       if try isSo() { return true }
       guard .now < end else { return false }
       return try await AgentEngineWaiters.shared(for: engine).wait(
-        until: end, beginning: beginning, predicate: isSo)
+        until: end, beginning: beginning, pollInterval: pollInterval, predicate: isSo)
     }
   }
 
@@ -119,6 +119,7 @@
     private final class Entry {
       let deadline: ContinuousClock.Instant
       let beginning: ContinuousClock.Instant?
+      let pollInterval: Duration?
       let predicate: @MainActor () throws -> Bool
       let continuation = CancellableContinuation<Bool, any Error>()
       var backoff = AgentPageWait.Backoff()
@@ -126,12 +127,13 @@
 
       init(
         deadline: ContinuousClock.Instant, beginning: ContinuousClock.Instant?,
-        predicate: @escaping @MainActor () throws -> Bool
+        pollInterval: Duration?, predicate: @escaping @MainActor () throws -> Bool
       ) {
         self.deadline = deadline
         self.beginning = beginning
+        self.pollInterval = pollInterval
         self.predicate = predicate
-        let first = ContinuousClock.now + backoff.next()
+        let first = ContinuousClock.now + (pollInterval ?? backoff.next())
         nextPoll = beginning.map { min(first, $0) } ?? first
       }
     }
@@ -149,10 +151,11 @@
 
     func wait(
       until deadline: ContinuousClock.Instant, beginning: ContinuousClock.Instant?,
-      predicate: @escaping @MainActor () throws -> Bool
+      pollInterval: Duration? = nil, predicate: @escaping @MainActor () throws -> Bool
     ) async throws -> Bool {
       let id = UUID()
-      let entry = Entry(deadline: deadline, beginning: beginning, predicate: predicate)
+      let entry = Entry(
+        deadline: deadline, beginning: beginning, pollInterval: pollInterval, predicate: predicate)
       let cancelable = entry.continuation
       return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
@@ -217,7 +220,7 @@
           } else if now >= entry.deadline {
             finished.append((id, .success(false)))
           } else if now >= entry.nextPoll {
-            var next = now + entry.backoff.next()
+            var next = now + (entry.pollInterval ?? entry.backoff.next())
             if let beginning = entry.beginning, beginning > now { next = min(next, beginning) }
             entry.nextPoll = min(next, entry.deadline)
           }

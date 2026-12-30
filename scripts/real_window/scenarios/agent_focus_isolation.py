@@ -585,6 +585,79 @@ def explicit_focus_and_user_click(case: Case) -> None:
                {"beforeWindow": before_window, "windows": [w["id"] for w in case.browser.large_windows()]})
 
 
+
+def delayed_alert_in_window_2(case: Case) -> None:
+    """An alert firing 10s after an agent click in Window 2 must not pull Window 2 over Window 1."""
+    case.browser.open("/controls.html?name=win1-delayed", "win1-delayed", "l")
+    win1_cg = case.browser.window()["id"]
+    tool = AgentTool(case.browser, "delayed-agent")
+    tool.ask("window", "open", "--url", agent_page_url(case, "win2-delayed"))
+    if not wait_until(lambda: len(case.browser.large_windows()) >= 2, 8):
+        raise BrowserError("window open did not create Window 2")
+    win2_tab = tool.tab("win2-delayed")
+
+    # Install a button that triggers alert() 10 seconds after the agent clicks it (past the 6s input window).
+    button_html = (
+        '<p><button id="delayed-alert" type="button" '
+        "onclick=\"window.__delayedArmed = true; setTimeout(() => alert('delayed-agent-alert'), 10000)\">"
+        'Delayed alert</button></p>'
+    )
+    tool.value(win2_tab, f"document.body.insertAdjacentHTML('beforeend', {json.dumps(button_html)})")
+
+    case.browser.click_page("win1-delayed", "field")
+    time.sleep(0.3)
+    pointer_before = case.desktop.pointer()
+    front_samples: list[int] = []
+    window_samples: list[int] = []
+    pointer_samples: list[tuple[float, float]] = []
+
+    click_by_id(tool, win2_tab, "delayed-alert")
+    armed = bool(tool.value(win2_tab, "Boolean(window.__delayedArmed)"))
+
+    # Type across the 10-second mark while sampling frontmost app, front window, and pointer.
+    for chunk in CHUNKS:
+        case.desktop.type(chunk)
+        front_samples.append(case.desktop.session()["frontmostPID"])
+        large = case.browser.large_windows()
+        window_samples.append(large[0]["id"] if large else 0)
+        pointer_samples.append(case.desktop.pointer())
+        time.sleep(1.5)
+
+    alert_accepted = bool(
+        wait_until(lambda: tool.reply("dialog", "--tab", win2_tab, "accept").get("result") is not None, 8, 0.2)
+    )
+    front_samples.append(case.desktop.session()["frontmostPID"])
+    large = case.browser.large_windows()
+    window_samples.append(large[0]["id"] if large else 0)
+    pointer_samples.append(case.desktop.pointer())
+
+    case.look("delayed-alert-after")
+    typed_events = case.site.events("win1-delayed", "typed")
+    typed = typed_events[-1]["data"]["value"] if typed_events else ""
+    drift = pointer_drift(pointer_before, pointer_samples)
+    case.save("delayed-alert-results.json", {
+        "armed": armed,
+        "alertAccepted": alert_accepted,
+        "typed": typed,
+        "expected": EXPECTED_TEXT,
+        "win1": win1_cg,
+        "windowSamples": window_samples,
+        "frontSamples": front_samples,
+        "pointerBefore": pointer_before,
+        "pointerDrift": drift,
+    })
+    case.check("the delayed alert fired after ten seconds and was answered by the agent",
+               armed and alert_accepted, {"armed": armed, "alertAccepted": alert_accepted})
+    case.check("every typed character arrives in Window 1 in order",
+               typed == EXPECTED_TEXT, {"expected": EXPECTED_TEXT, "typed": typed})
+    case.check("Window 1 and Shaar stay in front across the delayed alert",
+               all(pid == case.browser.pid for pid in front_samples)
+               and all(wid == win1_cg for wid in window_samples),
+               {"browserPID": case.browser.pid, "win1": win1_cg,
+                "frontSamples": front_samples, "windowSamples": window_samples})
+    case.check("the real pointer never moves",
+               drift <= POINTER_TOLERANCE, {"before": pointer_before, "drift": drift})
+
 def run(browser: Browser, evidence: Evidence) -> None:
     if not AgentTool(browser).is_in_app(evidence, "agent focus isolation"):
         return
@@ -592,6 +665,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "other app typing after seven seconds while eight agents work": with_new_profile(other_app_typing),
         "two shaar windows typing in window 1 while agents work in window 2": with_new_profile(two_shaar_windows_typing),
+        "delayed alert in window 2 after ten seconds leaves window 1 in front": with_new_profile(delayed_alert_in_window_2),
         "user tab typing while eight agents work in same window": with_new_profile(user_tab_typing),
         "address field typing while eight agents work in same window": with_new_profile(address_field_typing),
         "explicit focus and user click still bring windows forward": with_new_profile(explicit_focus_and_user_click),

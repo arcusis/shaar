@@ -13,9 +13,8 @@
 
   @testable import ArcusisBrowser
 
-  @Suite(.serialized)
-  @MainActor
-  struct AgentFocusIsolationTests {
+  // Shares AgentTabUse.shared with the other tests in this serialized suite.
+  extension AgentTabsTests {
     private func makeFixture() async throws
       -> (BrowserStore, BrowserTab, AgentFocusTestRuntime, BrowserEngine)
     {
@@ -196,7 +195,6 @@
         contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
         styleMask: [.titled], backing: .buffered, defer: false)
       #expect(host.visibleTabIDs(in: otherWindow).isEmpty)
-      AgentTabUse.shared.mark(tab.id, by: "agent-0")
       AgentTabUse.shared.recordAgentInput(in: tab.id)
       host.recordPersonInput(in: otherWindow)
       // Tab in another window stays agent-driven, while global guard is cleared.
@@ -252,8 +250,8 @@
       runtime.hostWindows[engine.windowID] = backgroundWindow
       engine.anotherWindowIsKey = { true }
 
+      // Simulate a slow page showing alert() >6s after agent input (only mark stays active).
       AgentTabUse.shared.mark(tab.id, by: "agent-0")
-      AgentTabUse.shared.recordAgentInput(in: tab.id)
       let alert = try #require(
         JavaScriptDialogRequest(payload: [
           "id": "bg-alert-1",

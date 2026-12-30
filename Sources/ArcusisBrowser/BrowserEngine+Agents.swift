@@ -204,7 +204,7 @@ extension BrowserEngine {
 
     /// A sheet on a non-key window brings that window in front of the one the person is typing in.
     private func dialogIsForAgentBehind(_ request: JavaScriptDialogRequest) -> Bool {
-      guard !runtime.isQuitting, isLastInputByAgent(request.tabID),
+      guard !runtime.isQuitting, isUsedByAgent(request.tabID),
         let window = hostWindow, !window.isKeyWindow, anotherWindowIsKey()
       else { return false }
       guard request.kind == .beforeUnload else { return true }

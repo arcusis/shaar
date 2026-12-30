@@ -1,0 +1,365 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""AI agents must never bring Shaar forward, steal keyboard input, or move the real pointer (#4630)."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import threading
+import time
+
+from agent_tool import SETTING, AgentTool
+from browser import Browser, BrowserError
+from desktop import center, wait_until, walk
+from evidence import Evidence
+from scenarios.panel_typing import SEARCH, field_text, open_field
+from steps import Case, run_cases, with_new_profile
+
+
+AGENTS = 8
+CHUNKS = (
+    "alpha01234",
+    "bravo56789",
+    "charlie102",
+    "delta34567",
+    "echo890123",
+    "foxtrot456",
+    "golf789012",
+    "hotel34567",
+)
+EXPECTED_TEXT = "".join(CHUNKS)
+ACTIVATED = "NSWorkspaceDidActivateApplicationNotification"
+POINTER_TOLERANCE = 1.0
+WORKER_TIMEOUT = 90
+
+
+def agent_page_url(case: Case, name: str) -> str:
+    return f"{case.site.origin}/agent.html?name={name}"
+
+
+def titled_url(case: Case, name: str) -> str:
+    return f"{case.site.origin}/titled.html?name={name}"
+
+
+def activated_apps(log: Path) -> list[str]:
+    """Applications that macOS reported as becoming active while watching."""
+    if not log.is_file():
+        return []
+    events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [event["app"] for event in events if event.get("event") == ACTIVATED]
+
+
+def pointer_drift(before: tuple[float, float], samples: list[tuple[float, float]]) -> float:
+    """Largest distance in points along either axis between the starting pointer and any sample."""
+    return max((max(abs(x - before[0]), abs(y - before[1])) for x, y in samples), default=0.0)
+
+
+def install_agent_controls(tool: AgentTool, tab: str, case: Case, index: int) -> None:
+    """Adds an input, button, target=_blank link, and window.open trigger to an agent tab."""
+    linked = titled_url(case, f"linked-{index}")
+    popup = titled_url(case, f"popup-{index}")
+    open_script = f"window.open({json.dumps(popup)}, '', 'width=500,height=400')"
+    html = (
+        f'<div id="work-{index}">'
+        f'<input id="box" aria-label="Agent input {index}" type="text">'
+        f'<button id="act" type="button" onclick="console.log(\'agent-click-{index}\')">Act {index}</button>'
+        f'<a id="blank" target="_blank" href="{linked}">Blank {index}</a>'
+        f'<button id="popup" type="button" onclick="{open_script}">Popup {index}</button>'
+        f'</div>'
+    )
+    tool.value(tab, f"document.body.insertAdjacentHTML('beforeend', {json.dumps(html)})")
+
+
+def click_by_id(tool: AgentTool, tab: str, element_id: str) -> None:
+    coords = tool.value(
+        tab,
+        f"(() => {{ const box = document.getElementById({json.dumps(element_id)}).getBoundingClientRect();"
+        " return [box.x + box.width / 2, box.y + box.height / 2]; })()",
+    )
+    tool.ask("click", "--tab", tab, "--point", f"{round(coords[0])},{round(coords[1])}")
+
+
+def snapshot_ref(tool: AgentTool, tab: str, label: str) -> str:
+    outline = tool.ask("snapshot", "--tab", tab, "--interactive")["snapshot"]
+    for line in outline.splitlines():
+        if f'"{label}"' in line and "[e" in line:
+            start = line.rfind("[e") + 1
+            end = line.find("]", start)
+            if start > 0 and end > start:
+                return line[start:end]
+    raise BrowserError(f"snapshot for tab {tab} missing {label!r}")
+
+
+def run_agent_worker(
+    browser: Browser,
+    case: Case,
+    index: int,
+    tab: str,
+    barrier: threading.Barrier,
+) -> dict:
+    """One separate agent connection performing click, fill, type, press, popup, blank, and goto."""
+    tool = AgentTool(browser, f"agent-{index}")
+    box_ref = snapshot_ref(tool, tab, f"Agent input {index}")
+    barrier.wait(timeout=30)
+
+    tool.ask("fill", "--tab", tab, box_ref, f"seed-{index}")
+    tool.ask("type", "--tab", tab, box_ref, f"-typed-{index}")
+    tool.ask("press", "--tab", tab, "Enter")
+    click_by_id(tool, tab, "act")
+    # Open a new window (including from the visible tab index 0) and a target=_blank tab.
+    click_by_id(tool, tab, "popup")
+    click_by_id(tool, tab, "blank")
+    tool.ask("goto", "--tab", tab, titled_url(case, f"done-{index}"))
+    return {"agent": index, "tab": tab, "ok": True}
+
+
+def open_agent_tabs(case: Case, include_visible: bool) -> list[str]:
+    """Prepares 8 agent tabs. When include_visible is True, agent-0 is the window's visible tab."""
+    tool = AgentTool(case.browser, "setup-agent")
+    tabs: list[str] = []
+    start_index = 0
+    if include_visible:
+        case.browser.open(f"/agent.html?name=agent-0", "agent-0", "l")
+        tabs.append(tool.tab("agent-0"))
+        start_index = 1
+    for index in range(start_index, AGENTS):
+        opened = tool.ask("tab", "open", agent_page_url(case, f"agent-{index}"))
+        tabs.append(opened["id"])
+    for index, tab in enumerate(tabs):
+        install_agent_controls(tool, tab, case, index)
+    return tabs
+
+
+def run_parallel_agents(
+    case: Case,
+    tabs: list[str],
+    type_loop: callable,
+) -> list[dict]:
+    """Synchronizes 8 agent connections with the caller's typing loop and returns worker results."""
+    barrier = threading.Barrier(AGENTS + 1)
+    with ThreadPoolExecutor(max_workers=AGENTS) as pool:
+        futures = [
+            pool.submit(run_agent_worker, case.browser, case, index, tab, barrier)
+            for index, tab in enumerate(tabs)
+        ]
+        barrier.wait(timeout=30)
+        type_loop()
+        results = []
+        for index, future in enumerate(futures):
+            try:
+                results.append(future.result(timeout=WORKER_TIMEOUT))
+            except Exception as error:
+                results.append({"agent": index, "ok": False, "error": str(error)})
+    return results
+
+
+def other_app_typing(case: Case) -> None:
+    """Another app sits in front receiving continuous typing while 8 agents work, including the visible tab."""
+    tabs = open_agent_tabs(case, include_visible=True)
+    log = case.path("frontmost.jsonl")
+    with case.desktop.other_app("side") as other:
+        field = wait_until(lambda: case.desktop.find(other.pid, identifier="other-app-field"), 8)
+        if not field or "frame" not in field:
+            raise BrowserError("The other app text field did not appear")
+        case.desktop.click(*center(field["frame"]))
+        if not wait_until(lambda: case.desktop.session()["frontmostPID"] == other.pid, 5):
+            raise BrowserError("The other app did not become frontmost")
+        time.sleep(0.3)
+        pointer_before = case.desktop.pointer()
+        front_samples: list[int] = []
+        pointer_samples: list[tuple[float, float]] = []
+
+        def type_in_other_app() -> None:
+            for chunk in CHUNKS:
+                case.desktop.type(chunk)
+                front_samples.append(case.desktop.session()["frontmostPID"])
+                pointer_samples.append(case.desktop.pointer())
+                time.sleep(0.15)
+
+        with case.desktop.watch(other.pid, log):
+            results = run_parallel_agents(case, tabs, type_in_other_app)
+            time.sleep(1.0)
+            front_samples.append(case.desktop.session()["frontmostPID"])
+            pointer_samples.append(case.desktop.pointer())
+
+        case.look("other-app-after-agents")
+        after_field = case.desktop.find(other.pid, identifier="other-app-field")
+        typed = (after_field or {}).get("value", "")
+        activated = activated_apps(log)
+        drift = pointer_drift(pointer_before, pointer_samples)
+        case.save("other-app-results.json", {
+            "agents": results,
+            "typed": typed,
+            "expected": EXPECTED_TEXT,
+            "otherPID": other.pid,
+            "frontSamples": front_samples,
+            "activated": activated,
+            "pointerBefore": pointer_before,
+            "pointerDrift": drift,
+        })
+        case.check("all eight agents complete their actions",
+                   all(item.get("ok") for item in results), results)
+        case.check("every typed character arrives in the other app in order",
+                   typed == EXPECTED_TEXT, {"expected": EXPECTED_TEXT, "typed": typed})
+        case.check("the other app stays frontmost the whole time",
+                   all(pid == other.pid for pid in front_samples) and not activated,
+                   {"otherPID": other.pid, "frontSamples": front_samples, "activated": activated})
+        case.check("the real pointer never moves",
+                   drift <= POINTER_TOLERANCE, {"before": pointer_before, "drift": drift})
+
+
+def user_tab_typing(case: Case) -> None:
+    """User types in one Shaar tab while 8 agents work in other tabs of the same window."""
+    case.browser.open("/controls.html?name=user-tab", "user-tab", "l")
+    tabs = open_agent_tabs(case, include_visible=False)
+    front_window = case.browser.window()["id"]
+    case.browser.click_page("user-tab", "field")
+    time.sleep(0.3)
+    pointer_before = case.desktop.pointer()
+    front_samples: list[int] = []
+    window_samples: list[int] = []
+    pointer_samples: list[tuple[float, float]] = []
+
+    def type_in_user_tab() -> None:
+        for chunk in CHUNKS:
+            case.desktop.type(chunk)
+            front_samples.append(case.desktop.session()["frontmostPID"])
+            large = case.browser.large_windows()
+            window_samples.append(large[0]["id"] if large else 0)
+            pointer_samples.append(case.desktop.pointer())
+            time.sleep(0.15)
+
+    results = run_parallel_agents(case, tabs, type_in_user_tab)
+    time.sleep(1.0)
+    front_samples.append(case.desktop.session()["frontmostPID"])
+    large = case.browser.large_windows()
+    window_samples.append(large[0]["id"] if large else 0)
+    pointer_samples.append(case.desktop.pointer())
+
+    case.look("user-tab-after-agents")
+    typed_events = case.site.events("user-tab", "typed")
+    typed = typed_events[-1]["data"]["value"] if typed_events else ""
+    drift = pointer_drift(pointer_before, pointer_samples)
+    case.save("user-tab-results.json", {
+        "agents": results,
+        "typed": typed,
+        "expected": EXPECTED_TEXT,
+        "frontWindow": front_window,
+        "windowSamples": window_samples,
+        "frontSamples": front_samples,
+        "pointerBefore": pointer_before,
+        "pointerDrift": drift,
+    })
+    case.check("all eight agents complete their actions",
+               all(item.get("ok") for item in results), results)
+    case.check("every typed character arrives in the user tab in order",
+               typed == EXPECTED_TEXT, {"expected": EXPECTED_TEXT, "typed": typed})
+    case.check("the user window and Shaar stay in front",
+               all(pid == case.browser.pid for pid in front_samples)
+               and all(wid == front_window for wid in window_samples),
+               {"browserPID": case.browser.pid, "frontWindow": front_window,
+                "frontSamples": front_samples, "windowSamples": window_samples})
+    case.check("the real pointer never moves",
+               drift <= POINTER_TOLERANCE, {"before": pointer_before, "drift": drift})
+
+
+def address_field_typing(case: Case) -> None:
+    """User types in Shaar's address field while 8 agents work in other tabs of the same window."""
+    case.browser.open("/titled.html?name=user-front", "user-front", "l")
+    tabs = open_agent_tabs(case, include_visible=False)
+    front_window = case.browser.window()["id"]
+    open_field(case, "user-front", "l", SEARCH)
+    case.desktop.key("a", "cmd")
+    case.desktop.key("backspace")
+    time.sleep(0.2)
+    pointer_before = case.desktop.pointer()
+    front_samples: list[int] = []
+    window_samples: list[int] = []
+    pointer_samples: list[tuple[float, float]] = []
+
+    def type_in_address_field() -> None:
+        for chunk in CHUNKS:
+            case.desktop.type(chunk)
+            front_samples.append(case.desktop.session()["frontmostPID"])
+            large = case.browser.large_windows()
+            window_samples.append(large[0]["id"] if large else 0)
+            pointer_samples.append(case.desktop.pointer())
+            time.sleep(0.15)
+
+    results = run_parallel_agents(case, tabs, type_in_address_field)
+    time.sleep(1.0)
+    front_samples.append(case.desktop.session()["frontmostPID"])
+    large = case.browser.large_windows()
+    window_samples.append(large[0]["id"] if large else 0)
+    pointer_samples.append(case.desktop.pointer())
+
+    case.look("address-field-after-agents")
+    typed = field_text(case, "user-front", SEARCH)
+    drift = pointer_drift(pointer_before, pointer_samples)
+    case.save("address-field-results.json", {
+        "agents": results,
+        "typed": typed,
+        "expected": EXPECTED_TEXT,
+        "frontWindow": front_window,
+        "windowSamples": window_samples,
+        "frontSamples": front_samples,
+        "pointerBefore": pointer_before,
+        "pointerDrift": drift,
+    })
+    case.check("all eight agents complete their actions",
+               all(item.get("ok") for item in results), results)
+    case.check("every typed character arrives in the address field in order",
+               typed == EXPECTED_TEXT, {"expected": EXPECTED_TEXT, "typed": typed})
+    case.check("the user window and Shaar stay in front",
+               all(pid == case.browser.pid for pid in front_samples)
+               and all(wid == front_window for wid in window_samples),
+               {"browserPID": case.browser.pid, "frontWindow": front_window,
+                "frontSamples": front_samples, "windowSamples": window_samples})
+    case.check("the real pointer never moves",
+               drift <= POINTER_TOLERANCE, {"before": pointer_before, "drift": drift})
+
+
+def explicit_focus_and_user_click(case: Case) -> None:
+    """Explicit window focus and a real user click on window.open still bring windows forward."""
+    case.browser.open("/popup-opener.html?name=user-click", "user-click", "l")
+    tool = AgentTool(case.browser, "focus-agent")
+    window_id = tool.ask("window", "list")[0]["id"]
+
+    with case.desktop.other_app("side") as other:
+        field = wait_until(lambda: case.desktop.find(other.pid, identifier="other-app-field"), 8)
+        if not field or "frame" not in field:
+            raise BrowserError("The other app text field did not appear")
+        case.desktop.click(*center(field["frame"]))
+        if not wait_until(lambda: case.desktop.session()["frontmostPID"] == other.pid, 5):
+            raise BrowserError("The other app did not become frontmost")
+        tool.ask("window", "focus", window_id)
+        came_forward = bool(wait_until(lambda: case.desktop.session()["frontmostPID"] == case.browser.pid, 5))
+        case.check("explicit window focus brings Shaar forward", came_forward,
+                   {"frontmostPID": case.desktop.session()["frontmostPID"], "browserPID": case.browser.pid})
+
+    case.browser.activate()
+    before_window = case.browser.window()["id"]
+    case.browser.click_page("user-click", "open")
+    popup_in_front = bool(wait_until(
+        lambda: len(windows := case.browser.large_windows()) >= 2 and windows[0]["id"] != before_window,
+        8,
+    ))
+    case.look("user-click-popup")
+    case.check("a real user click still opens a popup window in front", popup_in_front,
+               {"beforeWindow": before_window, "windows": [w["id"] for w in case.browser.large_windows()]})
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    if not AgentTool(browser).is_in_app(evidence, "agent focus isolation"):
+        return
+    browser.hidden_settings = (SETTING,)
+    run_cases(browser, evidence, {
+        "other app typing while eight agents work": with_new_profile(other_app_typing),
+        "user tab typing while eight agents work in same window": with_new_profile(user_tab_typing),
+        "address field typing while eight agents work in same window": with_new_profile(address_field_typing),
+        "explicit focus and user click still bring windows forward": with_new_profile(explicit_focus_and_user_click),
+    })

@@ -85,6 +85,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("muted_tabs", ("muted_tabs",)),
     ("agents", ("agent_pages", "agent_tabs")),
     ("agent_tools", ("agent_start", "agent_organize", "agent_page_tools")),
+    ("agent_focus_isolation", ("agent_focus_isolation",)),
     ("floating_video", ("pip_return_cases", "floating_video_cases")),
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),

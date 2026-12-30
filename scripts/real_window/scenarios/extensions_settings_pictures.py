@@ -116,6 +116,21 @@ def open_add_menu(browser: Browser) -> None:
     time.sleep(0.4)
 
 
+def developer_mode_enabled(browser: Browser) -> bool:
+    open_add_menu(browser)
+    enabled = find(browser, "Load unpacked…", "AXMenuItem", timeout=3) is not None
+    browser.desktop.key("escape")
+    time.sleep(0.2)
+    return enabled
+
+
+def has_developer_mode_error(browser: Browser) -> bool:
+    return (
+        find(browser, "settings.extensions.status", timeout=1) is not None
+        or find(browser, "Developer mode could not be changed", timeout=0.5, prefix=True) is not None
+    )
+
+
 def enable_developer_mode(browser: Browser) -> None:
     open_add_menu(browser)
     if find(browser, "Load unpacked…", "AXMenuItem", timeout=1):
@@ -127,6 +142,38 @@ def enable_developer_mode(browser: Browser) -> None:
         raise BrowserError("Developer mode menu item not found in Add Extensions menu")
     browser.desktop.click(*center(dev_item["frame"]))
     time.sleep(0.6)
+
+
+def verify_developer_mode_restart_persistence(
+    case: Case, extension_name: str, restarts: int = 3,
+) -> None:
+    browser = case.browser
+    for attempt in range(1, restarts + 1):
+        bring_settings_front(browser)
+        close_settings(browser)
+        case.check(f"app quits before Developer mode restart {attempt}/{restarts}", browser.quit())
+        browser.launch()
+        browser.bring_to_front()
+        browser.open(f"/darkened.html?name=dev-restart-{attempt}", f"dev-restart-{attempt}")
+        time.sleep(2.0)
+        open_settings(browser, "extensions")
+        listed = wait_until(
+            lambda: find(browser, extension_name, timeout=0) is not None, 15, 0.3,
+        )
+        time.sleep(1.0)
+        bring_settings_front(browser)
+        case.check(
+            f"restart {attempt}/{restarts}: {extension_name} still listed",
+            bool(listed),
+        )
+        case.check(
+            f"restart {attempt}/{restarts}: Developer mode still ON",
+            developer_mode_enabled(browser),
+        )
+        case.check(
+            f"restart {attempt}/{restarts}: no red error banner",
+            not has_developer_mode_error(browser),
+        )
 
 
 def accept_unpacked_consent(browser: Browser) -> None:
@@ -313,9 +360,13 @@ def capture_all(case: Case) -> None:
             lambda: find(browser, "settings.extensions.remove", timeout=0) is not None, 15, 0.3,
         )
         case.check("1Password loaded in Extensions list", bool(first_loaded))
+        case.check("no red error banner on 1-extension light view", not has_developer_mode_error(browser))
         place_settings_780x560(browser)
         bring_settings_front(browser)
         capture_settings_window(case, "light-780x560-1ext-scrollbars")
+
+        # Quit and restart 3 times: Developer mode stays ON, unpacked extension stays listed, no red error banner.
+        verify_developer_mode_restart_persistence(case, EXTENSION_NAMES[0], restarts=3)
 
         # 30 extensions in Personal
         load_unpacked_folders(case, folders[1:])
@@ -349,7 +400,7 @@ def capture_all(case: Case) -> None:
         case.check("Remove button visible in footer",
                    find(browser, "settings.extensions.remove", timeout=5) is not None)
         case.check("no red error banner after restart with Developer mode ON",
-                   find(browser, "settings.extensions.status", timeout=1) is None)
+                   not has_developer_mode_error(browser))
 
         # (a) Light, 780x560, 6 profiles, 30 ext, All profiles
         capture_settings_window(case, "light-780x560-6prof-30ext-all-profiles")

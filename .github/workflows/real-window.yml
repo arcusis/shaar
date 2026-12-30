@@ -219,13 +219,13 @@ jobs:
           --release "$RELEASE"
           --output build/real-window-result.json
       - name: Check coverage of untested checks
-        if: ${{ github.event_name == 'workflow_call' && inputs.check_coverage && needs.select.outputs.full_run == 'true' }}
+        if: ${{ !cancelled() && inputs.check_coverage && needs.select.outputs.full_run == 'true' }}
         run: python3 scripts/real_window/release_gate.py coverage --result build/real-window-result.json
       - name: Upload the result for the release
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ github.event_name == 'workflow_call' && format('verified-real-window-{0}-{1}-{2}', needs.select.outputs.runner, github.run_id, github.run_attempt) || format('verified-real-window-{0}-{1}', github.run_id, github.run_attempt) }}
+          name: ${{ inputs.check_coverage && format('verified-real-window-{0}-{1}-{2}', needs.select.outputs.runner, github.run_id, github.run_attempt) || format('verified-real-window-{0}-{1}', github.run_id, github.run_attempt) }}
           path: build/real-window-result.json
           if-no-files-found: error
           retention-days: 30

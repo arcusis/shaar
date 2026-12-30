@@ -118,10 +118,35 @@ class NightlyWorkflowTests(unittest.TestCase):
                       test_job)
         self.assertIn("pattern: real-window-*-${{ needs.select.outputs.runner }}-${{ github.run_id }}-*",
                       verify_job)
-        self.assertIn("inputs.check_coverage && needs.select.outputs.full_run == 'true'", verify_job)
+        self.assertIn(
+            "if: ${{ !cancelled() && inputs.check_coverage && needs.select.outputs.full_run == 'true' }}",
+            verify_job,
+        )
         self.assertIn("python3 scripts/real_window/release_gate.py coverage --result build/real-window-result.json",
                       verify_job)
-        self.assertIn("format('verified-real-window-{0}-{1}-{2}', needs.select.outputs.runner,", verify_job)
+        self.assertIn(
+            "name: ${{ inputs.check_coverage && format('verified-real-window-{0}-{1}-{2}', "
+            "needs.select.outputs.runner, github.run_id, github.run_attempt) || "
+            "format('verified-real-window-{0}-{1}', github.run_id, github.run_attempt) }}",
+            verify_job,
+        )
+
+    def test_no_workflow_checks_event_name_against_workflow_call(self):
+        # In a called workflow, github.event_name is the caller's event (e.g. schedule or
+        # workflow_dispatch), never 'workflow_call'.
+        bad = re.compile(
+            r"event_name\s*[!=]=\s*['\"]workflow_call['\"]"
+            r"|['\"]workflow_call['\"]\s*[!=]=\s*(?:github\.)?event_name"
+        )
+        workflows = sorted(WORKFLOWS.glob("*.yml")) + sorted(WORKFLOWS.glob("*.yaml"))
+        self.assertTrue(workflows)
+        for path in workflows:
+            text = path.read_text(encoding="utf-8")
+            self.assertIsNone(
+                bad.search(text),
+                f"{path.name} compares event_name with 'workflow_call'; in a called workflow "
+                "github.event_name is the caller's event, never 'workflow_call'",
+            )
 
     def test_a_green_night_is_remembered_although_the_signed_job_was_skipped(self):
         passed = (WORKFLOWS / "nightly.yml").read_text().split("\n  passed:\n", 1)[1]

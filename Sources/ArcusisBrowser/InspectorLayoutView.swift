@@ -6,22 +6,46 @@ import SwiftUI
 
 struct InspectorLayoutSection: View {
   @Bindable var model: InspectorLayoutModel
+  @Bindable var styles: InspectorStylesModel
+  let selection: InspectorSelection
   let generation: Int
 
   private var summary: String {
-    if model.containers.isEmpty { return InspectorL10n.string("None") }
+    if model.containers.isEmpty {
+      return styles.overlay ? InspectorL10n.string("On") : InspectorL10n.string("None")
+    }
     return InspectorL10n.format(
       "%@ containers", arguments: [.string(String(model.containers.count))])
+  }
+
+  private var selectedOverlayKind: String {
+    styles.layout.first?.value.contains("grid") == true ? "grid" : "flex"
   }
 
   var body: some View {
     InspectorSection(
       InspectorL10n.string("Flex and grid"), id: "Flex and grid",
       summary: summary,
-      searchTerms: model.containers.map { "\($0.title) \($0.kind.rawValue)" } + ["flex", "grid"]
+      searchTerms: InspectorSearch.flexAndGridTerms(layout: model, styles: styles)
     ) {
       VStack(alignment: .leading, spacing: 6) {
-        if model.containers.isEmpty {
+        if styles.canOverlay {
+          Toggle(
+            InspectorL10n.format(
+              "Show %@ overlay",
+              arguments: [.string(InspectorL10n.string(selectedOverlayKind))]),
+            isOn: Binding(
+              get: { styles.overlay },
+              set: { _ in Task { await styles.toggleOverlay() } }
+            )
+          )
+          .toggleStyle(.checkbox)
+          .font(.system(size: 11))
+          if !model.containers.isEmpty {
+            Divider()
+          }
+        }
+        if model.containers.isEmpty && !styles.canOverlay {
           Text(InspectorL10n.string("No flex or grid containers"))
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
@@ -41,6 +65,15 @@ struct InspectorLayoutSection: View {
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+      }
+    }
+    .task(id: selection.id) {
+      if selection.locked,
+        let display = selection.display,
+        display.contains("flex") || display.contains("grid"),
+        styles.selectedID != selection.id
+      {
+        await styles.refresh()
       }
     }
     .task(id: generation) {

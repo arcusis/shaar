@@ -57,12 +57,6 @@ struct InspectorStylesView: View {
     InspectorL10n.format("%@ properties", arguments: [.string(String(model.computed.count))])
   }
 
-  private var matchedRuleTerms: [String] {
-    model.rules.flatMap { rule in
-      [rule.selector, rule.source] + rule.declarations.map { "\($0.name): \($0.value)" }
-    }
-  }
-
   var body: some View {
     ScrollViewReader { proxy in
       ScrollView {
@@ -77,7 +71,7 @@ struct InspectorStylesView: View {
                 InspectorL10n.string("Matched rules"), id: "Matched rules",
                 summary: InspectorL10n.format(
                   "%@ rules", arguments: [.string(String(model.rules.count))]),
-                searchTerms: matchedRuleTerms,
+                searchTerms: InspectorSearch.matchedRuleTerms(styles: model),
                 copy: { inspector.copy(matchedCSS, label: "matched rules") },
                 code: matchedCSS
               ) {
@@ -135,7 +129,7 @@ struct InspectorStylesView: View {
                 InspectorL10n.string("Styles"), id: "Styles",
                 summary: InspectorL10n.format(
                   "%@ properties", arguments: [.string(String(model.exported.count))]),
-                searchTerms: model.exported.map { "\($0.name): \($0.value)" },
+                searchTerms: InspectorSearch.exportedStyleTerms(styles: model),
                 copy: { inspector.copy(model.css, label: "CSS") },
                 code: model.css
               ) {
@@ -148,7 +142,7 @@ struct InspectorStylesView: View {
               InspectorSection(
                 InspectorL10n.string("Force state"), id: "Force state",
                 summary: forceStateSummary,
-                searchTerms: InspectorPseudoForce.names.map { ":\($0)" }
+                searchTerms: InspectorSearch.forceStateTerms()
               ) {
                 InspectorPseudoForceControls(forced: model.forcedPseudos, showHeading: false) {
                   name in
@@ -158,8 +152,7 @@ struct InspectorStylesView: View {
               InspectorSection(
                 InspectorL10n.string("Element overrides"), id: "Element overrides",
                 summary: overridesSummary,
-                searchTerms: ["override", "important", "inline"]
-                  + model.diff.changes.map { "\($0.property): \($0.after)" }
+                searchTerms: InspectorSearch.elementOverrideTerms(styles: model)
               ) {
                 VStack(alignment: .leading, spacing: 9) {
                   HStack(spacing: 6) {
@@ -194,7 +187,7 @@ struct InspectorStylesView: View {
               InspectorSection(
                 InspectorL10n.string("Computed values"), id: "Computed values",
                 summary: computedSummary,
-                searchTerms: model.computed.map { "\($0.name): \($0.value)" },
+                searchTerms: InspectorSearch.computedValueTerms(styles: model),
                 copy: { inspector.copy(model.css, label: "CSS") }, code: model.css
               ) {
                 computedProperties(proxy)

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import BrowserCore
 import Foundation
 
@@ -12,6 +13,13 @@ extension BrowserStore {
   }
 
   func showPageFind() {
+    if let tabID = session.selectedPage?.tab.id,
+      let inspector = engine?.inspectors[tabID] ?? privatePage?.inspectors[tabID],
+      InspectorFindRouting.routeFind(
+        inspector: inspector, window: inspector.presentation.hostView?.window ?? NSApp.keyWindow)
+    {
+      return
+    }
     guard canFindCurrentPage, let tab = session.selectedPage?.tab else { return }
     closeLibraryDrawer()
     dismissCommand()

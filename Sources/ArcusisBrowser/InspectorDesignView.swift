@@ -66,13 +66,7 @@ struct InspectorDesignView: View {
       VStack(spacing: 0) {
         InspectorSection(
           InspectorL10n.string("Layout"), id: "Layout",
-          searchTerms: [
-            selection.display.map { "display \($0)" },
-            "size \(sizeValue)",
-            "padding \(paddingValue)",
-            "margin \(InspectorSearch.compactEdges(selection.box.margin))",
-            "border \(InspectorSearch.compactEdges(selection.box.border))",
-          ].compactMap { $0 },
+          searchTerms: InspectorSearch.layoutTerms(selection: selection),
           copy: { model.copy(layoutCSS, label: "layout") },
           code: layoutCSS
         ) {
@@ -102,14 +96,7 @@ struct InspectorDesignView: View {
         if !selection.typography.preview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           InspectorSection(
             InspectorL10n.string("Typography"), id: "Typography",
-            searchTerms: [
-              "font \(fontName)",
-              "size \(selection.typography.size)",
-              "weight \(selection.typography.weight)",
-              "line height \(selection.typography.lineHeight)",
-              "letter spacing \(selection.typography.letterSpacing)",
-              selection.typography.preview,
-            ],
+            searchTerms: InspectorSearch.typographyTerms(selection: selection),
             copy: { model.copy(typographyCSS, label: "typography") },
             code: typographyCSS
           ) {
@@ -142,9 +129,8 @@ struct InspectorDesignView: View {
         if !selection.colors.isEmpty {
           InspectorSection(
             InspectorL10n.string("Colors"), id: "Colors",
-            searchTerms: selection.colors.map {
-              "\(InspectorL10n.display($0.label)) \($0.value.formatted(model.colorFormat))"
-            } + ["contrast"],
+            searchTerms: InspectorSearch.colorTerms(
+              selection: selection, format: model.colorFormat),
             copy: { model.copy(colorsCSS, label: "colors") },
             code: colorsCSS,
             format: $model.colorFormat
@@ -161,11 +147,13 @@ struct InspectorDesignView: View {
             }
           }
         }
-        InspectorLayoutSection(model: model.layout, generation: model.documentGeneration)
+        InspectorLayoutSection(
+          model: model.layout, styles: model.styles, selection: selection,
+          generation: model.documentGeneration)
         InspectorSection(
           InspectorDetailsL10n.string("Visual overlays"), id: "Visual overlays",
           summary: overlaysSummary,
-          searchTerms: InspectorOverlayTool.allCases.map(\.title)
+          searchTerms: InspectorSearch.visualOverlayTerms()
         ) {
           InspectorOverlayControls(inspector: model, model: model.details.overlays)
             .padding(.horizontal, -12).padding(.vertical, -8)

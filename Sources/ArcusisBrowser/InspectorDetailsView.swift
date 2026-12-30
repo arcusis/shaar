@@ -69,7 +69,7 @@ struct InspectorDetailsView: View {
         InspectorDetailsL10n.format(
           "%1$@ components", arguments: [.string(framework)]),
         id: "Components",
-        searchTerms: tree.nodes.map(\.name)
+        searchTerms: InspectorSearch.componentTreeTerms(tree: tree)
       ) {
         OutlineGroup(branches(tree.nodes, parent: nil), children: \.children) { branch in
           Button {
@@ -109,7 +109,7 @@ struct InspectorDetailsView: View {
       if let data = model.component {
         InspectorSection(
           data.name, id: "Component meta",
-          searchTerms: [data.name, data.source].compactMap { $0 }
+          searchTerms: InspectorSearch.componentMetaTerms(component: data)
         ) {
           VStack(alignment: .leading, spacing: 10) {
             if let source = data.source {
@@ -173,11 +173,7 @@ struct InspectorDetailsView: View {
     if let data = model.accessibility {
       InspectorSection(
         InspectorDetailsL10n.string("Accessibility"), id: "Accessibility",
-        searchTerms: [
-          "role \(data.role)",
-          "name \(data.name)",
-          "tab order \(data.tabOrder.map { "\($0) · document" } ?? "Not in sequential order")",
-        ] + data.properties.map { "\($0.name) \($0.value)" }
+        searchTerms: InspectorSearch.accessibilityTerms(data: data)
       ) {
         VStack(spacing: 2) {
           InspectorProperty(
@@ -233,7 +229,7 @@ struct InspectorDetailsView: View {
         summary: data.aria.isEmpty
           ? InspectorL10n.string("None")
           : InspectorL10n.format("%@ attributes", arguments: [.string(String(data.aria.count))]),
-        searchTerms: data.aria.map { "\($0.name): \($0.value)" }
+        searchTerms: InspectorSearch.ariaTerms(data: data)
       ) {
         if data.aria.isEmpty {
           InspectorDetailsL10n.text("No ARIA attributes").font(.system(size: 11))
@@ -251,7 +247,7 @@ struct InspectorDetailsView: View {
         summary: data.warnings.isEmpty
           ? InspectorL10n.string("None")
           : InspectorL10n.format("%@ warnings", arguments: [.string(String(data.warnings.count))]),
-        searchTerms: data.warnings
+        searchTerms: InspectorSearch.checksTerms(data: data)
       ) {
         VStack(alignment: .leading, spacing: 10) {
           if data.warnings.isEmpty {
@@ -281,7 +277,7 @@ struct InspectorDetailsView: View {
         InspectorDetailsL10n.string("Images"), id: "Images",
         summary: data.images.isEmpty
           ? InspectorL10n.string("None") : String(data.images.count),
-        searchTerms: data.images.map { "\($0.url) \($0.mime ?? "")" }
+        searchTerms: InspectorSearch.imageTerms(assets: data)
       ) {
         if data.images.isEmpty {
           InspectorDetailsL10n.text("No images in this selection").font(.system(size: 11))
@@ -344,7 +340,7 @@ struct InspectorDetailsView: View {
         InspectorSection(
           InspectorDetailsL10n.string("SVG"), id: "SVG",
           summary: InspectorDetailsL10n.plural("%d bytes of markup", count: svg.utf8.count),
-          searchTerms: [svg]
+          searchTerms: InspectorSearch.svgTerms(svg)
         ) {
           VStack(alignment: .leading, spacing: 10) {
             Text(InspectorDetailsL10n.plural("%d bytes of markup", count: svg.utf8.count)).font(
@@ -367,8 +363,7 @@ struct InspectorDetailsView: View {
         summary: fontCount == 0
           ? InspectorL10n.string("None")
           : InspectorL10n.format("%@ fonts", arguments: [.string(String(fontCount))]),
-        searchTerms: (inspector.selection?.pageFonts ?? [])
-          + data.fonts.map { "\($0.url) \($0.mime)" }
+        searchTerms: InspectorSearch.fontTerms(selection: inspector.selection, assets: data)
       ) {
         VStack(alignment: .leading, spacing: 10) {
           Text(
@@ -429,7 +424,7 @@ private struct InspectorJSONSection: View {
     InspectorSection(
       title, id: id,
       summary: InspectorL10n.format("%@ lines", arguments: [.string(String(lineCount))]),
-      searchTerms: [json],
+      searchTerms: InspectorSearch.jsonSectionTerms(json),
       copy: copyValue
     ) {
       VStack(alignment: .leading, spacing: 8) {

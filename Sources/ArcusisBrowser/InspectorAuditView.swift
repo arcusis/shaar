@@ -21,16 +21,11 @@ struct InspectorAuditView: View {
       ])
   }
 
-  private var searchTerms: [String] {
-    (model.report?.findings.map { "\($0.title) \($0.ruleID) \($0.target)" } ?? [])
-      + ["axe", "focus order", "violations"]
-  }
-
   var body: some View {
     InspectorSection(
       InspectorDetailsL10n.string("Accessibility audit"), id: "Accessibility audit",
       summary: summary,
-      searchTerms: searchTerms
+      searchTerms: InspectorSearch.accessibilityAuditTerms(audit: model)
     ) {
       VStack(alignment: .leading, spacing: 8) {
         scopePicker

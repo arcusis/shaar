@@ -5,16 +5,64 @@
 import SwiftUI
 
 struct InspectorPanel: View {
+  enum HeaderPopover: String, Identifiable {
+    case visualOverlays
+    #if !SHAAR_APPSTORE
+      case agentBridge
+    #endif
+    var id: String { rawValue }
+  }
+
+  enum EscapeOutcome: Equatable {
+    case closedCopyMenu
+    case clearedSearch
+    case closedInspector
+  }
+
+  enum AgentIndicatorState: Equatable {
+    case hidden
+    case connected
+    case warning
+  }
+
   @Bindable var model: InspectorModel
   var layout: InspectorLayoutSnapshot? = nil
   @State private var copyButtonFrame = CGRect.zero
   @State private var breadcrumbPosition: Int?
-  @State private var showsOverlaysPopover = false
+  @State private var activePopover: HeaderPopover?
   @State private var viewportWorkbench: DeveloperViewportModel?
-  #if !SHAAR_APPSTORE
-    @State private var showsAgentBridge = false
-  #endif
   static var titleAccessibilityTraits: AccessibilityTraits { .isHeader }
+
+  static func agentIndicatorState(connected: Bool, revocationUnconfirmed: Bool)
+    -> AgentIndicatorState
+  {
+    if revocationUnconfirmed { return .warning }
+    if connected { return .connected }
+    return .hidden
+  }
+
+  static func allowsDOMNavigation(
+    panelMode: InspectorModel.PanelMode,
+    tab: InspectorModel.Tab,
+    copyMenuOpen: Bool,
+    searchFocused: Bool
+  ) -> Bool {
+    panelMode == .element && tab != .notes && !copyMenuOpen && !searchFocused
+  }
+
+  @discardableResult
+  static func handleEscape(for model: InspectorModel) -> EscapeOutcome {
+    if model.presentation.copyMenuOpen {
+      model.presentation.copyMenuOpen = false
+      return .closedCopyMenu
+    }
+    if !model.presentation.searchQuery.isEmpty {
+      model.presentation.searchQuery = ""
+      return .clearedSearch
+    }
+    model.close()
+    return .closedInspector
+  }
   var body: some View {
     GeometryReader { geometry in
       VStack(spacing: 0) {
@@ -62,7 +110,10 @@ struct InspectorPanel: View {
         }
     }
     .coordinateSpace(name: "InspectorPanel")
-    .background { ShaarCSSLengthNudgeHost() }
+    .background {
+      ShaarCSSLengthNudgeHost()
+      InspectorFocusHost(presentation: model.presentation)
+    }
     .environment(\.inspectorPresentation, model.presentation)
     .environment(\.inspectorSectionScope, model.tab.rawValue)
     .overlay {
@@ -97,31 +148,9 @@ struct InspectorPanel: View {
       }
     }
     .onChange(of: model.selection?.id) { model.presentation.copyMenuOpen = false }
-    .onExitCommand {
-      if model.presentation.copyMenuOpen {
-        model.presentation.copyMenuOpen = false
-      } else if model.presentation.isSearching {
-        model.presentation.searchQuery = ""
-      } else {
-        model.close()
-      }
-    }
+    .onExitCommand { _ = Self.handleEscape(for: model) }
     .onMoveCommand(perform: moveAction)
-    .sheet(item: $viewportWorkbench) { workbench in
-      VStack(spacing: 0) {
-        HStack {
-          Text(InspectorToolsL10n.string("Multi-viewport workbench")).font(.headline)
-            .accessibilityAddTraits(.isHeader)
-          Spacer()
-          Button(ShellL10n.string("Close")) { viewportWorkbench = nil }
-        }.padding(12)
-        Divider()
-        MultiViewportStageView(model: workbench)
-      }
-      .frame(minWidth: 460, idealWidth: 980, minHeight: 320, idealHeight: 640)
-      .onExitCommand { viewportWorkbench = nil }
-      .inspectorLocalization()
-    }
+    .inspectorViewportSheet(workbench: $viewportWorkbench, target: model.viewportTarget)
     .inspectorLocalization()
   }
 
@@ -141,6 +170,36 @@ struct InspectorPanel: View {
     }.padding(.horizontal, 12).frame(height: 34)
   }
 
+  private var headerOverflowHelp: String {
+    #if !SHAAR_APPSTORE
+      if let bridge = model.engine?.developerModels[model.target.tabID]?.agentBridge,
+        bridge.isConnected || bridge.revocationUnconfirmed
+      {
+        return InspectorL10n.string("More options") + " · "
+          + AgentBridgePresentation(model: bridge).title
+      }
+    #endif
+    return InspectorL10n.string("More options")
+  }
+
+  private var agentIndicatorColor: Color? {
+    #if !SHAAR_APPSTORE
+      guard let bridge = model.engine?.developerModels[model.target.tabID]?.agentBridge else {
+        return nil
+      }
+      switch Self.agentIndicatorState(
+        connected: bridge.isConnected,
+        revocationUnconfirmed: bridge.revocationUnconfirmed)
+      {
+      case .warning: return .orange
+      case .connected: return .green
+      case .hidden: return nil
+      }
+    #else
+      return nil
+    #endif
+  }
+
   private var headerOverflowMenu: some View {
     Menu {
       Button {
@@ -153,7 +212,7 @@ struct InspectorPanel: View {
         }
       }
       Button {
-        showsOverlaysPopover = true
+        activePopover = .visualOverlays
       } label: {
         Label(InspectorDetailsL10n.string("Visual overlays"), systemImage: "square.2.layers.3d")
       }
@@ -171,7 +230,7 @@ struct InspectorPanel: View {
         if let bridge = model.engine?.developerModels[model.target.tabID]?.agentBridge {
           let presentation = AgentBridgePresentation(model: bridge)
           Button {
-            showsAgentBridge = true
+            activePopover = .agentBridge
           } label: {
             Label(presentation.title, systemImage: presentation.symbol)
           }
@@ -180,23 +239,37 @@ struct InspectorPanel: View {
     } label: {
       Image(systemName: "ellipsis.circle").font(.system(size: 11)).foregroundStyle(.secondary)
         .frame(width: 22, height: 24).contentShape(Rectangle())
+        .overlay(alignment: .topTrailing) {
+          if let color = agentIndicatorColor {
+            Circle()
+              .fill(color)
+              .frame(width: 6, height: 6)
+              .overlay(
+                Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1)
+              )
+              .offset(x: -2, y: 3)
+              .accessibilityHidden(true)
+          }
+        }
     }
     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-    .help(InspectorL10n.string("More options"))
-    .accessibilityLabel(InspectorL10n.string("More options"))
-    .popover(isPresented: $showsOverlaysPopover) {
-      InspectorOverlaysPopover(inspector: model, model: model.details.overlays) {
-        showsOverlaysPopover = false
-      }
-      .inspectorLocalization()
-    }
-    #if !SHAAR_APPSTORE
-      .popover(isPresented: $showsAgentBridge) {
-        if let bridge = model.engine?.developerModels[model.target.tabID]?.agentBridge {
-          AgentBridgeControls(model: bridge).inspectorLocalization()
+    .help(headerOverflowHelp)
+    .accessibilityLabel(headerOverflowHelp)
+    .popover(item: $activePopover) { popover in
+      switch popover {
+      case .visualOverlays:
+        InspectorOverlaysPopover(inspector: model, model: model.details.overlays) {
+          activePopover = nil
         }
+        .inspectorLocalization()
+      #if !SHAAR_APPSTORE
+        case .agentBridge:
+          if let bridge = model.engine?.developerModels[model.target.tabID]?.agentBridge {
+            AgentBridgeControls(model: bridge).inspectorLocalization()
+          }
+      #endif
       }
-    #endif
+    }
   }
 
   private var searchResultsStrip: some View {
@@ -214,6 +287,7 @@ struct InspectorPanel: View {
       ForEach(matches.prefix(4)) { match in
         Button {
           model.presentation.collapsedSections.remove(match.id)
+          model.presentation.searchExpandedOverrides[match.id] = true
           model.tab = match.tab
         } label: {
           HStack(spacing: 6) {
@@ -454,7 +528,13 @@ struct InspectorPanel: View {
   }
 
   private var moveAction: ((MoveCommandDirection) -> Void)? {
-    guard model.panelMode == .element, model.tab != .notes, !model.presentation.copyMenuOpen else {
+    guard
+      Self.allowsDOMNavigation(
+        panelMode: model.panelMode,
+        tab: model.tab,
+        copyMenuOpen: model.presentation.copyMenuOpen,
+        searchFocused: model.presentation.isSearchFocused)
+    else {
       return nil
     }
     return { direction in

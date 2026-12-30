@@ -14,7 +14,7 @@ struct InspectorSection<Content: View>: View {
   let title: String
   let identifier: String
   let summary: String?
-  let searchTerms: [String]
+  let searchTerms: () -> [String]
   let copy: (() -> Void)?
   let code: String?
   let format: Binding<InspectorColor.Format>?
@@ -29,18 +29,17 @@ struct InspectorSection<Content: View>: View {
   private var searchMatches: Bool {
     guard let presentation, presentation.isSearching else { return false }
     return InspectorSearch.matches(
-      query: presentation.trimmedSearchQuery, title: title, terms: searchTerms)
+      query: presentation.trimmedSearchQuery, title: title, terms: searchTerms())
   }
   private var isCollapsed: Bool {
-    if let presentation, presentation.isSearching {
-      return !searchMatches
+    if let presentation {
+      return presentation.isSectionCollapsed(key, searchMatches: searchMatches)
     }
-    return presentation?.collapsedSections.contains(key) ?? collapsed
+    return collapsed
   }
   private var isCode: Bool {
     guard code != nil else { return false }
-    return (presentation?.showCodeView ?? false)
-      || (presentation?.codeSections.contains(key) ?? false)
+    return presentation?.showCodeView ?? false
   }
 
   static func disclosureSymbol(isCollapsed: Bool) -> String {
@@ -49,7 +48,8 @@ struct InspectorSection<Content: View>: View {
   }
 
   init(
-    _ title: String, id: String? = nil, summary: String? = nil, searchTerms: [String] = [],
+    _ title: String, id: String? = nil, summary: String? = nil,
+    searchTerms: @escaping @autoclosure () -> [String] = [],
     copy: (() -> Void)? = nil, code: String? = nil,
     format: Binding<InspectorColor.Format>? = nil, @ViewBuilder content: @escaping () -> Content
   ) {
@@ -68,7 +68,7 @@ struct InspectorSection<Content: View>: View {
       HStack(spacing: 7) {
         Button {
           if let presentation {
-            presentation.collapsedSections.formSymmetricDifference([key])
+            presentation.toggleSection(key, currentlyCollapsed: isCollapsed)
           } else {
             collapsed.toggle()
           }

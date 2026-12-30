@@ -79,10 +79,14 @@ struct InspectorActionsView: View {
       .help(InspectorL10n.string("Element actions"))
       .accessibilityLabel(InspectorL10n.string("Element actions"))
     }
-    .background {
-      Button("") { searchFocused = true }
-        .keyboardShortcut("f", modifiers: .command)
-        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+    .onChange(of: searchFocused) { _, focused in
+      model.presentation.isSearchFocused = focused
+    }
+    .onChange(of: model.presentation.searchFocusNonce) { _, _ in
+      searchFocused = true
+    }
+    .onDisappear {
+      model.presentation.isSearchFocused = false
     }
   }
 
@@ -93,6 +97,7 @@ struct InspectorActionsView: View {
         .textFieldStyle(.plain)
         .font(.system(size: 11))
         .focused($searchFocused)
+        .onExitCommand { _ = InspectorPanel.handleEscape(for: model) }
         .accessibilityLabel(InspectorL10n.string("Search…"))
       if model.presentation.isSearching {
         Button {

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- Invented fixture: calls history.replaceState on every keystroke unless ?noreplace=1. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>ReplaceState typing</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 48px; background: rgb(236, 242, 236); font: 20px system-ui; }
+  input { font: inherit; padding: 10px 12px; width: 320px; }
+</style>
+<input id="search" type="text" aria-label="Search" autocomplete="off">
+<script src="/report.js"></script>
+<script>
+  const noReplace = new URLSearchParams(location.search).get("noreplace") === "1";
+  const input = document.getElementById("search");
+  window.replaceCount = 0;
+  input.addEventListener("input", () => {
+    if (!noReplace) {
+      window.replaceCount += 1;
+      const params = new URLSearchParams(location.search);
+      params.set("q", input.value);
+      history.replaceState(null, "", "?" + params.toString());
+    }
+    report("typed", { value: input.value, replaceCount: window.replaceCount });
+  });
+</script>
+</html>

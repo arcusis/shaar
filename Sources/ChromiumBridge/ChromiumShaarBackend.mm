@@ -3131,29 +3131,49 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [self endStalledQuit];
 }
 
+void ARCRunWithHardCap(
+    NSTimeInterval timeoutSeconds, dispatch_block_t cleanup, dispatch_block_t onExit) {
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  __block _Atomic(bool) exited = false;
+  dispatch_block_t exitOnce = ^{
+    bool expected = false;
+    if (__c11_atomic_compare_exchange_strong(&exited, &expected, true,
+                                              __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+      onExit();
+    }
+  };
+  int64_t timeoutNanos = (int64_t)(MAX(0.0, timeoutSeconds) * (double)NSEC_PER_SEC);
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, timeoutNanos)) != 0) {
+      exitOnce();
+    }
+  });
+  cleanup();
+  dispatch_semaphore_signal(done);
+  exitOnce();
+}
+
 /// Chromium's shutdown stalls on an invisible modal or extension keep-alive. End at once, so
 /// relaunching Shaar is never blocked. Release AppKit text input sessions (and any AutoFill panel)
 /// before _exit(0) with a hard 200 ms cap so quit itself never hangs.
 - (void)endStalledQuit {
-  dispatch_semaphore_t done = dispatch_semaphore_create(0);
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    if (dispatch_semaphore_wait(
-            done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(200 * NSEC_PER_MSEC))) != 0) {
-      _exit(0);
-    }
-  });
-  for (NSWindow *window in [NSApp windows]) {
-    [window endEditingFor:nil];
-    if (window.firstResponder != window) {
-      [window makeFirstResponder:nil];
-    }
-  }
-  NSTextInputContext *context = [NSTextInputContext currentInputContext];
-  [context discardMarkedText];
-  [context deactivate];
-  [NSApp updateWindows];
-  dispatch_semaphore_signal(done);
-  _exit(0);
+  ARCRunWithHardCap(
+      0.2,
+      ^{
+        for (NSWindow *window in [NSApp windows]) {
+          [window endEditingFor:nil];
+          if (window.firstResponder != window) {
+            [window makeFirstResponder:nil];
+          }
+        }
+        NSTextInputContext *context = [NSTextInputContext currentInputContext];
+        [context discardMarkedText];
+        [context deactivate];
+        [NSApp updateWindows];
+      },
+      ^{
+        _exit(0);
+      });
 }
 
 - (void)resolveInstallRequestID:(NSString *)requestID accepted:(BOOL)accepted {

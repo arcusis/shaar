@@ -110,7 +110,10 @@ class SecureInputIsolationTests(unittest.TestCase):
             state(True, 4242),   # person-quit focused
             state(False, None),  # quit Shaar
         ]
-        with mock.patch.object(scenario, "another_app_active", return_value=contextlib.nullcontext()):
+        self.tool.tab.return_value = "T-person"
+        self.tool.value.return_value = "abc"
+        with (mock.patch.object(scenario, "AgentTool", return_value=self.tool),
+              mock.patch.object(scenario, "another_app_active", return_value=contextlib.nullcontext())):
             scenario.person_password_field_transitions(self.case)
         results = self.results()
         self.assertTrue(all(status == "pass" for status in results.values()), results)
@@ -135,7 +138,10 @@ class SecureInputIsolationTests(unittest.TestCase):
             state(True, 4242),   # person-quit focused
         ])
         self.desktop.secure_input.side_effect = lambda: next(calls, stuck)
-        with (mock.patch.object(scenario, "SETTLE_SECONDS", 0.0),
+        self.tool.tab.return_value = "T-person"
+        self.tool.value.return_value = "abc"
+        with (mock.patch.object(scenario, "AgentTool", return_value=self.tool),
+              mock.patch.object(scenario, "SETTLE_SECONDS", 0.0),
               mock.patch.object(scenario, "another_app_active", return_value=contextlib.nullcontext())):
             scenario.person_password_field_transitions(self.case)
         results = self.results()

@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""macOS Secure Event Input and AutoFillPanelService stay isolated for password fields across transitions and agent actions."""
+"""macOS Secure Event Input, AutoFillPanelService, and keyboard/IME focus isolation across transitions."""
 
 from __future__ import annotations
 
@@ -101,11 +101,12 @@ def focus_password_as_person(case: Case, name: str, shaar_pid: int, shortcut: st
 
 
 def person_password_field_transitions(case: Case) -> None:
-    """Case 1: real person focuses password field, then transitions across app switch, tab switch, navigation, close, and quit."""
+    """Case 1: real person focuses password field, switches apps and types without re-clicking, then transitions."""
     shaar_pid = case.browser.pid
+    tool = AgentTool(case.browser)
     observed_autofill = False
 
-    # 1. Focus password field & switch to another app and back.
+    # 1. Focus password field, switch to another app and back, and keep typing without clicking.
     initial = focus_password_as_person(case, "person-app", shaar_pid, shortcut="l")
     observed_autofill = observed_autofill or bool((initial.get("autoFillPanel") or {}).get("running"))
     with another_app_active(case, "corner"):
@@ -113,6 +114,10 @@ def person_password_field_transitions(case: Case) -> None:
         observed_autofill = observed_autofill or bool((s.get("autoFillPanel") or {}).get("running"))
     case.browser.bring_to_front()
     check_protected(case, "secure input re-enables when switching back to Shaar", shaar_pid)
+    case.desktop.type("abc")
+    person_tab = tool.tab("person-app")
+    typed_pw = wait_until(lambda: (v if (v := tool.value(person_tab, "document.getElementById(\x27pw\x27).value")) == "abc" else None), 3, 0.1)
+    case.check("password field kept cursor after switching back from another app", typed_pw == "abc", typed_pw)
 
     # 2. Switch to another tab.
     case.browser.open("/agent.html?name=other-tab", "other-tab", "t")
@@ -209,6 +214,100 @@ def agent_background_password_field(case: Case) -> None:
                       disallow_autofill_windows=True)
 
 
+def replace_state_keeps_typing_and_cursor(case: Case) -> None:
+    """Typing in a field while the page calls history.replaceState on each key loses no chars or focus."""
+    case.browser.open("/replace-state-typing.html?name=replace", "replace", "l")
+    case.browser.bring_to_front()
+    case.browser.click_page("replace", "search")
+    wait_until(lambda: (case.site.state("replace") or {}).get("focus") == "search", 5, 0.1)
+    tool = AgentTool(case.browser)
+    tab = tool.tab("replace")
+    case.desktop.type("harbour-notes")
+    got = wait_until(
+        lambda: (v if (v := tool.value(tab, "document.getElementById(\x27search\x27).value")) == "harbour-notes" else None),
+        5, 0.1,
+    ) or tool.value(tab, "document.getElementById(\x27search\x27).value")
+    replaces = tool.value(tab, "window.replaceCount")
+    focused = (case.site.state("replace") or {}).get("focus") == "search"
+    case.check("typing while history.replaceState runs loses no characters", got == "harbour-notes",
+               {"value": got, "replaceCount": replaces})
+    case.check("cursor stays in the field after history.replaceState", focused and (replaces or 0) >= 10,
+               {"focused": focused, "replaceCount": replaces})
+
+
+def address_bar_survives_page_reload(case: Case) -> None:
+    """Typing in the address panel while the page reloads itself keeps address bar focus and all chars."""
+    case.browser.open("/self-reloading.html?name=reloader", "reloader", "l")
+    case.browser.bring_to_front()
+    case.desktop.key("l", "cmd")
+    wait_until(lambda: case.browser.typed_address() is not None, 5, 0.1)
+    case.desktop.type("address-stays-")
+    reloaded = wait_until(
+        lambda: any(e["data"].get("count", 0) >= 2 for e in case.site.events("reloader", "reloaded")),
+        5, 0.1,
+    )
+    case.check("control: page reloaded while address bar was open", reloaded)
+    case.desktop.type("intact")
+    typed = wait_until(
+        lambda: (v if (v := case.browser.typed_address()) and "address-stays-intact" in v else None),
+        5, 0.1,
+    ) or case.browser.typed_address()
+    case.check("address bar kept focus and all typed characters across page reload",
+               bool(typed and "address-stays-intact" in typed), typed)
+
+
+def link_navigation_restores_autofocus_and_space_scroll(case: Case) -> None:
+    """Following a link restores keyboard to the new document so autofocus typing and Space scroll work without clicking."""
+    case.browser.open("/autofocus-link.html?name=link-start", "link-start", "l")
+    case.browser.bring_to_front()
+    tool = AgentTool(case.browser)
+    tab = tool.tab("link-start")
+    started = case.browser.click_page("link-start", "go-auto")
+    case.check("control: autofocus target committed", bool(case.site.wait("auto-target", "load", since=started, timeout=10)))
+    time.sleep(0.4)
+    case.desktop.type("after-link")
+    got = wait_until(
+        lambda: (v if (v := tool.value(tab, "document.getElementById(\x27auto\x27).value")) == "after-link" else None),
+        5, 0.1,
+    ) or tool.value(tab, "document.getElementById(\x27auto\x27).value")
+    case.check("typing into autofocus input works after link navigation without clicking", got == "after-link", got)
+
+    scroll_started = case.browser.click_page("auto-target", "go-scroll")
+    case.check("control: scrollable target committed",
+               bool(case.site.wait("scroll-target", "load", since=scroll_started, timeout=10)))
+    time.sleep(0.4)
+    case.desktop.key("space")
+    scrolled = wait_until(lambda: (tool.value(tab, "window.scrollY") or 0) > 0, 5, 0.1)
+    case.check("Space scrolls the new document after link navigation without clicking", scrolled,
+               tool.value(tab, "window.scrollY"))
+
+
+def background_window_agent_does_not_disturb_window_a_typing(case: Case) -> None:
+    """Typing in Window A (including Japanese text) is untouched while an agent navigates and closes a tab in Window B."""
+    case.browser.open("/replace-state-typing.html?name=winA&noreplace=1", "winA", "l")
+    case.browser.bring_to_front()
+    case.browser.click_page("winA", "search")
+    wait_until(lambda: (case.site.state("winA") or {}).get("focus") == "search", 5, 0.1)
+    tool = AgentTool(case.browser)
+    tab_a = tool.tab("winA")
+    case.desktop.type("にほん")
+
+    tool.ask("window", "open", "--url", f"{case.site.origin}/agent.html?name=winB1")
+    tab_b1 = tool.tab("winB1")
+    tool.ask("goto", "--tab", tab_b1, f"{case.site.origin}/password-field.html?name=winB2")
+    tool.ask("wait", "--tab", tab_b1, "--load")
+    tool.ask("tab", "close", tab_b1)
+
+    case.desktop.type("ご")
+    got = wait_until(
+        lambda: (v if (v := tool.value(tab_a, "document.getElementById(\x27search\x27).value")) == "にほんご" else None),
+        5, 0.1,
+    ) or tool.value(tab_a, "document.getElementById(\x27search\x27).value")
+    focused = (case.site.state("winA") or {}).get("focus") == "search"
+    case.check("Window A kept focus and Japanese text while agent navigated and closed tab in Window B",
+               got == "にほんご" and focused, {"value": got, "focused": focused})
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     if not AgentTool(browser).is_in_app(evidence, "secure input isolation"):
         return
@@ -216,4 +315,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "person password field transitions": with_new_profile(person_password_field_transitions),
         "agent background password field": with_new_profile(agent_background_password_field),
+        "history.replaceState keeps typing and cursor": with_new_profile(replace_state_keeps_typing_and_cursor),
+        "address bar survives self-reloading page": with_new_profile(address_bar_survives_page_reload),
+        "link navigation restores autofocus and Space scroll": with_new_profile(link_navigation_restores_autofocus_and_space_scroll),
+        "background window agent does not disturb Window A typing": with_new_profile(background_window_agent_does_not_disturb_window_a_typing),
     })

@@ -23,6 +23,9 @@ protocol TextInputSessionEnvironment: AnyObject {
   var hasCurrentInputContext: Bool { get }
   var allWindows: [NSWindow] { get }
 
+  func isFirstResponderOwned(by pageView: NSView, in window: NSWindow) -> Bool
+  func currentInputContextBelongs(to pageView: NSView) -> Bool
+  func currentInputContextBelongs(to window: NSWindow) -> Bool
   func deactivateCurrentInputContext()
   func activateCurrentInputContext()
   func discardMarkedTextInCurrentInputContext()
@@ -35,7 +38,8 @@ protocol TextInputSessionEnvironment: AnyObject {
 
 @MainActor
 final class LiveTextInputSessionEnvironment: TextInputSessionEnvironment {
-  private static let logger = Logger(subsystem: "org.arcusis.shaar", category: "TextInputSessionGuard")
+  private static let logger = Logger(
+    subsystem: "com.arcusis.browser", category: "TextInputSessionGuard")
   private static let autoFillServiceNames: Set<String> = [
     "AutoFillPanelService",
     "LocalAuthenticationRemoteService",
@@ -45,6 +49,21 @@ final class LiveTextInputSessionEnvironment: TextInputSessionEnvironment {
   var currentPID: Int32 { getpid() }
   var hasCurrentInputContext: Bool { NSTextInputContext.current != nil }
   var allWindows: [NSWindow] { NSApp?.windows ?? [] }
+
+  func isFirstResponderOwned(by pageView: NSView, in window: NSWindow) -> Bool {
+    guard let responder = window.firstResponder as? NSView else { return false }
+    return responder === pageView || responder.isDescendant(of: pageView)
+  }
+
+  func currentInputContextBelongs(to pageView: NSView) -> Bool {
+    guard let clientView = NSTextInputContext.current?.client as? NSView else { return false }
+    return clientView === pageView || clientView.isDescendant(of: pageView)
+  }
+
+  func currentInputContextBelongs(to window: NSWindow) -> Bool {
+    guard let clientView = NSTextInputContext.current?.client as? NSView else { return false }
+    return clientView.window === window
+  }
 
   func deactivateCurrentInputContext() {
     NSTextInputContext.current?.deactivate()
@@ -133,7 +152,8 @@ final class LiveTextInputSessionEnvironment: TextInputSessionEnvironment {
 }
 
 /// Manages AppKit text input sessions so macOS AutoFillPanelService / Secure Event Input
-/// are never left orphaned when pages depart or Shaar leaves the foreground.
+/// are never left orphaned when pages depart or Shaar leaves the foreground, without stealing
+/// cursor or IME composition from Shaar UI fields or other windows.
 @MainActor
 final class TextInputSessionGuard {
   static let shared = TextInputSessionGuard(environment: LiveTextInputSessionEnvironment())
@@ -192,24 +212,56 @@ final class TextInputSessionGuard {
     environment.activateCurrentInputContext()
   }
 
-  /// Tab switch: old page gives up NSTextInputContext while focus inside the page stays remembered.
-  func deactivateForTabSwitch() {
+  /// Tab switch: old page gives up NSTextInputContext ONLY if the current context belongs to it,
+  /// never touching another window's input context or Shaar UI fields.
+  func deactivateForTabSwitch(departingPageView: NSView?) {
+    guard let departingPageView, environment.currentInputContextBelongs(to: departingPageView)
+    else {
+      return
+    }
     environment.deactivateCurrentInputContext()
     environment.updateWindows()
   }
 
-  /// Page actually going away (tab closed, top-level navigation, window closed, quit):
-  /// ends editing, resigns first responder, discards marked text, deactivates input context,
-  /// and flushes AppKit cached input contexts via updateWindows().
-  func endSessionForDepartingPage(in window: NSWindow?, reason: String) {
+  /// Page actually going away (new main-document commit, tab close, or window close).
+  /// - When `pageView` is provided: ONLY acts if `pageView` owns the window's first responder
+  ///   or `NSTextInputContext.current`, never touching Shaar UI fields or other windows.
+  /// - When `pageView` is nil (window close): ends editing/resigns first responder in that closing
+  ///   window, and ONLY discards/deactivates `NSTextInputContext.current` if it belongs to that window.
+  /// Returns true when the departing page view itself owned first responder and was resigned.
+  @discardableResult
+  func endSessionForDepartingPage(
+    in window: NSWindow?, pageView: NSView? = nil, reason: String
+  ) -> Bool {
     _ = reason
-    if let window {
-      environment.endEditing(in: window)
-      environment.resignFirstResponder(in: window)
+    if let pageView {
+      let pageWasFirstResponder =
+        window.map { environment.isFirstResponderOwned(by: pageView, in: $0) } ?? false
+      let ownsInputContext = environment.currentInputContextBelongs(to: pageView)
+      guard pageWasFirstResponder || ownsInputContext else { return false }
+
+      if pageWasFirstResponder, let window {
+        environment.endEditing(in: window)
+        environment.resignFirstResponder(in: window)
+      }
+      if ownsInputContext {
+        environment.discardMarkedTextInCurrentInputContext()
+        environment.deactivateCurrentInputContext()
+      }
+      environment.updateWindows()
+      return pageWasFirstResponder
     }
-    environment.discardMarkedTextInCurrentInputContext()
-    environment.deactivateCurrentInputContext()
+
+    guard let window else { return false }
+    let ownsInputContext = environment.currentInputContextBelongs(to: window)
+    environment.endEditing(in: window)
+    environment.resignFirstResponder(in: window)
+    if ownsInputContext {
+      environment.discardMarkedTextInCurrentInputContext()
+      environment.deactivateCurrentInputContext()
+    }
     environment.updateWindows()
+    return false
   }
 
   /// App quit: tear down every open window's text input session before termination.
@@ -238,36 +290,8 @@ final class TextInputSessionGuard {
     environment.deactivateCurrentInputContext()
     let timestamp = ISO8601DateFormatter().string(from: now())
     environment.logWarning(
-      "[\(timestamp)] TextInputSessionGuard deactivated background input context (reason=\(reason))")
+      "[\(timestamp)] TextInputSessionGuard deactivated background input context (reason=\(reason))"
+    )
     return true
-  }
-
-  /// Executes quit teardown with a hard timeout cap (default 200 ms) so stalled quit never hangs.
-  nonisolated static func runWithHardCap(
-    timeoutSeconds: TimeInterval = 0.2,
-    cleanup: @escaping @Sendable () -> Void,
-    onExit: @escaping @Sendable () -> Void
-  ) {
-    let gate = DispatchSemaphore(value: 0)
-    let exited = OSAllocatedUnfairLock(initialState: false)
-    let exitOnce: @Sendable () -> Void = {
-      let shouldExit = exited.withLock { already -> Bool in
-        if already { return false }
-        already = true
-        return true
-      }
-      if shouldExit { onExit() }
-    }
-
-    DispatchQueue.global(qos: .userInitiated).async {
-      let result = gate.wait(timeout: .now() + timeoutSeconds)
-      if result == .timedOut {
-        exitOnce()
-      }
-    }
-
-    cleanup()
-    gate.signal()
-    exitOnce()
   }
 }

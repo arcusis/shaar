@@ -787,4 +787,9 @@ FOUNDATION_EXPORT void ARCHandleKeysBeforeAppKit(
 /// main window, so browser shortcuts and page typing stay with the browser window.
 FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressStatusSurfaceFocus(NSWindow *window);
 
+/// Runs cleanup on the current thread and invokes onExit exactly once, enforcing a hard timeout
+/// cap on a background watchdog queue so stalled teardown never hangs process exit.
+FOUNDATION_EXPORT void ARCRunWithHardCap(
+    NSTimeInterval timeoutSeconds, dispatch_block_t cleanup, dispatch_block_t onExit);
+
 NS_ASSUME_NONNULL_END

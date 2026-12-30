@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
-import os
+import ChromiumBridge
 import XCTest
+import os
 
 @testable import ArcusisBrowser
 
@@ -15,13 +16,31 @@ private final class FakeTextInputEnvironment: TextInputSessionEnvironment {
   var hasCurrentInputContext = true
   var allWindows: [NSWindow] = []
 
+  var firstResponderOwner: NSView?
+  var inputContextOwnerView: NSView?
+  var inputContextOwnerWindow: NSWindow?
+
   var events: [String] = []
   var loggedWarnings: [String] = []
-  var secureInputSnapshot = SecureInputSnapshot(isEnabled: false, holderPID: nil, autoFillPanelPIDs: [])
+  var secureInputSnapshot = SecureInputSnapshot(
+    isEnabled: false, holderPID: nil, autoFillPanelPIDs: [])
 
-  // Simulated IME marked text & cursor/first-responder state to verify counter-tests.
   var markedText: String?
   var hasFirstResponder = true
+
+  func isFirstResponderOwned(by pageView: NSView, in window: NSWindow) -> Bool {
+    guard let owner = firstResponderOwner else { return false }
+    return owner === pageView || owner.isDescendant(of: pageView)
+  }
+
+  func currentInputContextBelongs(to pageView: NSView) -> Bool {
+    guard let owner = inputContextOwnerView else { return false }
+    return owner === pageView || owner.isDescendant(of: pageView)
+  }
+
+  func currentInputContextBelongs(to window: NSWindow) -> Bool {
+    inputContextOwnerWindow === window
+  }
 
   func deactivateCurrentInputContext() {
     events.append("deactivate")
@@ -42,6 +61,7 @@ private final class FakeTextInputEnvironment: TextInputSessionEnvironment {
 
   func resignFirstResponder(in window: NSWindow) {
     hasFirstResponder = false
+    firstResponderOwner = nil
     events.append("makeFirstResponder(nil)")
   }
 
@@ -60,6 +80,12 @@ private final class FakeTextInputEnvironment: TextInputSessionEnvironment {
 
 @MainActor
 final class TextInputSessionGuardTests: XCTestCase {
+  private func makeWindow() -> NSWindow {
+    NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+      styleMask: [.titled], backing: .buffered, defer: true)
+  }
+
   func testAppSwitchOnlyDeactivatesAndReactivatesPreservingCursorAndHebrewJapaneseIME() {
     for sample in ["שלום", "にほんご"] {
       let env = FakeTextInputEnvironment()
@@ -95,27 +121,81 @@ final class TextInputSessionGuardTests: XCTestCase {
     XCTAssertTrue(env.loggedWarnings.isEmpty)
   }
 
-  func testTabSwitchOnlyDeactivatesInputContextKeepingPageFocusRemembered() {
+  func testTabSwitchOnlyDeactivatesWhenDepartingPageOwnsInputContext() {
     let env = FakeTextInputEnvironment()
-    env.hasFirstResponder = true
+    let departingPage = NSView()
+    let otherWindowPage = NSView()
     let guardObj = TextInputSessionGuard(environment: env)
 
-    guardObj.deactivateForTabSwitch()
+    // Another window owns NSTextInputContext.current -> must not be touched.
+    env.inputContextOwnerView = otherWindowPage
+    guardObj.deactivateForTabSwitch(departingPageView: departingPage)
+    XCTAssertTrue(env.events.isEmpty)
 
+    // Departing page owns NSTextInputContext.current -> deactivates only, keeping focus remembered.
+    env.inputContextOwnerView = departingPage
+    guardObj.deactivateForTabSwitch(departingPageView: departingPage)
     XCTAssertEqual(env.events, ["deactivate", "updateWindows"])
     XCTAssertTrue(env.hasFirstResponder)
   }
 
-  func testDepartingPageEndsEditingResignsDiscardsDeactivatesAndUpdatesWindows() {
+  func testDepartingPageNeverTouchesShaarUIFieldSuchAsAddressBarOrFindBar() {
     let env = FakeTextInputEnvironment()
-    env.markedText = "שלום"
-    let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
-      styleMask: [.titled], backing: .buffered, defer: true)
+    let window = makeWindow()
+    let pageView = NSView()
+    let addressBarField = NSView()
+    env.firstResponderOwner = addressBarField
+    env.inputContextOwnerView = addressBarField
+    env.markedText = "shaar.app"
     let guardObj = TextInputSessionGuard(environment: env)
 
-    guardObj.endSessionForDepartingPage(in: window, reason: "tab-close")
+    let pageHadKeyboard = guardObj.endSessionForDepartingPage(
+      in: window, pageView: pageView, reason: "document-committed")
 
+    XCTAssertFalse(pageHadKeyboard)
+    XCTAssertTrue(env.events.isEmpty)
+    XCTAssertEqual(env.markedText, "shaar.app")
+    XCTAssertTrue(env.hasFirstResponder)
+  }
+
+  func testDepartingPageInWindowBNeverTouchesWindowAInputContextOrIME() {
+    let env = FakeTextInputEnvironment()
+    let windowA = makeWindow()
+    let windowB = makeWindow()
+    let pageA = NSView()
+    let pageB = NSView()
+    env.firstResponderOwner = pageA
+    env.inputContextOwnerView = pageA
+    env.inputContextOwnerWindow = windowA
+    env.markedText = "にほんご"
+    let guardObj = TextInputSessionGuard(environment: env)
+
+    let pageHadKeyboard = guardObj.endSessionForDepartingPage(
+      in: windowB, pageView: pageB, reason: "tab-close")
+
+    XCTAssertFalse(pageHadKeyboard)
+    XCTAssertTrue(env.events.isEmpty)
+    XCTAssertEqual(env.markedText, "にほんご")
+
+    // Even closing Window B must not discard/deactivate Window A's NSTextInputContext.current.
+    guardObj.endSessionForDepartingPage(in: windowB, pageView: nil, reason: "window-close")
+    XCTAssertEqual(env.events, ["endEditing", "makeFirstResponder(nil)", "updateWindows"])
+    XCTAssertEqual(env.markedText, "にほんご")
+  }
+
+  func testDepartingFocusedPageResignsDiscardsDeactivatesAndReportsKeyboardForRestore() {
+    let env = FakeTextInputEnvironment()
+    let window = makeWindow()
+    let pageView = NSView()
+    env.firstResponderOwner = pageView
+    env.inputContextOwnerView = pageView
+    env.markedText = "שלום"
+    let guardObj = TextInputSessionGuard(environment: env)
+
+    let pageHadKeyboard = guardObj.endSessionForDepartingPage(
+      in: window, pageView: pageView, reason: "document-committed")
+
+    XCTAssertTrue(pageHadKeyboard)
     XCTAssertEqual(
       env.events,
       ["endEditing", "makeFirstResponder(nil)", "discardMarkedText", "deactivate", "updateWindows"])
@@ -125,13 +205,7 @@ final class TextInputSessionGuardTests: XCTestCase {
 
   func testApplicationWillTerminateTearsDownAllWindows() {
     let env = FakeTextInputEnvironment()
-    let winA = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
-      styleMask: [.titled], backing: .buffered, defer: true)
-    let winB = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
-      styleMask: [.titled], backing: .buffered, defer: true)
-    env.allWindows = [winA, winB]
+    env.allWindows = [makeWindow(), makeWindow()]
     let guardObj = TextInputSessionGuard(environment: env)
 
     guardObj.handleApplicationWillTerminate()
@@ -165,13 +239,13 @@ final class TextInputSessionGuardTests: XCTestCase {
     XCTAssertFalse(logLine.contains("https://"))
   }
 
-  func testRunWithHardCapCompletesFastCleanupAndAbortsStalledCleanupWithin200ms() {
+  func testSharedARCRunWithHardCapCompletesFastCleanupAndAbortsStalledCleanupWithin200ms() {
     let fastExited = expectation(description: "fast cleanup exits immediately")
     let fastCleanupRan = OSAllocatedUnfairLock(initialState: false)
-    TextInputSessionGuard.runWithHardCap(
-      timeoutSeconds: 0.2,
-      cleanup: { fastCleanupRan.withLock { $0 = true } },
-      onExit: { fastExited.fulfill() }
+    ARCRunWithHardCap(
+      0.2,
+      { fastCleanupRan.withLock { $0 = true } },
+      { fastExited.fulfill() }
     )
     wait(for: [fastExited], timeout: 1.0)
     XCTAssertTrue(fastCleanupRan.withLock { $0 })
@@ -180,10 +254,10 @@ final class TextInputSessionGuardTests: XCTestCase {
     let unblock = DispatchSemaphore(value: 0)
     let start = ContinuousClock.now
     DispatchQueue.global(qos: .userInitiated).async {
-      TextInputSessionGuard.runWithHardCap(
-        timeoutSeconds: 0.2,
-        cleanup: { _ = unblock.wait(timeout: .now() + 2.0) },
-        onExit: { stalledExited.fulfill() }
+      ARCRunWithHardCap(
+        0.2,
+        { _ = unblock.wait(timeout: .now() + 2.0) },
+        { stalledExited.fulfill() }
       )
     }
     wait(for: [stalledExited], timeout: 1.0)

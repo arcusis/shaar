@@ -255,7 +255,8 @@
       var cached: AgentPageNode?
       var textParents: [Int: Bool] = [:]
       var cover: (name: String, element: Int?)?
-      for attempt in 0...1 {
+      var didScrollBy = false
+      while true {
         for point in Self.points(in: part.box) {
           let location = CGPoint(x: point.x + part.scrolled.x, y: point.y + part.scrolled.y)
           let top = try await self.element(at: location)
@@ -305,17 +306,19 @@
           if seen["control"]?.stringValue == node.signature { return (point, node.hasState) }
           throw covered(by: seen["name"]?.stringValue, element: after)
         }
-        guard attempt == 0 else { break }
+        // A skipped initial scroll does not consume the follow-up window scroll retry, so an
+        // element clipped by an inner scroll container can still be moved out from under a sticky
+        // header after show() reveals it.
         if skippedScroll {
           skippedScroll = false
           try await show(element)
           let revealed = try await visiblePart(of: element)
-          if revealed.box != part.box || revealed.scrolled != part.scrolled {
-            part = revealed
-            continue
-          }
+          let moved = revealed.box != part.box || revealed.scrolled != part.scrolled
           part = revealed
+          if moved { continue }
         }
+        guard !didScrollBy else { break }
+        didScrollBy = true
         let way = Int(part.middle.y - part.page.midY)
         guard try await run(AgentPageScript.scroll(x: 0, y: way)).boolValue == true
         else { break }

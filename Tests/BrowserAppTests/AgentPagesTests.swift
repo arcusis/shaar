@@ -618,6 +618,37 @@
       #expect(engine.params(of: .describeElement).count == 4)
     }
 
+    @Test func clicksElementClippedByScrolledContainerThenCoveredByStickyHeader() async throws {
+      try await ask(.snapshot)
+      engine.scriptResult = true
+      // Element lies inside the 800x600 window viewport so the initial scrollToElement is skipped,
+      // yet it is clipped by an inner scroll container (backendNodeId 7).
+      engine.replies[.boxOfElement] = ["model": ["border": [10, 200, 50, 200, 50, 220, 10, 220]]]
+      engine.replies[.elementAtPoint] = ["backendNodeId": 7]
+      engine.onCall = { [engine] call in
+        if call.command == .scrollToElement {
+          // Inner scroll container reveals the element, landing it under a sticky header (8).
+          engine.replies[.boxOfElement] = ["model": ["border": [10, 20, 50, 20, 50, 40, 10, 40]]]
+          engine.replies[.elementAtPoint] = ["backendNodeId": 8]
+        } else if call.command == .script,
+          (call.params["expression"] as? String)?.contains("scrollBy") == true
+        {
+          // Follow-up window scroll moves the element out from under the sticky header.
+          engine.replies[.boxOfElement] = [
+            "model": ["border": [10, 300, 50, 300, 50, 320, 10, 320]]
+          ]
+          engine.replies[.elementAtPoint] = ["backendNodeId": 5]
+        }
+      }
+      try await ask(.click, ["ref": "e1"])
+      let scrolls = engine.params(of: .script).compactMap { $0["expression"] as? String }
+        .filter { $0.contains("scrollBy") }
+      #expect(engine.params(of: .scrollToElement).count == 1)
+      #expect(scrolls.count == 1)
+      #expect(presses() == 1)
+      #expect(mouse().last == "mouseReleased 30.0,310.0")
+    }
+
     @Test func pressesWhatIsInAnElementAndItsLabel() async throws {
       try await ask(.snapshot)
       engine.replies[.elementAtPoint] = ["backendNodeId": 7]

@@ -100,7 +100,16 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var failedProfiles: Set<UUID> = []
   /// Profiles being deleted must stay quiescent while Chromium tears down their data.
   @ObservationIgnored private var deletingProfiles: Set<UUID> = []
-  @ObservationIgnored var liveTabs: Set<UUID> = []
+  #if !SHAAR_APPSTORE
+    @ObservationIgnored var agentWaiters: AgentEngineWaiters?
+  #endif
+  @ObservationIgnored var liveTabs: Set<UUID> = [] {
+    didSet {
+      #if !SHAAR_APPSTORE
+        agentWaiters?.scheduleFlush()
+      #endif
+    }
+  }
   /// Tabs that need their page although nobody has shown them yet.
   @ObservationIgnored var tabsToOpenBehind: Set<UUID> = []
   /// Tabs that a page behind opened for an agent. The engine puts them in front once.
@@ -129,7 +138,13 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored private var tabsAwaitingProfileReassignment: Set<UUID> = []
   /// Tabs moved from another window stay in the workspace while Chromium closes the old owner.
   @ObservationIgnored private(set) var tabsAwaitingWindowTransfer: Set<UUID> = []
-  @ObservationIgnored private(set) var failedTabs: Set<UUID> = []
+  @ObservationIgnored var failedTabs: Set<UUID> = [] {
+    didSet {
+      #if !SHAAR_APPSTORE
+        agentWaiters?.scheduleFlush()
+      #endif
+    }
+  }
   @ObservationIgnored private var inaccessibleFiles: Set<UUID> = []
   /// Crashed documents whose native reload failed before the close event arrived.
   @ObservationIgnored private var tabsAwaitingReload: Set<UUID> = []
@@ -202,6 +217,9 @@ final class BrowserEngine: PageKeyboard {
     for task in delayedRefreshTasks.values { task.cancel() }
     for task in unhandledFileDropTasks.values { task.cancel() }
     for task in developmentProbeTasks.values { task.cancel() }
+    #if !SHAAR_APPSTORE
+      agentWaiters?.invalidate()
+    #endif
   }
 
   func seedFavicon(_ image: NSImage, for tabID: UUID) {

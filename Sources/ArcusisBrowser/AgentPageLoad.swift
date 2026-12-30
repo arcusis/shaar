@@ -100,23 +100,20 @@
   /// Coalesces observation wakes and fallback timers for all agent waiters sharing one engine.
   @MainActor
   final class AgentEngineWaiters {
-    private static var hubs: [ObjectIdentifier: AgentEngineWaiters] = [:]
-
     static func shared(for engine: BrowserEngine) -> AgentEngineWaiters {
-      let key = ObjectIdentifier(engine)
-      if let existing = hubs[key] { return existing }
-      let hub = AgentEngineWaiters(engine: engine, key: key)
-      hubs[key] = hub
+      if let existing = engine.agentWaiters { return existing }
+      let hub = AgentEngineWaiters(engine: engine)
+      engine.agentWaiters = hub
       return hub
     }
 
     static func poke(_ engine: BrowserEngine) {
-      hubs[ObjectIdentifier(engine)]?.scheduleFlush()
+      engine.agentWaiters?.scheduleFlush()
     }
 
     /// Exposed for tests to verify observation coalescing.
     static func activeObservationCount(for engine: BrowserEngine) -> Int {
-      hubs[ObjectIdentifier(engine)]?.observationArmed == true ? 1 : 0
+      engine.agentWaiters?.observationArmed == true ? 1 : 0
     }
 
     private final class Entry {
@@ -140,16 +137,14 @@
     }
 
     private weak var engine: BrowserEngine?
-    private let key: ObjectIdentifier
     private var entries: [UUID: Entry] = [:]
     private var observationArmed = false
     private var flushScheduled = false
     private var timer: Task<Void, Never>?
     private var timerTarget: ContinuousClock.Instant?
 
-    private init(engine: BrowserEngine, key: ObjectIdentifier) {
+    private init(engine: BrowserEngine) {
       self.engine = engine
-      self.key = key
     }
 
     func wait(
@@ -183,7 +178,9 @@
       guard !observationArmed, !entries.isEmpty, let engine else { return }
       observationArmed = true
       withObservationTracking {
+        _ = engine.isClosed
         _ = engine.pages.isEmpty
+        _ = engine.webKitTabs.ids.isEmpty
         _ = engine.store?.rendererFailures.isEmpty
         _ = engine.store?.session
       } onChange: { [weak self] in
@@ -268,6 +265,19 @@
       }
     }
 
+    func invalidate() {
+      timer?.cancel()
+      timer = nil
+      timerTarget = nil
+      observationArmed = false
+      flushScheduled = false
+      let pending = entries
+      entries.removeAll()
+      for entry in pending.values {
+        entry.continuation.resume(returning: false)
+      }
+    }
+
     private func tearDownIfEmpty() {
       guard entries.isEmpty else { return }
       timer?.cancel()
@@ -275,7 +285,9 @@
       timerTarget = nil
       observationArmed = false
       flushScheduled = false
-      Self.hubs.removeValue(forKey: key)
+      if engine?.agentWaiters === self {
+        engine?.agentWaiters = nil
+      }
     }
   }
 

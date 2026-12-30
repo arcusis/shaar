@@ -107,6 +107,36 @@
       }
       #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 0)
     }
+
+    @Test func mutatingFailedTabsAloneEndsWaitImmediately() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let engine = try #require(fixture.store.engine)
+      let tab = UUID()
+      var checks = 0
+      let (ticks, tickSignal) = AsyncStream<Int>.makeStream()
+      let task = Task {
+        try await AgentPatience.wait(.seconds(10), on: engine) {
+          checks += 1
+          tickSignal.yield(checks)
+          return engine.failedTabs.contains(tab)
+        }
+      }
+      defer {
+        tickSignal.finish()
+        task.cancel()
+      }
+      // Wait until the backoff timer has fired at the 150ms ceiling (20 + 40 + 80 + 150ms),
+      // so the next scheduled timer tick is a full ~150ms away.
+      for await count in ticks where count >= 5 { break }
+      let start = ContinuousClock.now
+      engine.failedTabs.insert(tab)
+      #expect(try await task.value)
+      let elapsed = ContinuousClock.now - start
+      #expect(elapsed < .milliseconds(50))
+      #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 0)
+    }
     @Test func closingTheWindowDuringASlowLoadEndsTheWait() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

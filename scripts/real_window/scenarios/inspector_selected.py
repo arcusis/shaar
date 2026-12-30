@@ -62,13 +62,18 @@ def place(case: Case, target: dict) -> None:
 
 
 def inspector_tabs(case: Case) -> list[dict]:
-    tree = case.desktop.window_tree(case.browser.pid)
+    tree = case.desktop.tree(case.browser.pid)
     buttons = [
         node for node in walk(tree)
         if node.get("role") == "AXButton" and node.get("label") == "Inspector section"
         and node.get("frame")
     ]
     return sorted(buttons, key=lambda node: node["frame"]["x"])
+
+
+def six_inspector_tabs(case: Case) -> list[dict] | None:
+    tabs = inspector_tabs(case)
+    return tabs if len(tabs) == 6 else None
 
 
 def design_styles_search_audit_light(case: Case) -> None:
@@ -81,7 +86,7 @@ def design_styles_search_audit_light(case: Case) -> None:
     place(case, WIDE_INSPECTOR_WINDOW)
     case.look("design-wide-light")
 
-    tabs = wait_until(lambda: (found := inspector_tabs(case)) if len(found) == 6 else None, 6)
+    tabs = wait_until(lambda: six_inspector_tabs(case), 6)
     if case.check("all 6 Inspector tabs are present", bool(tabs)):
         case.desktop.click(*center(tabs[1]["frame"]))
         time.sleep(1.5)

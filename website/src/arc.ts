@@ -14,7 +14,7 @@ const dataFile = `${support}/StorableSidebar.json`;
  * release, change it here, and then set `checkedFor`. A site test compares that with the release.
  */
 export const versionLimits = {
-  checkedFor: "0.3.6",
+  checkedFor: "0.3.7",
   import: [
     "Shaar brings up to 100,000 of the newest visits of a profile. The newest come first. A very long history can take 20 minutes or more. You can browse meanwhile, but do not quit Shaar until the import is done.",
     "Shaar keeps history for one year, imported visits too. In <strong>Settings → Privacy &amp; Security</strong> you can choose three months or no limit. Older visits are deleted.",
@@ -69,18 +69,18 @@ const features = legalTable(
 const sidebar = `<h2 id="sidebar">Bring your Spaces, folders and tabs</h2>
   <p>Keep Arc installed until you have everything. <a href="https://arc.net/">Its maker says</a> that data on your own Mac stays there, and that the personal data of Arc accounts is deleted within 30 days of December 22, 2026.</p>
   <ol>
-    <li>In Shaar, choose <strong>Bookmarks → Bookmarks…</strong>, then <strong>Import… → Arc</strong>. Shaar reads the sidebar of Arc only then, and changes nothing in Arc.</li>
+    <li>In Shaar, choose <strong>File → Import from Another Browser…</strong> (or <strong>Bookmarks → Bookmarks…</strong>, then <strong>Import… → Arc</strong>). Shaar reads the sidebar of Arc only then, and changes nothing in Arc.</li>
     <li>Look at what Shaar found. Each Space has a round sign on the gate. Click a sign to see its folders and tabs. <strong>Choose Items</strong> lets you leave out a tab, a folder or a whole Space, take the open tabs too, and choose the profile in Shaar.</li>
     <li>Press <strong>Import</strong>. Nothing is copied before that. <strong>Undo Import</strong> on the next page takes everything out again.</li>
   </ol>
-  <p><strong>What comes along:</strong> Spaces with their name, icon and color, folders, pinned tabs with the names you gave them, and Favorites. The pages of a Split View arrive as separate tabs. A tab loads its page when you click it.</p>
+  <p><strong>What comes along:</strong> Spaces with their name, icon and color, folders, pinned tabs with the names you gave them, Favorites, and history from Arc. The pages of a Split View arrive as separate tabs. A tab loads its page when you click it.</p>
   <p><strong>What does not:</strong> archived tabs, Easels, Notes and Boosts.</p>
   <p>Is Arc on another Mac? Bring the file <code>${dataFile}</code> from there, or the list that Arc saves with <strong>Export Data</strong>. If this Mac has no data of Arc, Shaar asks for the file. The list has no icons, colors or profiles.</p>
   <p><strong>On macOS 27, expect one more step.</strong> macOS can keep Shaar out of the data of Arc. Shaar then says so and shows what you can do: choose the folder of Arc, or allow Shaar under <strong>System Settings → Privacy &amp; Security → Files &amp; Folders</strong>.</p>
   <p>We tried this with sample data, not with every version of Arc.</p>`;
 
 const bookmarksAndHistory = `<h2 id="bookmarks-and-history">Bring your bookmarks and history</h2>
-  <p>Arc kept most of what people saved in its sidebar, so the list of bookmarks can be short or empty. Bookmarks and history come in a step of their own:</p>
+  <p>Arc kept most of what people saved in its sidebar, so the list of bookmarks can be short or empty. History now comes along with the main Arc import; to import bookmarks or history from an Arc profile folder separately:</p>
   <ol>
     <li>In Shaar, open a Space of the profile that should get the data. Choose <strong>Bookmarks → Bookmarks…</strong>, then <strong>Import… → Bookmarks and history from Arc…</strong></li>
     <li>Press <code>⇧⌘G</code> and enter <code>${support}/User Data/Default</code>. Choose that folder. Other Arc profiles are beside it, in folders such as <code>Profile 1</code>.</li>

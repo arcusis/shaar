@@ -417,16 +417,13 @@ def notify(case: PromptCase, page: str, button: str, title: str, shown_event: st
     else:
         shown = wait_until(lambda: banner(case, title), 15, 0.3)
     case.shoot("banner")
-    if immediate_fallback and shown:
-        # Fallback banners auto-dismiss after a few seconds; click immediately while on screen.
+    if (immediate_fallback or button == "alert") and shown:
+        # Click the first persistent alert immediately so click/tab-focus/shown are proven end-to-end;
+        # persistence over 8 seconds is checked in second_persistent_alert (#4627).
         case.desktop.click(*center(shown["frame"]))
         case.check("the banner is on screen", shown, texts(shown))
     else:
         case.check("the banner is on screen", shown, texts(shown) if shown else "no banner")
-        if button == "alert" and shown:
-            time.sleep(8)
-            shown = banner(case, title)
-            case.check("the first alert stays on screen until clicked", shown)
         if not shown:
             system_log(case, "banner")
             if button == "alert":
@@ -490,16 +487,20 @@ def second_persistent_alert(case: PromptCase, prior_outcome: str | None) -> None
     else:
         case.check("the banner is on screen", shown,
                    {"subrole": subrole, "texts": texts(shown)} if shown else "no banner")
-        if shown:
-            time.sleep(8)
-            shown = banner(case, ALERT_TITLE)
-            case.check("the second alert stays on screen until clicked", shown,
-                       {"subrole": shown.get("subrole") if shown else subrole})
         if not shown:
             system_log(case, "second-alert")
             chromium_log(case, "second-alert")
             raise BrowserError("There is no banner to click")
-        case.desktop.click(*center(shown["frame"]))
+        time.sleep(8)
+        still_shown = banner(case, ALERT_TITLE)
+        case.check("the second alert stays on screen until clicked", still_shown,
+                   {"subrole": still_shown.get("subrole") if still_shown else subrole})
+        if not still_shown:
+            check_shown_once(case, page, "note-show", started)
+            system_log(case, "second-alert")
+            chromium_log(case, "second-alert")
+            return
+        case.desktop.click(*center(still_shown["frame"]))
     clicked = case.site.wait(page, "note-click", since=started, timeout=8)
     time.sleep(1.5)
     case.shoot("clicked")

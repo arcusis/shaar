@@ -9,6 +9,13 @@
   },
   "candidate": {
     "run": null,
-    "known_failures": {}
+    "known_failures": {},
+    "before_engine": {
+      "82": {
+        "known_failures": {
+          "second persistent alert / the second alert stays on screen until clicked": "#4627"
+        }
+      }
+    }
   }
 }

@@ -74,7 +74,8 @@ class FirstPersistentAlertTests(unittest.TestCase):
             notifications.notify(case, "first-alert", "alert", notifications.ALERT_TITLE,
                                  "note-show", ("first-alert", "note-click"))
         fakes["answer_question"].assert_called_once_with(case, "Shaar")
-        self.assertIn(8, sleep_calls)
+        self.assertNotIn(8, sleep_calls)
+        case.desktop.click.assert_called_once_with(1160.0, 80.0)
         case.check.assert_any_call("first persistent alert outcome", True, notifications.OUTCOME_HELPER_ALLOWED)
         case.check.assert_any_call("the site is told that the notification is shown", True, {"shown": 1, "errors": []})
         fakes["chromium_log"].assert_called_once_with(case, "first-alert")
@@ -166,6 +167,26 @@ class FirstPersistentAlertTests(unittest.TestCase):
             notifications.second_persistent_alert(case, notifications.OUTCOME_HELPER_FALLBACK)
         self.assertNotIn(8, sleep_calls)
         case.desktop.click.assert_called_once_with(1160.0, 80.0)
+        fakes["chromium_log"].assert_called_once_with(case, "second-alert")
+
+    def test_second_persistent_alert_disappearing_after_8s_records_failure_without_crashing(self):
+        case = self.make_case()
+        banner_node = {"frame": {"x": 1000, "y": 40, "width": 320, "height": 80},
+                       "subrole": "AXNotificationCenterBanner", "title": notifications.ALERT_TITLE}
+        sleep_calls = []
+        fakes = {
+            "dismiss_tips_banners": mock.Mock(return_value=0),
+            "banner": mock.Mock(side_effect=[banner_node, None]),
+            "wait_until": lambda condition, *_: condition(),
+            "system_log": mock.Mock(),
+            "chromium_log": mock.Mock(),
+        }
+        with mock.patch.multiple(notifications, **fakes), mock.patch.object(notifications.time, "sleep", sleep_calls.append):
+            notifications.second_persistent_alert(case, notifications.OUTCOME_HELPER_ALLOWED)
+        self.assertIn(8, sleep_calls)
+        case.check.assert_any_call("the second alert stays on screen until clicked", None,
+                                   {"subrole": "AXNotificationCenterBanner"})
+        case.desktop.click.assert_not_called()
         fakes["chromium_log"].assert_called_once_with(case, "second-alert")
 
 

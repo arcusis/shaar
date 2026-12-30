@@ -137,6 +137,12 @@ def popup_area(browser: Browser, name: str) -> dict | None:
     return None
 
 
+def area_text(area: dict | None) -> str:
+    if not area:
+        return ""
+    return " ".join(text_of(node) for node in walk(area))
+
+
 def find_in_area(area: dict | None, role: str, label: str | None = None) -> dict | None:
     if not area:
         return None
@@ -286,10 +292,10 @@ def run_activetab_checks(steps: Steps) -> None:
     inject = find_in_area(area, "AXButton", "Inject active tab")
     if inject:
         browser.desktop.click(*center(inject["frame"]))
-        time.sleep(0.8)
-    area = popup_area(browser, ACTIVETAB_NAME)
-    steps.check("activeTab injection succeeds on tab A",
-                area is not None and "injected-ok" in text_of(area))
+    steps.check(
+        "activeTab injection succeeds on tab A",
+        wait_until(lambda: "injected-ok" in area_text(popup_area(browser, ACTIVETAB_NAME)), 5),
+    )
 
     # Switch to tab B -> popup stays open, but injection into tab B MUST fail.
     browser.desktop.key("2", "cmd")
@@ -299,10 +305,10 @@ def run_activetab_checks(steps: Steps) -> None:
     inject = find_in_area(area, "AXButton", "Inject active tab")
     if inject:
         browser.desktop.click(*center(inject["frame"]))
-        time.sleep(0.8)
-    area = popup_area(browser, ACTIVETAB_NAME)
-    steps.check("activeTab grant from tab A does NOT leak to tab B",
-                area is not None and "injected-denied" in text_of(area))
+    steps.check(
+        "activeTab grant from tab A does NOT leak to tab B",
+        wait_until(lambda: "injected-denied" in area_text(popup_area(browser, ACTIVETAB_NAME)), 5),
+    )
     close_btn = find(browser, f"Close {ACTIVETAB_NAME} extension", "AXButton", timeout=3)
     if close_btn:
         browser.desktop.click(*center(close_btn["frame"]))

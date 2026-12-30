@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AgentTestSupport
 import Foundation
 import Testing
 
@@ -122,7 +123,9 @@ import Testing
       }
     }
     for size in sizes {
-      let line = try #require(await there.readLineAsync(limit: size + 3))
+      let line = try #require(
+        await AgentSocket.runBlocking(
+          onTimeout: { there.hangUp() }, work: { there.readLine(limit: size + 3) }))
       #expect(try JSONDecoder().decode(String.self, from: line).count == size)
     }
     try await sender.value
@@ -246,6 +249,30 @@ import Testing
       Issue.record("Expected readLineAsync to time out when no bytes are written")
     } catch let error as AgentSocketTimeoutError {
       #expect(error.description.contains("readLineAsyncFailsFastWithTheCallerNameWhenStalled"))
+    }
+  }
+
+  @Test func readLineAsyncInPreCancelledTaskThrowsCancellationWithoutCrashing() async throws {
+    let (here, there) = try pair()
+    defer {
+      here.close()
+      there.close()
+    }
+    let task = Task {
+      try await Task.sleep(for: .milliseconds(50))
+      return try await there.readLineAsync()
+    }
+    task.cancel()
+    await #expect(throws: CancellationError.self) {
+      _ = try await task.value
+    }
+    // Also exercise entering readLineAsync when Task.isCancelled is already true.
+    let immediate = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await there.readLineAsync()
+    }
+    await #expect(throws: CancellationError.self) {
+      _ = try await immediate.value
     }
   }
 

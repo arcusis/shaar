@@ -14,16 +14,23 @@ import XCTest
 /// Settings → Extensions with invented extensions and profiles. No window is on a screen.
 @MainActor final class SettingsExtensionsPaneTests: XCTestCase {
   /// The room beside the sidebar in the narrowest and in the usual Settings window.
-  private static let smallest = NSSize(width: 560, height: 560)
+  private static let smallest = NSSize(
+    width: SettingsWindowShell.minimumPageWidth, height: SettingsWindowShell.minimumSize.height)
   private static let usual = NSSize(width: 640, height: 640)
 
-  func testARowOpensWithASwitchForEveryProfile() async throws {
+  func testTheDetailsHaveASwitchForEveryProfile() async throws {
     let page = try await Page(profiles: 3, extensions: 3, shared: 1, size: Self.usual)
     defer { page.close() }
 
-    XCTAssertNil(page.view.element("settings.extensions.allProfiles"))
-    try page.toggleDetails("Example 1")
+    XCTAssertNotNil(page.view.element("settings.extensions.list"))
     XCTAssertNotNil(page.view.element("settings.extensions.allProfiles"))
+    XCTAssertNotNil(page.view.element("settings.extensions.showInToolbar"))
+    XCTAssertNotNil(page.view.element("settings.extensions.siteAccess"))
+    XCTAssertNotNil(page.view.element("settings.extensions.remove"))
+    XCTAssertEqual(
+      page.view.element("settings.extensions.privateWindows")?.text,
+      ExtensionDetails.privateWindowsStatusSummary())
+
     let second = try XCTUnwrap(page.placeSwitch("Example 1", in: "Profile 2"))
     XCTAssertTrue(second.isOn)
     page.view.press(second) { page.engine.enabled("Example 1") == [true, false, true] }
@@ -34,11 +41,23 @@ import XCTest
     }
     XCTAssertTrue(isOff)
     XCTAssertEqual(page.placeSwitch("Example 1", in: "Profile 1")?.isOn, true)
-    try page.toggleDetails("Example 1")
-    XCTAssertNil(page.placeSwitch("Example 1", in: "Profile 2"))
   }
 
-  func testOneProfileCanBeChosenAndHasItsSwitchesInTheRows() async throws {
+  func testChoosingAnotherExtensionInTheListShowsItsDetails() async throws {
+    let page = try await Page(profiles: 3, extensions: 3, shared: 1, size: Self.usual)
+    defer { page.close() }
+
+    XCTAssertNotNil(page.view.element("settings.extensions.allProfiles"))
+    XCTAssertNotNil(page.view.element("settings.extensions.useInSome"))
+    let secondRow = try XCTUnwrap(
+      page.view.element("settings.extensions.row.\(ExtensionEngine.id(1))"))
+    page.view.press(secondRow) { page.placeSwitch("Example 2", in: "Profile 1") != nil }
+    XCTAssertNotNil(page.placeSwitch("Example 2", in: "Profile 1"))
+    XCTAssertNil(page.view.element("settings.extensions.allProfiles"))
+    XCTAssertNotNil(page.view.element("settings.extensions.useInAll"))
+  }
+
+  func testOneProfileCanBeChosenAndShowsItsSwitchInDetails() async throws {
     let page = try await Page(
       profiles: 3, extensions: 2, shared: 1, size: Self.usual, isOffInSecond: true)
     defer { page.close() }
@@ -64,8 +83,6 @@ import XCTest
     XCTAssertEqual(
       page.view.element("settings.extensions.privateWindows")?.text,
       ExtensionDetails.privateWindowsStatusSummary())
-    try page.toggleDetails("Example 1")
-    XCTAssertNil(page.view.element("settings.extensions.remove"))
   }
 
   func testTheSwitchForAllProfilesChangesEveryCopy() async throws {
@@ -94,7 +111,6 @@ import XCTest
     XCTAssertFalse(page.view.has(Self.text("Only in some")))
     XCTAssertFalse(page.view.has("Profile 1"))
     XCTAssertNil(page.view.element("settings.extensions.scope"))
-    try page.toggleDetails("Example 1")
     XCTAssertNotNil(page.placeSwitch("Example 1", in: "Profile 1"))
     XCTAssertNil(page.view.element("settings.extensions.useInAll"))
   }
@@ -115,15 +131,18 @@ import XCTest
   }
 
   func testNothingReachesOverTheEdge() async throws {
-    for (profiles, extensions, shared) in [(1, 3, 0), (6, 30, 12), (10, 30, 12)] {
+    for (profiles, extensions, shared) in [(1, 1, 0), (1, 3, 0), (6, 30, 12), (10, 30, 12)] {
       for direction in [LayoutDirection.leftToRight, .rightToLeft] {
         let page = try await Page(
           profiles: profiles, extensions: extensions, shared: shared, size: Self.smallest,
           direction: direction)
         defer { page.close() }
-        try page.toggleDetails("Example 1")
-        XCTAssertNotNil(page.view.element("settings.extensions.remove"))
-        XCTAssertNotNil(page.view.element("settings.extensions.add"))
+        for name in ["settings.extensions.remove", "settings.extensions.add"] {
+          let button = try XCTUnwrap(page.view.element(name), "\(name), \(profiles) profiles")
+          XCTAssertTrue(
+            page.view.host.bounds.insetBy(dx: -1, dy: -1).contains(button.frame),
+            "\(name) at \(button.frame), \(profiles) profiles, \(direction)")
+        }
         let edges = page.view.host.bounds
         for element in page.view.elements where !element.text.isEmpty {
           XCTAssertTrue(
@@ -141,14 +160,15 @@ import XCTest
       isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let isRightToLeft = BrowserLanguage.currentLaunchLanguage.isRightToLeft
-    for (profiles, extensions, shared) in [(1, 3, 0), (6, 30, 12), (10, 30, 12)] {
+    for (profiles, extensions, shared) in [
+      (1, 1, 0), (1, 3, 0), (1, 30, 0), (6, 1, 1), (6, 3, 1), (6, 30, 12),
+    ] {
       for appearance in [NSAppearance.Name.aqua, .darkAqua] {
         let page = try await Page(
           profiles: profiles, extensions: extensions, shared: shared, size: Self.usual,
           direction: isRightToLeft ? .rightToLeft : .leftToRight, appearance: appearance,
           isOffInSecond: profiles > 1)
         defer { page.close() }
-        try page.toggleDetails("Example 1")
         let picture = try VisualCapture.bitmap(of: page.view.host)
         let name = "\(extensions)x\(profiles)-\(appearance == .aqua ? "light" : "dark").png"
         try XCTUnwrap(picture.representation(using: .png, properties: [:]))
@@ -198,7 +218,7 @@ import XCTest
     _ = await settles {
       extensions == 0
         ? view.has(SettingsL10n.string("No Extensions"))
-        : details("Example 1") != nil
+        : view.element("settings.extensions.remove") != nil
           && state.extensionManagers.allSatisfy { !$0.extensions.isEmpty }
     }
   }
@@ -212,12 +232,6 @@ import XCTest
     let label = InstalledExtensionAccessibility.switchLabel(
       extensionName: name, profileName: profile)
     return view.elements.first { $0.text == label }
-  }
-
-  func toggleDetails(_ name: String) throws { view.press(try XCTUnwrap(details(name))) }
-
-  private func details(_ name: String) -> UnseenPage.Element? {
-    view.elements.first { $0.text == SettingsL10n.format("Details for %@", .string(name)) }
   }
 
   /// The answers of the engine arrive between the steps of a test, not while it waits in one.

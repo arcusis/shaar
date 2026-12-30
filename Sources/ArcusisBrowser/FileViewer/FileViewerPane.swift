@@ -23,6 +23,7 @@ struct FileViewerPaneHost: View {
     let spaceTint = engine.store?.session.selectedSpace.themeColor
     FileViewerPaneContainer(
       controller: engine.fileViewerPane,
+      paneWidth: width,
       layoutDirection: layoutDirection,
       locale: locale,
       colorScheme: colorScheme,
@@ -34,6 +35,7 @@ struct FileViewerPaneHost: View {
 
 private struct FileViewerPaneContainer: NSViewRepresentable {
   let controller: FileViewerPaneController
+  let paneWidth: CGFloat
   let layoutDirection: LayoutDirection
   let locale: Locale
   let colorScheme: ColorScheme
@@ -42,6 +44,7 @@ private struct FileViewerPaneContainer: NSViewRepresentable {
   func makeNSView(context: Context) -> FileViewerPaneHostView {
     let container = FileViewerPaneHostView(
       controller: controller,
+      paneWidth: paneWidth,
       layoutDirection: layoutDirection,
       locale: locale,
       colorScheme: colorScheme,
@@ -55,6 +58,7 @@ private struct FileViewerPaneContainer: NSViewRepresentable {
     controller.hostView = container
     container.update(
       controller: controller,
+      paneWidth: paneWidth,
       layoutDirection: layoutDirection,
       locale: locale,
       colorScheme: colorScheme,
@@ -73,6 +77,7 @@ private final class FileViewerPaneHostView: NSView {
 
   init(
     controller: FileViewerPaneController,
+    paneWidth: CGFloat,
     layoutDirection: LayoutDirection,
     locale: Locale,
     colorScheme: ColorScheme,
@@ -82,6 +87,7 @@ private final class FileViewerPaneHostView: NSView {
     self.hostingView = NSHostingView(
       rootView: Self.makeRootView(
         controller: controller,
+        paneWidth: paneWidth,
         layoutDirection: layoutDirection,
         locale: locale,
         colorScheme: colorScheme,
@@ -100,6 +106,7 @@ private final class FileViewerPaneHostView: NSView {
 
   func update(
     controller: FileViewerPaneController,
+    paneWidth: CGFloat,
     layoutDirection: LayoutDirection,
     locale: Locale,
     colorScheme: ColorScheme,
@@ -109,6 +116,7 @@ private final class FileViewerPaneHostView: NSView {
     applyLayoutDirection(layoutDirection)
     hostingView.rootView = Self.makeRootView(
       controller: controller,
+      paneWidth: paneWidth,
       layoutDirection: layoutDirection,
       locale: locale,
       colorScheme: colorScheme,
@@ -129,12 +137,13 @@ private final class FileViewerPaneHostView: NSView {
 
   private static func makeRootView(
     controller: FileViewerPaneController,
+    paneWidth: CGFloat,
     layoutDirection: LayoutDirection,
     locale: Locale,
     colorScheme: ColorScheme,
     tintColor: Color?
   ) -> AnyView {
-    let base = FileViewerPane(controller: controller)
+    let base = FileViewerPane(controller: controller, paneWidth: paneWidth)
       .environment(\.layoutDirection, layoutDirection)
       .environment(\.locale, locale)
       .environment(\.colorScheme, colorScheme)
@@ -160,10 +169,12 @@ private final class FileViewerPaneHostView: NSView {
 /// pair of prev/next arrows in the bottom bar and a draggable trailing resize handle.
 struct FileViewerPane: View {
   @Bindable var controller: FileViewerPaneController
+  var paneWidth: CGFloat = FileViewerPaneLayout.defaultWidth
   @Environment(\.layoutDirection) private var layoutDirection
   @Environment(\.colorScheme) private var colorScheme
   @FocusState private var isPaneFocused: Bool
   @State private var dragStartWidth: CGFloat?
+  @State private var shareTrigger: UInt64 = 0
 
   var body: some View {
     HStack(spacing: 0) {
@@ -231,27 +242,27 @@ struct FileViewerPane: View {
   private var headerBar: some View {
     HStack(spacing: 10) {
       if let item = controller.currentItem {
-        Image(nsImage: fileIcon(for: item))
-          .resizable()
-          .scaledToFit()
-          .frame(width: 24, height: 24)
-          .padding(4)
-          .background(
-            Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7)
-          )
-          .accessibilityHidden(true)
+        if paneWidth >= 380 {
+          Image(nsImage: fileIcon(for: item))
+            .resizable()
+            .scaledToFit()
+            .frame(width: 24, height: 24)
+            .padding(4)
+            .background(
+              Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7)
+            )
+            .accessibilityHidden(true)
+        }
 
         VStack(alignment: .leading, spacing: 1) {
           Text(item.filename)
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
             .truncationMode(.middle)
-          Text(metadataSubtitle(for: item))
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+          metadataSubtitleView(for: item)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutPriority(1)
       } else {
         Spacer()
       }
@@ -270,7 +281,15 @@ struct FileViewerPane: View {
           action: { controller.showCurrentInFinder() }
         )
         if let url = controller.state.resolution?.url ?? controller.currentItem?.url {
-          FileViewerShareButton(url: url, help: PanelsL10n.string("Share"))
+          headerIconButton(
+            symbol: "square.and.arrow.up",
+            help: PanelsL10n.string("Share"),
+            action: { shareTrigger &+= 1 }
+          )
+          .background(
+            FileViewerShareAnchor(url: url, trigger: shareTrigger)
+              .allowsHitTesting(false)
+          )
         }
       }
 
@@ -296,6 +315,7 @@ struct FileViewerPane: View {
     Button(action: action) {
       Image(systemName: symbol)
         .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.primary)
         .frame(width: 28, height: 28)
         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
         .contentShape(RoundedRectangle(cornerRadius: 7))
@@ -303,6 +323,43 @@ struct FileViewerPane: View {
     .buttonStyle(.plain)
     .help(help)
     .accessibilityLabel(help)
+  }
+
+  @ViewBuilder
+  private func metadataSubtitleView(for item: FileViewerItem) -> some View {
+    let variants = metadataSubtitleVariants(for: item)
+    if !variants.isEmpty {
+      ViewThatFits(in: .horizontal) {
+        ForEach(variants, id: \.self) { text in
+          Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+      }
+    }
+  }
+
+  private func metadataSubtitleVariants(for item: FileViewerItem) -> [String] {
+    let ext = item.url.pathExtension.uppercased()
+    let sizeText: String? =
+      if let size = controller.state.resolution?.byteCount ?? item.fileSize, size >= 0 {
+        ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+      } else {
+        nil
+      }
+    let dateText = item.date.map { LibraryDownloadQuery.relativeDay($0) }
+
+    var candidates: [[String]] = []
+    let full = [ext.isEmpty ? nil : ext, sizeText, dateText].compactMap { $0 }
+    if !full.isEmpty { candidates.append(full) }
+    let medium = [ext.isEmpty ? nil : ext, sizeText].compactMap { $0 }
+    if !medium.isEmpty { candidates.append(medium) }
+    if !ext.isEmpty { candidates.append([ext]) }
+
+    var seen = Set<String>()
+    return candidates.map { $0.joined(separator: " · ") }.filter { seen.insert($0).inserted }
   }
 
   // MARK: - Banners
@@ -375,6 +432,7 @@ struct FileViewerPane: View {
       Spacer(minLength: 4)
       Button(actionTitle, action: action)
         .buttonStyle(.bordered)
+        .foregroundStyle(.primary)
         .controlSize(.small)
       if let onDismiss {
         Button {
@@ -475,6 +533,7 @@ struct FileViewerPane: View {
               controller.openCurrentInDefaultApp()
             }
             .buttonStyle(.bordered)
+            .foregroundStyle(.primary)
           default:
             Button(openInAppTitle(for: resolution)) {
               controller.openCurrentInDefaultApp()
@@ -484,6 +543,7 @@ struct FileViewerPane: View {
               controller.showCurrentInFinder()
             }
             .buttonStyle(.bordered)
+            .foregroundStyle(.primary)
           }
         }
       }
@@ -524,6 +584,7 @@ struct FileViewerPane: View {
             controller.openCurrentInDefaultApp()
           }
           .buttonStyle(.bordered)
+          .foregroundStyle(.primary)
         }
       }
       .padding(28)
@@ -582,6 +643,7 @@ struct FileViewerPane: View {
           controller.openCurrentInDefaultApp()
         }
         .buttonStyle(.bordered)
+        .foregroundStyle(.primary)
         .controlSize(.small)
       }
     }
@@ -638,19 +700,6 @@ struct FileViewerPane: View {
       return PanelsL10n.format("Open in %@", .string(appName))
     }
     return PanelsL10n.string("Open in default app")
-  }
-
-  private func metadataSubtitle(for item: FileViewerItem) -> String {
-    var parts: [String] = []
-    let ext = item.url.pathExtension.uppercased()
-    if !ext.isEmpty { parts.append(ext) }
-    if let size = controller.state.resolution?.byteCount ?? item.fileSize, size >= 0 {
-      parts.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
-    }
-    if let date = item.date {
-      parts.append(LibraryDownloadQuery.relativeDay(date))
-    }
-    return parts.joined(separator: " · ")
   }
 
   private func messageTitle(for resolution: FileViewerResolution) -> String {
@@ -765,49 +814,32 @@ struct FileViewerQuickLookView: NSViewRepresentable {
   }
 }
 
-// MARK: - Share Button (NSSharingServicePicker)
+// MARK: - Share Anchor (NSSharingServicePicker)
 
-private struct FileViewerShareButton: NSViewRepresentable {
+private struct FileViewerShareAnchor: NSViewRepresentable {
   let url: URL
-  let help: String
+  let trigger: UInt64
 
-  func makeNSView(context: Context) -> NSButton {
-    let button = NSButton()
-    button.bezelStyle = .regularSquare
-    button.isBordered = false
-    button.image = NSImage(
-      systemSymbolName: "square.and.arrow.up", accessibilityDescription: help)
-    button.toolTip = help
-    button.target = context.coordinator
-    button.action = #selector(Coordinator.share(_:))
-    button.wantsLayer = true
-    button.layer?.cornerRadius = 7
-    button.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
-    button.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      button.widthAnchor.constraint(equalToConstant: 28),
-      button.heightAnchor.constraint(equalToConstant: 28),
-    ])
-    return button
+  func makeNSView(context: Context) -> NSView {
+    let view = NSView()
+    view.isHidden = false
+    return view
   }
 
-  func updateNSView(_ button: NSButton, context: Context) {
-    context.coordinator.url = url
-    button.toolTip = help
-    button.setAccessibilityLabel(help)
+  func updateNSView(_ view: NSView, context: Context) {
+    guard context.coordinator.lastTrigger != trigger else { return }
+    context.coordinator.lastTrigger = trigger
+    guard trigger > 0, view.window != nil else { return }
+    let picker = NSSharingServicePicker(items: [url])
+    picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
   }
 
-  func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+  func makeCoordinator() -> Coordinator { Coordinator(lastTrigger: trigger) }
 
   @MainActor
-  final class Coordinator: NSObject {
-    var url: URL
+  final class Coordinator {
+    var lastTrigger: UInt64
 
-    init(url: URL) { self.url = url }
-
-    @objc func share(_ sender: NSButton) {
-      let picker = NSSharingServicePicker(items: [url])
-      picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-    }
+    init(lastTrigger: UInt64) { self.lastTrigger = lastTrigger }
   }
 }

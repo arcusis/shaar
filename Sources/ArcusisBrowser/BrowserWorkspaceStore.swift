@@ -28,10 +28,13 @@ final class BrowserWorkspaceStore {
   @ObservationIgnored private var spotlight: ShaarSpotlightIndexer?
   @ObservationIgnored private let faviconCache: FaviconCache?
   @ObservationIgnored let closedTabArchive: ClosedTabArchive?
-  /// The window that Reopen Last Closed Window brings back.
-  @ObservationIgnored private(set) var lastClosedWindow: WorkspaceWindow?
+  /// Up to 5 recently closed regular windows, newest first.
+  @ObservationIgnored private(set) var closedWindows: [WorkspaceWindow] = []
+  /// The newest window that Reopen Last Closed Window brings back.
+  var lastClosedWindow: WorkspaceWindow? { closedWindows.first }
   /// None for a window from before the start.
   @ObservationIgnored private(set) var lastClosedAt: ContinuousClock.Instant?
+  @ObservationIgnored private var dismissedDropID: String?
   @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
   @ObservationIgnored private var cachedRecoverableBackup: WorkspaceFile.SessionBackup?
   @ObservationIgnored private var recoverableBackupNeedsRefresh = false
@@ -45,7 +48,8 @@ final class BrowserWorkspaceStore {
     self.file = file
     self.faviconCache = faviconCache
     self.closedTabArchive = closedTabArchive
-    lastClosedWindow = file?.loadLastClosedWindow()
+    closedWindows = file?.loadLastClosedWindows() ?? []
+    dismissedDropID = file?.loadDismissedDropID()
     workspace = try BrowserWorkspace(session: initialSession)
     var isNew = true
     do {
@@ -65,10 +69,8 @@ final class BrowserWorkspaceStore {
       previousExitWasUnclean = file?.markSessionActive() ?? false
       historyImportWasInterrupted = file?.hasPendingHistoryImport ?? false
     }
-    if maySave, previousExitWasUnclean || workspace.totalTabCount == 0 {
-      let candidate = file?.bestRecoverableBackup(comparedTo: workspace)
-      recoverableSessionBackup = candidate
-      cachedRecoverableBackup = candidate
+    if maySave {
+      evaluateLaunchRecoveryBanner()
     } else if file != nil {
       scheduleRecoverableBackupRefresh()
     }
@@ -140,21 +142,84 @@ final class BrowserWorkspaceStore {
     file?.markCleanShutdown()
   }
 
-  /// Keeps a closed window for Reopen Last Closed Window, and its tabs among the closed tabs,
-  /// because the next closed window takes its place. One that was closed before it does not, also if
-  /// its pages ended later.
+  /// Keeps up to `WorkspaceFile.maxClosedWindows` closed regular windows (newest first) for
+  /// Reopen Last Closed Window, and records their tabs in the closed-tab archive. Empty or
+  /// pinned-only windows are never recorded and never replace saved windows.
   func recordClosedWindow(_ window: WorkspaceWindow, closedAt: ContinuousClock.Instant = .now) {
+    guard !window.tabsOfItsOwn.isEmpty else { return }
     if maySave { closedTabArchive?.record(window.tabsOfItsOwn) }
-    if let lastClosedAt, lastClosedAt > closedAt { return }
-    lastClosedAt = closedAt
-    saveLastClosedWindow(window)
+    var updated = closedWindows.filter { $0.id != window.id }
+    if let lastClosedAt, lastClosedAt > closedAt {
+      let insertIndex = updated.isEmpty ? 0 : 1
+      updated.insert(window, at: insertIndex)
+    } else {
+      lastClosedAt = closedAt
+      updated.insert(window, at: 0)
+    }
+    saveLastClosedWindows(updated)
+  }
+
+  /// Removes and returns the newest closed regular window.
+  @discardableResult
+  func popLastClosedWindow() -> WorkspaceWindow? {
+    guard !closedWindows.isEmpty else { return nil }
+    let newest = closedWindows.removeFirst()
+    if closedWindows.isEmpty { lastClosedAt = nil }
+    if maySave { file?.saveLastClosedWindows(closedWindows) }
+    return newest
+  }
+
+  func saveLastClosedWindows(_ windows: [WorkspaceWindow]) {
+    let nonEmpty = Array(
+      windows.filter { !$0.tabsOfItsOwn.isEmpty }.prefix(WorkspaceFile.maxClosedWindows))
+    closedWindows = nonEmpty
+    if nonEmpty.isEmpty { lastClosedAt = nil }
+    guard maySave else { return }
+    file?.saveLastClosedWindows(nonEmpty)
   }
 
   func saveLastClosedWindow(_ window: WorkspaceWindow?) {
-    lastClosedWindow = window
-    if window == nil { lastClosedAt = nil }
+    guard let window else {
+      saveLastClosedWindows([])
+      return
+    }
+    guard !window.tabsOfItsOwn.isEmpty else { return }
+    saveLastClosedWindows([window])
+  }
+
+  /// Re-evaluates whether the visible session recovery banner should be shown after launch
+  /// (for example, after auto-restoring the last closed window).
+  func reconcileRecoveryBannerAfterLaunch() {
     guard maySave else { return }
-    file?.saveLastClosedWindow(window)
+    evaluateLaunchRecoveryBanner()
+    syncRecoveryBannerToStores()
+  }
+
+  private func evaluateLaunchRecoveryBanner() {
+    guard let file else {
+      recoverableSessionBackup = nil
+      return
+    }
+    let closedTimestamps =
+      closedTabArchive?.closedTimestamps(
+        since: Date().addingTimeInterval(-WorkspaceFile.protectedBackupRetention)) ?? [:]
+    if let sharpDrop = file.sharpDropRecoverableBackup(
+      comparedTo: workspace, closedTabTimestamps: closedTimestamps, dismissedID: dismissedDropID)
+    {
+      recoverableSessionBackup = sharpDrop
+      cachedRecoverableBackup = sharpDrop
+      return
+    }
+    if previousExitWasUnclean,
+      let crashCandidate = file.bestRecoverableBackup(comparedTo: workspace),
+      crashCandidate.id != dismissedDropID
+    {
+      recoverableSessionBackup = crashCandidate
+      cachedRecoverableBackup = crashCandidate
+      return
+    }
+    recoverableSessionBackup = nil
+    scheduleRecoverableBackupRefresh()
   }
 
   func latestRecoverableBackup() -> WorkspaceFile.SessionBackup? {
@@ -214,8 +279,13 @@ final class BrowserWorkspaceStore {
     var opened = 0
     defer {
       if opened > 0 {
+        if maySave { file?.removeProtectedBackup(id: backup.id) }
+        if dismissedDropID == backup.id {
+          dismissedDropID = nil
+          if maySave { file?.saveDismissedDropID(nil) }
+        }
         if cachedRecoverableBackup?.id == backup.id { cachedRecoverableBackup = nil }
-        dismissSessionRecovery()
+        clearSessionRecoveryBanner()
         persistSnapshot()
         scheduleRecoverableBackupRefresh()
       }
@@ -227,6 +297,14 @@ final class BrowserWorkspaceStore {
   }
 
   func dismissSessionRecovery() {
+    if let id = recoverableSessionBackup?.id {
+      dismissedDropID = id
+      if maySave { file?.saveDismissedDropID(id) }
+    }
+    clearSessionRecoveryBanner()
+  }
+
+  private func clearSessionRecoveryBanner() {
     recoverableBackupNeedsBannerUpdate = false
     recoverableSessionBackup = nil
     syncRecoveryBannerToStores()
@@ -388,7 +466,7 @@ final class BrowserWorkspaceStore {
   func forgetDeletedProfile(_ id: UUID) async throws {
     guard maySave else { return }
     let copies = await updateSavedCopies(
-      lastWindow: lastClosedWindow?.withoutProfile(id),
+      lastWindows: closedWindows.compactMap { $0.withoutProfile(id) },
       archive: { try await $0.remove(profileID: id) },
       copies: { workspace in
         guard workspace.catalog.profiles.contains(where: { $0.id == id }) else { return }
@@ -401,13 +479,15 @@ final class BrowserWorkspaceStore {
   /// its older copies. The session file of the first versions is deleted.
   /// Each place is tried even if another fails; false says that something is left.
   private func updateSavedCopies(
-    lastWindow: WorkspaceWindow?,
+    lastWindows: [WorkspaceWindow],
     archive removeFromArchive: @escaping (ClosedTabArchive) async throws -> Void,
     copies change: @escaping @Sendable (inout BrowserWorkspace) throws -> Void
   ) async -> Bool {
-    saveLastClosedWindow(lastWindow)
+    saveLastClosedWindows(lastWindows)
     guard maySave else { return true }
-    let window = file.map { $0.loadLastClosedWindow() == lastWindow } ?? true
+    let expected = Array(
+      lastWindows.filter { !$0.tabsOfItsOwn.isEmpty }.prefix(WorkspaceFile.maxClosedWindows))
+    let window = file.map { $0.loadLastClosedWindows() == expected } ?? true
     let archive = await succeeds {
       if let archive = self.closedTabArchive { try await removeFromArchive(archive) }
     }
@@ -509,7 +589,9 @@ final class BrowserWorkspaceStore {
     where isForgotten: @escaping @Sendable (BrowserTab, UUID) -> Bool
   ) async throws {
     let removed = await updateSavedCopies(
-      lastWindow: lastClosedWindow?.forgettingPages(in: workspace.catalog, where: isForgotten),
+      lastWindows: closedWindows.compactMap {
+        $0.forgettingPages(in: workspace.catalog, where: isForgotten)
+      },
       archive: removeFromArchive,
       copies: { workspace in
         workspace.forgetPages { !offered.contains($0.id) && isForgotten($0, $1) }
@@ -529,10 +611,10 @@ final class BrowserWorkspaceStore {
     guard !old.isEmpty else { return }
     workspace.forgetClosedTabs(old)
     saveAndBroadcast()
-    let window = lastClosedWindow?.forgettingPages(in: workspace.catalog) { tab, _ in
-      old.contains(tab.id)
+    let windows = closedWindows.compactMap { window in
+      window.forgettingPages(in: workspace.catalog) { tab, _ in old.contains(tab.id) }
     }
-    if window != lastClosedWindow { saveLastClosedWindow(window) }
+    if windows != closedWindows { saveLastClosedWindows(windows) }
     try await closedTabArchive.removeNow(old)
   }
 

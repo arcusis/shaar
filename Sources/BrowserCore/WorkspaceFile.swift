@@ -11,6 +11,23 @@ extension BrowserWorkspace {
       total + window.session.spaces.reduce(0) { $0 + $1.tabs.count }
     }
   }
+
+  /// Number of ordinary (non-pinned) tabs across all spaces in all windows.
+  public var ordinaryTabCount: Int {
+    windows.reduce(0) { total, window in
+      total + window.session.spaces.reduce(0) { $0 + $1.tabs.filter { !$0.isPinned }.count }
+    }
+  }
+
+  /// Identifiers of all ordinary (non-pinned) tabs across all spaces in all windows.
+  public var ordinaryTabIDs: Set<UUID> {
+    Set(
+      windows.flatMap { window in
+        window.session.spaces.flatMap { space in
+          space.tabs.filter { !$0.isPinned }.map(\.id)
+        }
+      })
+  }
 }
 
 /// A single writer owns this file. The legacy session is read only when no workspace exists.
@@ -37,12 +54,15 @@ public struct WorkspaceFile: Sendable {
   }
 
   public static let maxRollingBackups = 20
+  public static let maxClosedWindows = 5
+  public static let sharpDropMinTabs = 5
+  public static let protectedBackupRetention: TimeInterval = 7 * 24 * 3600
   public static let defaultBackupInterval: TimeInterval = 120
   public static let tabChangeBackupCooldown: TimeInterval = 15
   /// Forced backups this close together with the same window and tab counts are one event, such
   /// as each window closing during quit.
   public static let repeatBackupInterval: TimeInterval = 0.5
-  /// How long a backup can be offered for recovery; older backups are deleted.
+  /// How long a rolling backup can be offered for recovery; older rolling backups are deleted.
   public static let recoveryWindow: TimeInterval = 24 * 3600
 
   public let url: URL
@@ -56,6 +76,16 @@ public struct WorkspaceFile: Sendable {
   public var backupsDirectoryURL: URL {
     url.deletingLastPathComponent().appending(
       path: "workspace-backups", directoryHint: .isDirectory)
+  }
+
+  /// Pre-drop backups protected for 7 days outside the 20-entry rolling backup ring.
+  public var protectedBackupsDirectoryURL: URL {
+    url.deletingLastPathComponent().appending(
+      path: "workspace-backups-protected", directoryHint: .isDirectory)
+  }
+
+  public var dismissedDropURL: URL {
+    url.deletingLastPathComponent().appending(path: "dismissed-session-drop.txt")
   }
 
   public var sessionActiveMarkerURL: URL {
@@ -125,45 +155,95 @@ public struct WorkspaceFile: Sendable {
     try? FileManager.default.removeItem(at: sessionActiveMarkerURL)
   }
 
-  /// Persists the most recently closed window so Reopen Last Closed Window survives restarts.
-  public func saveLastClosedWindow(_ window: WorkspaceWindow?) {
+  /// Persists up to `maxClosedWindows` closed regular windows (newest first). Empty/pinned-only
+  /// windows are never saved.
+  public func saveLastClosedWindows(_ windows: [WorkspaceWindow]) {
     let fm = FileManager.default
     DurableFileWriter.removeStaleTemporaryFiles(of: lastClosedWindowURL)
-    guard let window else {
+    let nonEmpty = Array(windows.filter { !$0.tabsOfItsOwn.isEmpty }.prefix(Self.maxClosedWindows))
+    guard !nonEmpty.isEmpty else {
       try? fm.removeItem(at: lastClosedWindowURL)
       return
     }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    guard let data = try? encoder.encode(window) else { return }
+    guard let data = try? encoder.encode(nonEmpty) else { return }
     let directory = lastClosedWindowURL.deletingLastPathComponent()
     try? fm.createDirectory(
       at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     try? DurableFileWriter.writeAtomically(data, to: lastClosedWindowURL)
   }
 
-  /// Loads the persisted last-closed window if present and valid.
+  /// Loads persisted closed windows (newest first). Accepts both the current array format and the
+  /// 0.3.7 single-window object format.
+  public func loadLastClosedWindows() -> [WorkspaceWindow] {
+    guard let data = try? Data(contentsOf: lastClosedWindowURL) else { return [] }
+    let decoder = JSONDecoder()
+    let decoded: [WorkspaceWindow]
+    if let list = try? decoder.decode([WorkspaceWindow].self, from: data) {
+      decoded = list
+    } else if let single = try? decoder.decode(WorkspaceWindow.self, from: data) {
+      decoded = [single]
+    } else {
+      return []
+    }
+    return Array(
+      decoded.filter { window in
+        (try? window.session.validate()) != nil && !window.tabsOfItsOwn.isEmpty
+      }.prefix(Self.maxClosedWindows))
+  }
+
+  /// Single-window convenience wrapper. An empty/pinned-only window never replaces a saved record.
+  public func saveLastClosedWindow(_ window: WorkspaceWindow?) {
+    guard let window else {
+      saveLastClosedWindows([])
+      return
+    }
+    guard !window.tabsOfItsOwn.isEmpty else { return }
+    saveLastClosedWindows([window])
+  }
+
+  /// Loads the newest persisted last-closed window if present and valid.
   public func loadLastClosedWindow() -> WorkspaceWindow? {
-    guard let data = try? Data(contentsOf: lastClosedWindowURL),
-      let window = try? JSONDecoder().decode(WorkspaceWindow.self, from: data),
-      (try? window.session.validate()) != nil
-    else { return nil }
-    return window
+    loadLastClosedWindows().first
+  }
+
+  public func loadDismissedDropID() -> String? {
+    guard let text = try? String(contentsOf: dismissedDropURL, encoding: .utf8) else { return nil }
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+  }
+
+  public func saveDismissedDropID(_ id: String?) {
+    let fm = FileManager.default
+    DurableFileWriter.removeStaleTemporaryFiles(of: dismissedDropURL)
+    guard let id, !id.isEmpty else {
+      try? fm.removeItem(at: dismissedDropURL)
+      return
+    }
+    let directory = dismissedDropURL.deletingLastPathComponent()
+    try? fm.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try? DurableFileWriter.writeAtomically(Data((id + "\n").utf8), to: dismissedDropURL)
   }
 
   /// Lists all rolling backups sorted newest-first.
   public func listBackups() -> [SessionBackup] {
-    let fm = FileManager.default
-    guard let names = try? fm.contentsOfDirectory(atPath: backupsDirectoryURL.path) else {
-      return []
-    }
-    return
-      names
-      .compactMap { parseBackup(name: $0) }
-      .sorted { $0.timestamp > $1.timestamp }
+    listBackups(in: backupsDirectoryURL)
   }
 
-  /// Decodes and validates a specific rolling backup.
+  /// Lists protected pre-drop backups within the 7-day retention window, sorted newest-first.
+  public func listProtectedBackups(now: Date = Date()) -> [SessionBackup] {
+    let cutoff = now.addingTimeInterval(-Self.protectedBackupRetention)
+    return listBackups(in: protectedBackupsDirectoryURL).filter { $0.timestamp >= cutoff }
+  }
+
+  /// Removes a protected pre-drop backup once it has been restored.
+  public func removeProtectedBackup(id: String) {
+    try? FileManager.default.removeItem(at: protectedBackupsDirectoryURL.appending(path: id))
+  }
+
+  /// Decodes and validates a specific backup.
   public func loadBackup(at backupURL: URL) throws -> BrowserWorkspace {
     let data = try Data(contentsOf: backupURL)
     let workspace = try JSONDecoder().decode(BrowserWorkspace.self, from: data)
@@ -171,95 +251,136 @@ public struct WorkspaceFile: Sendable {
     return workspace
   }
 
-  /// Returns the recent backup with the most unrestored tabs that also had strictly more open
-  /// tabs than `current`; the newest wins a tie.
+  /// Whether a drop from `before` ordinary tabs to `after` ordinary tabs is a sharp drop
+  /// (>= 5 ordinary tabs AND >= 20% of `before`).
+  public static func isSharpDrop(from before: Int, to after: Int) -> Bool {
+    let dropped = before - after
+    return before > 0 && dropped >= sharpDropMinTabs && dropped * 5 >= before
+  }
+
+  /// Returns the newest recoverable backup that has strictly more open tabs than `current` and at
+  /// least one unrestored tab. Checks both rolling backups (within `maxAge`) and 7-day protected
+  /// pre-drop backups.
   public func bestRecoverableBackup(
     comparedTo current: BrowserWorkspace, maxAge: TimeInterval = recoveryWindow, now: Date = Date()
   ) -> SessionBackup? {
     let currentTabs = current.totalTabCount
-    let cutoff = now.addingTimeInterval(-maxAge)
-    let candidates =
-      listBackups()
-      .filter { $0.timestamp >= cutoff && $0.tabCount > currentTabs }
-      .sorted { lhs, rhs in
-        if lhs.tabCount != rhs.tabCount { return lhs.tabCount > rhs.tabCount }
-        return lhs.timestamp > rhs.timestamp
-      }
-      .prefix(Self.maxRollingBackups)
-    var best: (backup: SessionBackup, unrestored: Int)?
+    let candidates = combinedBackups(maxAge: maxAge, now: now)
+      .filter { $0.tabCount > currentTabs }
     for backup in candidates {
-      // Because tabCount >= restorableTabCount, no remaining candidate can beat best.
-      if let currentBest = best {
-        if backup.tabCount < currentBest.unrestored
-          || (backup.tabCount == currentBest.unrestored
-            && backup.timestamp <= currentBest.backup.timestamp)
-        {
-          break
-        }
-      }
       guard let workspace = try? loadBackup(at: backup.url) else { continue }
       let unrestored = current.unrestoredTabCount(in: workspace)
       guard unrestored > 0 else { continue }
-      if let currentBest = best {
-        if unrestored > currentBest.unrestored
-          || (unrestored == currentBest.unrestored
-            && backup.timestamp > currentBest.backup.timestamp)
+      return SessionBackup(
+        id: backup.id, url: backup.url, timestamp: backup.timestamp,
+        windowCount: backup.windowCount, tabCount: backup.tabCount,
+        restorableTabCount: unrestored)
+    }
+    return nil
+  }
+
+  /// Finds the last sharp drop (>= 5 ordinary tabs AND >= 20%) between consecutive states, where
+  /// the missing tabs were not closed one by one, and returns the state directly before that drop.
+  /// Returns nil if no sharp drop occurred or if that exact drop was already dismissed.
+  public func sharpDropRecoverableBackup(
+    comparedTo current: BrowserWorkspace,
+    closedTabTimestamps: [UUID: Date] = [:],
+    dismissedID: String? = nil,
+    now: Date = Date()
+  ) -> SessionBackup? {
+    let backups = combinedBackups(maxAge: Self.recoveryWindow, now: now)
+    guard !backups.isEmpty else { return nil }
+    let individuallyClosed = Self.individuallyClosedTabIDs(from: closedTabTimestamps)
+    let currentOrdinaryIDs = current.ordinaryTabIDs
+
+    var newerWorkspace = current
+    for backup in backups {
+      guard let olderWorkspace = try? loadBackup(at: backup.url) else { continue }
+      let beforeOrdinary = olderWorkspace.ordinaryTabCount
+      let afterOrdinary = newerWorkspace.ordinaryTabCount
+      if Self.isSharpDrop(from: beforeOrdinary, to: afterOrdinary) {
+        let missingIDs = olderWorkspace.ordinaryTabIDs.subtracting(currentOrdinaryIDs)
+        let unexpectedMissing = missingIDs.subtracting(individuallyClosed)
+        if Self.isSharpDrop(
+          from: beforeOrdinary, to: beforeOrdinary - unexpectedMissing.count)
         {
-          best = (backup, unrestored)
+          if backup.id == dismissedID { return nil }
+          let unrestored = current.unrestoredTabCount(in: olderWorkspace)
+          if unrestored > 0 {
+            return SessionBackup(
+              id: backup.id, url: backup.url, timestamp: backup.timestamp,
+              windowCount: backup.windowCount, tabCount: backup.tabCount,
+              restorableTabCount: unrestored)
+          }
         }
-      } else {
-        best = (backup, unrestored)
+      }
+      newerWorkspace = olderWorkspace
+    }
+    return nil
+  }
+
+  /// Tabs in `closedTabTimestamps` that were closed one by one rather than in a single bulk batch
+  /// of `>= sharpDropMinTabs` tabs sharing the same timestamp (within 50ms).
+  static func individuallyClosedTabIDs(from timestamps: [UUID: Date]) -> Set<UUID> {
+    guard !timestamps.isEmpty else { return [] }
+    let sorted = timestamps.sorted { $0.value < $1.value }
+    var bulkIDs = Set<UUID>()
+    var batchStart = 0
+    for index in 1...sorted.count {
+      let split =
+        index == sorted.count
+        || sorted[index].value.timeIntervalSince(sorted[batchStart].value) > 0.05
+      if split {
+        if index - batchStart >= sharpDropMinTabs {
+          for item in sorted[batchStart..<index] { bulkIDs.insert(item.key) }
+        }
+        batchStart = index
       }
     }
-    guard let best else { return nil }
-    return SessionBackup(
-      id: best.backup.id, url: best.backup.url, timestamp: best.backup.timestamp,
-      windowCount: best.backup.windowCount, tabCount: best.backup.tabCount,
-      restorableTabCount: best.unrestored)
+    return Set(timestamps.keys).subtracting(bulkIDs)
   }
 
-  /// The backup with the most tabs; the newest wins a tie.
-  private static func richest(_ backups: [SessionBackup]) -> SessionBackup? {
-    backups.max { lhs, rhs in
-      if lhs.tabCount != rhs.tabCount { return lhs.tabCount < rhs.tabCount }
-      return lhs.timestamp < rhs.timestamp
-    }
-  }
-
-  /// Takes something out of every rolling backup, so that no older copy keeps what the user
-  /// removed. A backup that cannot be read or changed is deleted. All are tried; the last failure
-  /// is thrown at the end.
+  /// Takes something out of every rolling and protected backup, so that no older copy keeps what
+  /// the user removed. A backup that cannot be read or changed is deleted. All are tried; the last
+  /// failure is thrown at the end.
   public func changeBackups(_ change: (inout BrowserWorkspace) throws -> Void) throws {
     var failure: Error?
     backupIndex.update(loading: listBackups) { backups, lastForcedID in
       lastForcedID = nil
-      do { try removeUnfinishedBackups() } catch { failure = error }
+      do { try removeUnfinishedBackups(in: backupsDirectoryURL) } catch { failure = error }
       backups = listBackups().compactMap { backup in
         do {
-          return try changed(backup, by: change)
+          return try changed(backup, in: backupsDirectoryURL, by: change)
         } catch {
           failure = error
           return backup
         }
       }
     }
+    do { try removeUnfinishedBackups(in: protectedBackupsDirectoryURL) } catch { failure = error }
+    for backup in listBackups(in: protectedBackupsDirectoryURL) {
+      do {
+        _ = try changed(backup, in: protectedBackupsDirectoryURL, by: change)
+      } catch {
+        failure = error
+      }
+    }
     if let failure { throw failure }
   }
 
-  /// Deletes what is left of backups whose writer ended before the rename. Call it only while no
-  /// backup can be written.
-  private func removeUnfinishedBackups() throws {
+  /// Deletes what is left of backups whose writer ended before the rename.
+  private func removeUnfinishedBackups(in directory: URL) throws {
     let files = FileManager.default
-    guard files.fileExists(atPath: backupsDirectoryURL.path) else { return }
-    for name in try files.contentsOfDirectory(atPath: backupsDirectoryURL.path)
+    guard files.fileExists(atPath: directory.path) else { return }
+    for name in try files.contentsOfDirectory(atPath: directory.path)
     where name.hasPrefix(".workspace-") && name.hasSuffix(".tmp") {
-      try files.removeItem(at: backupsDirectoryURL.appending(path: name))
+      try files.removeItem(at: directory.appending(path: name))
     }
   }
 
   /// The backup after the change, under a name with its new tab count. Nil if it was deleted.
   private func changed(
-    _ backup: SessionBackup, by change: (inout BrowserWorkspace) throws -> Void
+    _ backup: SessionBackup, in directory: URL, by change: (inout BrowserWorkspace) throws -> Void
   ) throws -> SessionBackup? {
     guard let old = try? loadBackup(at: backup.url), let new = try? old.applying(change),
       new.totalTabCount > 0
@@ -268,7 +389,8 @@ public struct WorkspaceFile: Sendable {
       return nil
     }
     guard new != old else { return backup }
-    let written = try writeBackup(new, tabCount: new.totalTabCount, now: backup.timestamp)
+    let written = try writeBackup(
+      new, tabCount: new.totalTabCount, now: backup.timestamp, to: directory)
     if written.id != backup.id { try FileManager.default.removeItem(at: backup.url) }
     return written
   }
@@ -280,15 +402,46 @@ public struct WorkspaceFile: Sendable {
     try SessionFile(url: legacySessionURL).remove()
   }
 
+  private func listBackups(in directory: URL) -> [SessionBackup] {
+    let fm = FileManager.default
+    guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else {
+      return []
+    }
+    return
+      names
+      .compactMap { parseBackup(name: $0, in: directory) }
+      .sorted { $0.timestamp > $1.timestamp }
+  }
+
+  private func combinedBackups(maxAge: TimeInterval, now: Date) -> [SessionBackup] {
+    let rollingCutoff = now.addingTimeInterval(-maxAge)
+    let rolling = Array(
+      listBackups().filter { $0.timestamp >= rollingCutoff }.prefix(Self.maxRollingBackups))
+    let protected = listProtectedBackups(now: now)
+    var seen = Set<String>()
+    var merged: [SessionBackup] = []
+    for backup in (rolling + protected).sorted(by: { $0.timestamp > $1.timestamp }) {
+      if seen.insert(backup.id).inserted { merged.append(backup) }
+    }
+    return merged
+  }
+
   private func recordRollingBackupIfNeeded(
     _ workspace: BrowserWorkspace, force: Bool, now: Date = Date()
   ) {
     let tabCount = workspace.totalTabCount
-    // Shrink-guard: never record an empty 0-tab workspace into the rolling backup ring.
-    guard tabCount > 0 else { return }
+    let ordinaryCount = workspace.ordinaryTabCount
 
     backupIndex.update(loading: listBackups) { backups, lastForcedID in
       let latest = backups.first
+      // Before pruning or skipping empty saves, protect the pre-drop backup for 7 days if a sharp
+      // drop just occurred.
+      if let latest, latest.tabCount > ordinaryCount {
+        protectIfSharpDrop(latest: latest, afterOrdinaryCount: ordinaryCount, now: now)
+      }
+      // Shrink-guard: never record an empty 0-tab workspace into the rolling backup ring.
+      guard tabCount > 0 else { return }
+
       let windowCount = workspace.windows.count
       if force {
         // A queued ordinary save can have the same counts but different tabs or history.
@@ -302,13 +455,41 @@ public struct WorkspaceFile: Sendable {
         guard Self.isBackupDue(after: latest, tabCount: tabCount, now: now) else { return }
       }
       // Rolling backups are best-effort; never fail a primary workspace.json save.
-      guard let written = try? writeBackup(workspace, tabCount: tabCount, now: now) else { return }
+      guard
+        let written = try? writeBackup(
+          workspace, tabCount: tabCount, now: now, to: backupsDirectoryURL)
+      else { return }
       lastForcedID = force ? written.id : nil
       backups.removeAll { $0.id == written.id }
       backups.append(written)
       backups.sort { $0.timestamp > $1.timestamp }
       backups = pruned(backups, now: now)
     }
+  }
+
+  private func protectIfSharpDrop(
+    latest: SessionBackup, afterOrdinaryCount: Int, now: Date
+  ) {
+    guard let previousWorkspace = try? loadBackup(at: latest.url) else { return }
+    let beforeOrdinary = previousWorkspace.ordinaryTabCount
+    guard Self.isSharpDrop(from: beforeOrdinary, to: afterOrdinaryCount) else { return }
+    let fm = FileManager.default
+    try? fm.createDirectory(
+      at: protectedBackupsDirectoryURL, withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+    let destination = protectedBackupsDirectoryURL.appending(path: latest.id)
+    if !fm.fileExists(atPath: destination.path), let data = try? Data(contentsOf: latest.url) {
+      try? DurableFileWriter.writeAtomically(data, to: destination)
+    }
+    pruneProtectedBackups(now: now)
+  }
+
+  private func pruneProtectedBackups(now: Date) {
+    let cutoff = now.addingTimeInterval(-Self.protectedBackupRetention)
+    for backup in listBackups(in: protectedBackupsDirectoryURL) where backup.timestamp < cutoff {
+      try? FileManager.default.removeItem(at: backup.url)
+    }
+    try? removeUnfinishedBackups(in: protectedBackupsDirectoryURL)
   }
 
   private static func isRepeat(
@@ -330,18 +511,20 @@ public struct WorkspaceFile: Sendable {
   }
 
   private func writeBackup(
-    _ workspace: BrowserWorkspace, tabCount: Int, now: Date
+    _ workspace: BrowserWorkspace, tabCount: Int, now: Date, to directory: URL
   ) throws -> SessionBackup {
     try FileManager.default.createDirectory(
-      at: backupsDirectoryURL, withIntermediateDirectories: true,
+      at: directory, withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.withoutEscapingSlashes]
     let epochMs = Int64((now.timeIntervalSince1970 * 1000.0).rounded())
     let name = "workspace-\(epochMs)-\(workspace.windows.count)w-\(tabCount)t.json"
     try DurableFileWriter.writeAtomically(
-      encoder.encode(workspace), to: backupsDirectoryURL.appending(path: name))
-    guard let backup = parseBackup(name: name) else { throw WorkspaceError.invalidState }
+      encoder.encode(workspace), to: directory.appending(path: name))
+    guard let backup = parseBackup(name: name, in: directory) else {
+      throw WorkspaceError.invalidState
+    }
     return backup
   }
 
@@ -360,11 +543,19 @@ public struct WorkspaceFile: Sendable {
     for backup in backups where !kept.contains(backup) {
       try? FileManager.default.removeItem(at: backup.url)
     }
-    try? removeUnfinishedBackups()
+    try? removeUnfinishedBackups(in: backupsDirectoryURL)
     return kept
   }
 
-  private func parseBackup(name: String) -> SessionBackup? {
+  /// The backup with the most tabs; the newest wins a tie.
+  private static func richest(_ backups: [SessionBackup]) -> SessionBackup? {
+    backups.max { lhs, rhs in
+      if lhs.tabCount != rhs.tabCount { return lhs.tabCount < rhs.tabCount }
+      return lhs.timestamp < rhs.timestamp
+    }
+  }
+
+  private func parseBackup(name: String, in directory: URL) -> SessionBackup? {
     guard name.hasPrefix("workspace-"), name.hasSuffix(".json") else { return nil }
     let core = name.dropFirst("workspace-".count).dropLast(".json".count)
     let parts = core.split(separator: "-")
@@ -375,7 +566,7 @@ public struct WorkspaceFile: Sendable {
     else { return nil }
     return SessionBackup(
       id: name,
-      url: backupsDirectoryURL.appending(path: name),
+      url: directory.appending(path: name),
       timestamp: Date(timeIntervalSince1970: Double(epochMs) / 1000.0),
       windowCount: windowCount,
       tabCount: tabCount)

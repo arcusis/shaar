@@ -57,6 +57,18 @@ def has_all_pages(shown: list[str], pages: tuple[str, ...]) -> bool:
     return all(any(f"Page {page}" in title for title in shown) for page in pages)
 
 
+def ensure_work_tabs(steps: Steps) -> None:
+    """Ensures Work is selected with work-a and work-b open so each case runs independently even after a prior failure."""
+    browser = steps.browser
+    if not header(browser).startswith(WORK_SPACE):
+        switch_space(steps, WORK_SPACE)
+    shown = tabs(browser)
+    for name in ("work-a", "work-b"):
+        if not any(f"Page {name}" in title for title in shown):
+            browser.open(f"/titled.html?name={name}", name)
+    time.sleep(1)
+
+
 def workspace_file(browser: Browser) -> Path:
     return browser.data_directories()[0] / "workspace.json"
 
@@ -84,7 +96,7 @@ def reopen_via_dock(steps: Steps) -> tuple[str, str]:
     browser = steps.browser
     browser.start_clean()
     initial_header = header(browser)
-    first_space = initial_header.split("\n")[0].partition("Profile:")[0].strip() or "Personal"
+    first_space = initial_header.split("\n")[0].partition(", Profile:")[0].partition("Profile:")[0].strip(", ") or "Personal"
     first_profile = initial_header.partition("Profile: ")[2].strip()
     open_named_tabs(browser, "home-a", "home-b")
 
@@ -113,6 +125,7 @@ def reopen_via_dock(steps: Steps) -> tuple[str, str]:
 def quit_and_start_after_close(steps: Steps) -> None:
     """Close last regular window -> quit -> start restores all tabs and selected Space."""
     browser = steps.browser
+    ensure_work_tabs(steps)
     close_last_regular_window(steps)
     steps.check("Shaar quits with no open window", browser.quit(require_frontmost=False))
     browser.launch()
@@ -128,6 +141,7 @@ def quit_and_start_after_close(steps: Steps) -> None:
 def external_link_after_close(steps: Steps) -> None:
     """Close last regular window -> open external link restores all tabs and opens the link."""
     browser = steps.browser
+    ensure_work_tabs(steps)
     close_last_regular_window(steps)
     started = open_link(steps, "external-one")
     loaded = bool(browser.site.wait("external-one", "load", since=started, timeout=20))
@@ -145,6 +159,7 @@ def external_link_after_close(steps: Steps) -> None:
 def empty_window_does_not_wipe_saved(steps: Steps) -> None:
     """An empty (pinned-only) window closing after a populated window does not wipe saved tabs."""
     browser = steps.browser
+    ensure_work_tabs(steps)
     pin_tab(steps, "Page work-a")
     time.sleep(1)
     # Open a second regular window (0 ordinary tabs, only the inherited pinned tab).
@@ -231,6 +246,10 @@ def private_window_never_returns(steps: Steps) -> None:
 def restart_and_crash_recovery(steps: Steps) -> None:
     """Clean restart keeps tabs; unexpected tab loss shows recovery notice with tab count and timestamp."""
     browser = steps.browser
+    if not header(browser).startswith(SECOND_SPACE):
+        switch_space(steps, SECOND_SPACE)
+    if not has_all_pages(tabs(browser), ("office-a", "office-b")):
+        open_named_tabs(browser, "office-a", "office-b")
     # Clean restart with open window (update/app relaunch path).
     steps.check("Shaar quits cleanly with open window", browser.quit())
     browser.launch()

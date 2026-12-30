@@ -428,6 +428,164 @@ struct WorkspaceQuitPersistenceTests {
     #expect(fixture.host.lastError != nil)
     #expect(fixture.runtime.createdWindowIDs.count == 2)
   }
+
+  @Test func closingLastWindowRestoresTabsOnNewWindowAndDockReopenExactlyOnce() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let first = try #require(fixture.host.contexts.values.first)
+    let savedURLs = first.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    #expect(!savedURLs.isEmpty)
+
+    // Close the last regular window.
+    fixture.runtime.onWindowClosed?(first.nativeID, false)
+    #expect(fixture.host.contexts.isEmpty)
+    #expect(fixture.workspace.closedWindows.count == 1)
+
+    // Command-N while 0 regular windows are open restores the saved window once (and pops it).
+    fixture.host.perform(.newWindow)
+    #expect(fixture.host.contexts.count == 1)
+    #expect(fixture.workspace.closedWindows.isEmpty)
+    let restored = try #require(fixture.host.contexts.values.first)
+    #expect(restored.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) } == savedURLs)
+
+    // Close again and reopen via Dock (applicationShouldHandleReopen).
+    fixture.runtime.onWindowClosed?(restored.nativeID, false)
+    #expect(fixture.host.contexts.isEmpty)
+    _ = fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+    #expect(fixture.host.contexts.count == 1)
+    #expect(fixture.workspace.closedWindows.isEmpty)
+    let dockRestored = try #require(fixture.host.contexts.values.first)
+    #expect(
+      dockRestored.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) } == savedURLs)
+  }
+
+  @Test func closingTwoWindowsRestoresNewestThenPrevious() throws {
+    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    defer { fixture.cleanUp() }
+    let ordered = Array(fixture.host.contexts.values)
+    #expect(ordered.count == 2)
+    let first = ordered[0]
+    let second = ordered[1]
+    first.store.perform(.open(URL(string: "https://example.com/window-one")!))
+    second.store.perform(.open(URL(string: "https://example.com/window-two")!))
+
+    // Close first, then second -> closedWindows is [second, first].
+    fixture.runtime.onWindowClosed?(first.nativeID, false)
+    fixture.runtime.onWindowClosed?(second.nativeID, false)
+    #expect(fixture.host.contexts.isEmpty)
+    #expect(fixture.workspace.closedWindows.count == 2)
+
+    // Reopen Last Closed Window brings back second first, then first.
+    fixture.host.perform(.reopenClosedWindow)
+    let reopenedNewest = try #require(fixture.host.contexts.values.first)
+    #expect(
+      reopenedNewest.store.session.spaces.flatMap(\.tabs).contains {
+        $0.url.absoluteString == "https://example.com/window-two"
+      })
+    #expect(fixture.workspace.closedWindows.count == 1)
+
+    fixture.host.perform(.reopenClosedWindow)
+    #expect(fixture.host.contexts.count == 2)
+    #expect(fixture.workspace.closedWindows.isEmpty)
+    let allURLs = fixture.host.contexts.values.flatMap {
+      $0.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    }
+    #expect(allURLs.contains("https://example.com/window-one"))
+    #expect(allURLs.contains("https://example.com/window-two"))
+  }
+
+  @Test func agentOpeningAndClosingWindowWhileZeroWindowsOpenDoesNotConsumeOrReplaceLastClosedWindow()
+    throws
+  {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let userWindow = try #require(fixture.host.contexts.values.first)
+    userWindow.store.perform(.open(URL(string: "https://example.com/user-work")!))
+    let spaceID = userWindow.store.session.selectedSpaceID
+
+    // User closes their last regular window.
+    fixture.runtime.onWindowClosed?(userWindow.nativeID, false)
+    #expect(fixture.host.contexts.isEmpty)
+    #expect(fixture.workspace.closedWindows.count == 1)
+
+    // AI agent opens a window behind while 0 regular windows are open and opens a tab in it.
+    let agentWindow = try fixture.host.openWindowBehind(showing: spaceID)
+    agentWindow.store.perform(.open(URL(string: "https://example.com/agent-task")!))
+    #expect(fixture.workspace.closedWindows.count == 1)
+
+    // Agent closes its window -> MUST NOT replace the user's saved closed window.
+    fixture.runtime.onWindowClosed?(agentWindow.nativeID, false)
+    #expect(fixture.workspace.closedWindows.count == 1)
+    let savedURLs = fixture.workspace.lastClosedWindow?.session.spaces.flatMap {
+      $0.tabs.map(\.url.absoluteString)
+    }
+    #expect(savedURLs?.contains("https://example.com/user-work") == true)
+    #expect(savedURLs?.contains("https://example.com/agent-task") == false)
+
+    // User's next open brings back their saved window!
+    fixture.host.perform(.newWindow)
+    let restored = try #require(fixture.host.contexts.values.first)
+    let restoredURLs = restored.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    #expect(restoredURLs.contains("https://example.com/user-work"))
+  }
+
+  @Test func restartFrom037LegacySingleWindowLastClosedFileRestoresTabs() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "legacy-037-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = WorkspaceFile(
+      url: root.appending(path: "workspace.json"),
+      legacySessionURL: root.appending(path: "session.json"))
+
+    // Write a workspace with 0 open windows and a legacy 0.3.7 single-object last-closed-window.json.
+    var session = BrowserSession.fresh()
+    _ = session.open(URL(string: "https://example.com/from-037")!)
+    var ws = try BrowserWorkspace(session: session)
+    let win = try #require(ws.windows.first)
+    try JSONEncoder().encode(win).write(to: file.lastClosedWindowURL)
+    try ws.removeWindow(win.id)
+    try file.save(ws)
+
+    let store = try BrowserWorkspaceStore(file: file)
+    let runtime = WorkspaceQuitRuntime()
+    let host = NativeBrowserHost(
+      events: BrowserRuntimeEvents(runtime: runtime), workspace: store, presentation: .hiddenProbe)
+    try host.restore()
+    defer { host.detach() }
+
+    #expect(host.contexts.count == 1)
+    #expect(store.closedWindows.isEmpty)
+    let restored = try #require(host.contexts.values.first)
+    #expect(
+      restored.store.session.spaces.flatMap(\.tabs).contains {
+        $0.url.absoluteString == "https://example.com/from-037"
+      })
+  }
+
+  @Test func crashDuringClosingLeavesProtectedPreDropBackupForRecovery() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "crash-close-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = WorkspaceFile(
+      url: root.appending(path: "workspace.json"),
+      legacySessionURL: root.appending(path: "session.json"))
+
+    var session = BrowserSession.fresh()
+    for i in 1...8 { _ = session.open(URL(string: "https://example.com/c\(i)")!) }
+    var ws = try BrowserWorkspace(session: session)
+    let winID = try #require(ws.windows.first?.id)
+    file.saveRollingBackupNow(ws, now: Date().addingTimeInterval(-30))
+    _ = file.markSessionActive()  // Unclean marker left behind (crash).
+    try ws.removeWindow(winID)
+    try file.save(ws)
+
+    // Next launch sees the unclean exit + protected pre-drop backup (even without last-closed-window.json).
+    let store = try BrowserWorkspaceStore(file: file)
+    let banner = try #require(store.recoverableSessionBackup)
+    #expect(banner.tabCount == 8)
+    #expect(banner.restorableTabCount == 8)
+    #expect(!file.listProtectedBackups().isEmpty)
+  }
 }
 
 @MainActor

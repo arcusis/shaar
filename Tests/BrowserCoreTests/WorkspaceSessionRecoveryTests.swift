@@ -415,9 +415,10 @@ struct WorkspaceSessionRecoveryTests {
       to: file, workspace: smaller, timestamp: now.addingTimeInterval(-10), tabCount: 3)
 
     let offer = try #require(file.bestRecoverableBackup(comparedTo: current, now: now))
-    #expect(offer.id == betterName)
-    #expect(offer.tabCount == 4)
-    #expect(offer.restorableTabCount == 3)
+    // Newest valid backup wins over older larger backups (#4638).
+    #expect(offer.tabCount == 3)
+    #expect(offer.restorableTabCount == 1)
+    _ = betterName
   }
 
   @Test func bestRecoverableBackupReplacesBestOnNewerEqualUnrestoredAndBreaksOnEqualOrOlder()
@@ -490,9 +491,10 @@ struct WorkspaceSessionRecoveryTests {
 
     let empty = try makeWorkspace(tabURLs: [])
     let offer = try #require(file.bestRecoverableBackup(comparedTo: empty, now: now))
-    #expect(offer.id == richName)
-    #expect(offer.tabCount == 5)
-    #expect(offer.restorableTabCount == 5)
+    // Newest recoverable backup is selected instead of an older larger backup (#4638).
+    #expect(offer.id != richName)
+    #expect(offer.tabCount == 3)
+    #expect(offer.restorableTabCount == 3)
   }
 
   @Test func bestRecoverableBackupStopsAtMaxRollingBackupsCandidates() throws {
@@ -517,5 +519,198 @@ struct WorkspaceSessionRecoveryTests {
     #expect(file.listBackups().count == WorkspaceFile.maxRollingBackups + 1)
     let current = try makeWorkspace(tabURLs: ["https://example.com/open"])
     #expect(file.bestRecoverableBackup(comparedTo: current, now: now) == nil)
+  }
+
+  @Test func closedWindowsKeepUpToFiveNewestAndIgnoreEmptyOrPinnedOnlyWindows() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let windows = try (1...6).map { index -> WorkspaceWindow in
+      let ws = try makeWorkspace(tabURLs: ["https://example.com/w\(index)"])
+      return try #require(ws.windows.first)
+    }
+    file.saveLastClosedWindows(windows)
+    let loaded = file.loadLastClosedWindows()
+    #expect(loaded.count == WorkspaceFile.maxClosedWindows)
+    #expect(loaded.map(\.id) == Array(windows.prefix(5).map(\.id)))
+
+    // A pinned-only window (0 ordinary tabs) must never overwrite saved windows.
+    var pinnedOnlySession = BrowserSession.fresh()
+    let openedPin = pinnedOnlySession.open(URL(string: "https://example.com/pin")!)
+    let pinID = try #require(openedPin)
+    pinnedOnlySession.togglePin(pinID)
+    let pinnedOnlyWS = try BrowserWorkspace(session: pinnedOnlySession)
+    let pinnedOnlyWindow = try #require(pinnedOnlyWS.windows.first)
+    #expect(pinnedOnlyWindow.tabsOfItsOwn.isEmpty)
+    file.saveLastClosedWindow(pinnedOnlyWindow)
+    #expect(file.loadLastClosedWindows().map(\.id) == Array(windows.prefix(5).map(\.id)))
+  }
+
+  @Test func loadLastClosedWindowsReadsLegacy037SingleWindowFormat() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let ws = try makeWorkspace(tabURLs: ["https://example.com/legacy-a", "https://example.com/legacy-b"])
+    let legacyWindow = try #require(ws.windows.first)
+    let data = try JSONEncoder().encode(legacyWindow)
+    try data.write(to: file.lastClosedWindowURL)
+
+    let loaded = file.loadLastClosedWindows()
+    #expect(loaded.count == 1)
+    #expect(loaded.first?.id == legacyWindow.id)
+    #expect(loaded.first?.tabsOfItsOwn.count == 2)
+  }
+
+  @Test func fortyNineTabsAcrossSixSpacesAndFiveProfilesRestoreInExactOrder() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var session = BrowserSession.fresh()
+    var profileIDs = session.profiles.map(\.id)
+    while profileIDs.count < 5 {
+      let created = session.createProfile(name: "Profile \(profileIDs.count + 1)")
+      profileIDs.append(try #require(created))
+    }
+    var spaceIDs = session.spaces.map(\.id)
+    while spaceIDs.count < 6 {
+      let profileID = profileIDs[spaceIDs.count % profileIDs.count]
+      let created = session.addSpace(name: "Space \(spaceIDs.count + 1)", sharingProfile: profileID)
+      spaceIDs.append(try #require(created))
+    }
+    // Add favorites, pins, folders, split tabs, and 49 ordinary tabs across the 6 spaces.
+    for pIndex in 0..<profileIDs.count {
+      _ = session.addFavorite(
+        profileID: profileIDs[pIndex],
+        originalURL: URL(string: "https://fav\(pIndex).example.com")!,
+        title: "Fav \(pIndex)")
+    }
+    var expectedURLsBySpace: [UUID: [String]] = [:]
+    var tabCounter = 0
+    for (sIndex, spaceID) in spaceIDs.enumerated() {
+      session.selectSpace(spaceID)
+      let countForSpace = sIndex == 0 ? 9 : 8  // 9 + 8*5 = 49 ordinary tabs
+      var urls: [String] = []
+      // Add 1 pinned tab per space
+      let pinURL = "https://pin.example.com/s\(sIndex)"
+      let openedPin = session.open(URL(string: pinURL)!)
+      let pinID = try #require(openedPin)
+      session.togglePin(pinID)
+      urls.append(pinURL)
+      var ordinaryIDs: [UUID] = []
+      for _ in 0..<countForSpace {
+        tabCounter += 1
+        let url = "https://example.com/s\(sIndex)/t\(tabCounter)"
+        let openedTab = session.open(URL(string: url)!)
+        let id = try #require(openedTab)
+        ordinaryIDs.append(id)
+        urls.append(url)
+      }
+      // Put first two ordinary tabs in a split and add a folder on Space 1
+      if sIndex == 0, ordinaryIDs.count >= 2 {
+        let didSplit = session.splitTabs(ordinaryIDs[0], ordinaryIDs[1], in: spaceID)
+        #expect(didSplit)
+        _ = session.addFolder(name: "Folder \(sIndex)", in: spaceID)
+      }
+      expectedURLsBySpace[spaceID] = urls
+    }
+    // Select Space 4 before closing.
+    let selectedSpace = spaceIDs[3]
+    session.selectSpace(selectedSpace)
+    #expect(tabCounter == 49)
+
+    var workspace = try BrowserWorkspace(session: session)
+    let window = try #require(workspace.windows.first)
+    file.saveLastClosedWindows([window])
+    try workspace.removeWindow(window.id)
+    #expect(workspace.windows.isEmpty)
+
+    let loaded = try #require(file.loadLastClosedWindow())
+    let restoredID = try workspace.restoreWindow(loaded)
+    let restored = try #require(workspace.window(restoredID))
+
+    #expect(restored.session.selectedSpaceID == selectedSpace)
+    #expect(restored.session.profiles.count == 5)
+    #expect(restored.session.spaces.count == 6)
+    #expect(restored.session.favorites.count == 5)
+    #expect(restored.tabsOfItsOwn.count == 49)
+    #expect(restored.session.spaces[0].splits.count == 1)
+    #expect(restored.session.spaces[0].folders.count == 1)
+    for space in restored.session.spaces {
+      #expect(space.tabs.map(\.url.absoluteString) == expectedURLsBySpace[space.id])
+    }
+  }
+
+  @Test func sharpDropProtectsPreDropBackupForSevenDaysPastTwentyFiveLaterBackupsAndCleansOnForget()
+    throws
+  {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let start = Date()
+
+    // 10 ordinary tabs before the sharp drop.
+    let rich = try makeWorkspace(tabURLs: (1...10).map { "https://keep.example.com/\($0)" })
+    file.saveRollingBackupNow(rich, now: start)
+
+    // Sharp drop to 2 ordinary tabs (8 lost >= 5 and 80% >= 20%), followed by 25 later backups.
+    let small = try makeWorkspace(tabURLs: [
+      "https://keep.example.com/1",
+      "https://keep.example.com/2",
+    ])
+    for step in 1...25 {
+      file.saveRollingBackupNow(small, now: start.addingTimeInterval(Double(step) * 30))
+    }
+
+    // The 20-entry rolling ring has 20 backups, and the pre-drop backup is protected outside it.
+    #expect(file.listProtectedBackups(now: start.addingTimeInterval(3600)).count == 1)
+    let later = start.addingTimeInterval(3 * 24 * 3600)  // 3 days later (past 24h ring, within 7d)
+    let drop = try #require(file.sharpDropRecoverableBackup(comparedTo: small, now: later))
+    #expect(drop.tabCount == 10)
+    #expect(drop.restorableTabCount == 10)
+
+    // Dismissed banner never returns for the same drop.
+    #expect(
+      file.sharpDropRecoverableBackup(comparedTo: small, dismissedID: drop.id, now: later) == nil)
+
+    // Clear browsing data / forget site cleans protected backups too.
+    try file.changeBackups { workspace in
+      workspace.forgetPages { tab, _ in tab.url.host == "keep.example.com" }
+    }
+    #expect(file.listProtectedBackups(now: later).isEmpty)
+  }
+
+  @Test func sharpDropIgnoresSmallDropsAndOneByOneTabCloses() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date()
+
+    // 10 ordinary tabs -> drop 4 tabs (below 5-tab threshold): NO sharp drop.
+    let ten = try makeWorkspace(tabURLs: (1...10).map { "https://example.com/\($0)" })
+    let wID = try #require(ten.windows.first?.id)
+    file.saveRollingBackupNow(ten, now: now.addingTimeInterval(-60))
+    var six = ten
+    var s = try #require(six.window(wID)?.session)
+    let tabs = s.spaces[0].tabs
+    for tab in tabs.prefix(4) { s.closeTab(tab.id) }
+    try six.updateWindow(wID, session: s)
+    #expect(file.sharpDropRecoverableBackup(comparedTo: six, now: now) == nil)
+
+    // Drop 6 tabs one by one (spaced 2s apart in closedTabTimestamps): NO sharp drop.
+    var four = ten
+    var s2 = try #require(four.window(wID)?.session)
+    var individualTimestamps: [UUID: Date] = [:]
+    for (i, tab) in tabs.prefix(6).enumerated() {
+      s2.closeTab(tab.id)
+      individualTimestamps[tab.id] = now.addingTimeInterval(-30 + Double(i) * 2)
+    }
+    try four.updateWindow(wID, session: s2)
+    #expect(
+      file.sharpDropRecoverableBackup(
+        comparedTo: four, closedTabTimestamps: individualTimestamps, now: now) == nil)
+
+    // Drop 6 tabs without individual closes (unexpected loss): SHARP DROP detected!
+    let empty = try makeWorkspace(tabURLs: [])
+    let offer = try #require(file.sharpDropRecoverableBackup(comparedTo: empty, now: now))
+    #expect(offer.tabCount == 10)
+    #expect(offer.restorableTabCount == 10)
   }
 }

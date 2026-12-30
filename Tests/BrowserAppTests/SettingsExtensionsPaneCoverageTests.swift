@@ -501,7 +501,11 @@ private final class CoverageExtensionEngine: ARCShaarRuntime {
     extensionID: String?, enabled: Bool, completion: @escaping (String?) -> Void
   ) {
     if operation == .setEnabled, let extensionID {
-      if enabled { off.remove(profileID + extensionID) } else { off.insert(profileID + extensionID) }
+      if enabled {
+        off.remove(profileID + extensionID)
+      } else {
+        off.insert(profileID + extensionID)
+      }
     }
     let data = try? JSONSerialization.data(withJSONObject: list(profileID))
     completion(data.map { String(decoding: $0, as: UTF8.self) })

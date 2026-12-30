@@ -352,5 +352,37 @@ class PrivateWindowFixtureTests(unittest.TestCase):
             fixture.validate_private_window_report(self.root, 'initial', self.report('initial'))
 
 
+    def test_private_only_mode_requires_private_window_and_records_suite_mode(self):
+        parsed = fixture.argument_parser().parse_args(["--private-window", "--private-only"])
+        self.assertTrue(parsed.private_window)
+        self.assertTrue(parsed.private_only)
+        with self.assertRaises(SystemExit):
+            fixture.main(["--private-only"])
+        for phase in ("initial", "restart"):
+            report = self.report(phase)
+            report["privateWindowSuite"] = "private-only"
+            (self.root / f"{phase}.json").write_text(json.dumps(report))
+            (self.root / f"{phase}-private-window.json").write_text(json.dumps(self.evidence(phase)))
+            (self.root / f"{phase}-private-quit-diagnostic.json").write_text(
+                json.dumps(dict(schema=1, scope="owned test diagnostic", stages=[])))
+            screenshot = Path("build/private-window-evidence") / self.run_id / f"product-{phase}.png"
+            screenshot.parent.mkdir(parents=True, exist_ok=True)
+            screenshot.write_bytes(b"\x89PNG\r\n\x1a\n" + f"product-{phase}-owned-window".encode())
+            renderer = Path("build/private-window-evidence") / self.run_id / f"renderer-product-{phase}.png"
+            renderer.write_bytes(b"\x89PNG\r\n\x1a\n" + f"renderer-product-{phase}-owned-tab".encode())
+            fixture.validate_private_window_report(self.root, phase, report, private_only=True)
+        bad_report = self.report("initial")
+        bad_report["privateWindowSuite"] = "combined"
+        with self.assertRaisesRegex(RuntimeError, "failed or mismatched checks/cleanup"):
+            fixture.validate_private_window_report(self.root, "initial", bad_report, private_only=True)
+        children = [dict(phase=phase, pid=100 + index, childExited=True, processGroupAbsent=True)
+                    for index, phase in enumerate(("initial", "restart"))]
+        summary = fixture.record_private_window_summary(
+            self.root, listener_closed=True, child_receipts=children,
+            proof_directory=self.root / "proof-private-only", private_only=True)
+        self.assertTrue(summary["passed"])
+        self.assertEqual(summary["privateSuiteMode"], "private-only")
+
+
 if __name__ == '__main__':
     unittest.main()

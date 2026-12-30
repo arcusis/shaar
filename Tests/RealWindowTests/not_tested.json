@@ -280,5 +280,19 @@
     "until": "2027-01-31",
     "needed": "sometimes",
     "checks": ["own window, two quick swipes / the page stays fullscreen"]
+  },
+  {
+    "reason": "The hosted macOS 27 runner draws no text in WebKit pages (control: a plain WebKit window shows no text on this Mac either; Nightly 52691479905).",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "runners": ["xcode-27"],
+    "checks": [
+      "failed pages with secure connections required / control: the page before is in the macOS web engine",
+      "failed pages with secure connections required / Back returns to the page before a server without TLS",
+      "failed pages with secure connections required / Back returns to the page before an unknown name",
+      "failed pages with secure connections required / a good address loads after the message",
+      "text in both engines / the text of a page is drawn in webkit"
+    ]
   }
 ]

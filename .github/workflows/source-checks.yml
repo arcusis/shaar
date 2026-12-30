@@ -22,9 +22,13 @@ on:
         type: boolean
         default: true
       probe_iterations:
-        description: Repetitions per mode (1-10; private/Quit minimum 3; no retries)
+        description: Repetitions per mode (1-10; private/Quit minimum 3)
         type: number
         default: 1
+      split_unit_tests:
+        description: Split Swift unit tests across three Macs (as in the merge queue)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -51,6 +55,7 @@ jobs:
       contents: read
       actions: read
     outputs:
+      quick: ${{ steps.plan.outputs.quick }}
       full: ${{ steps.plan.outputs.full }}
       queue_run: ${{ steps.queue.outputs.run_id }}
       queue_verified: ${{ steps.plan.outputs.queue_verified }}
@@ -58,6 +63,7 @@ jobs:
       swift: ${{ steps.plan.outputs.swift }}
       shipping_guard: ${{ steps.plan.outputs.shipping_guard }}
       abi_contract: ${{ steps.plan.outputs.abi_contract }}
+      relaunch_probe: ${{ steps.plan.outputs.relaunch_probe }}
       base: ${{ steps.plan.outputs.base }}
       iterations: ${{ steps.plan.outputs.iterations }}
       queue_pr: ${{ steps.plan.outputs.queue_pr }}
@@ -177,18 +183,18 @@ jobs:
         if: needs.plan.outputs.abi_contract == 'true'
         run: .venv/bin/python scripts/ci-stage.py abi-contract
       - name: Platform-independent format, lint, license, Notebook, pins and secret checks
-        if: needs.plan.outputs.full == 'true'
+        if: needs.plan.outputs.full == 'true' || needs.plan.outputs.quick == 'true'
         env:
           CI_BASE_SHA: ${{ needs.plan.outputs.base }}
         run: .venv/bin/python scripts/ci-checks.py --skip-python
       - name: Check docs-only content and links
-        if: needs.plan.outputs.full != 'true'
+        if: needs.plan.outputs.full != 'true' && needs.plan.outputs.quick != 'true'
         env:
           CI_BASE_SHA: ${{ needs.plan.outputs.base }}
         run: .venv/bin/python scripts/ci-checks.py --docs-only
       - name: Upload Hebrew string inventory for translators
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.plan.outputs.full == 'true'
+        if: needs.plan.outputs.full == 'true' || needs.plan.outputs.quick == 'true'
         with:
           name: hebrew-string-inventory-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/Localization/Hebrew_String_Inventory.csv
@@ -205,7 +211,7 @@ jobs:
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-python-tests
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
-    if: needs.plan.outputs.full == 'true'
+    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.quick == 'true'
     runs-on: ${{ needs.plan.outputs.xcode_runner }}
     timeout-minutes: 15
     steps:
@@ -224,6 +230,50 @@ jobs:
         if: failure() || github.event_name == 'schedule'
         with:
           stage: python
+
+  swift-compile:
+    name: Compile Swift tests
+    needs: plan
+    if: needs.plan.outputs.quick == 'true'
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          mode: swift-compile
+      - name: Compile all test targets without running them
+        run: .venv/bin/python scripts/ci-stage.py swift-compile
+      - uses: ./.github/actions/ci-evidence
+        if: failure() || hashFiles('build/ci/swift-compile/retries.json') != ''
+        with:
+          stage: swift-compile
+
+  # EWS reports failures independently. CI required must never wait for this job.
+  swift-ews:
+    name: Swift unit tests (early warning)
+    needs: plan
+    if: needs.plan.outputs.quick == 'true'
+    runs-on: ${{ needs.plan.outputs.xcode_runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          mode: unit-coverage
+      - name: Run Swift tests independently of the required compile check
+        env:
+          SWIFT_BACKTRACE: enable=yes,interactive=no,color=no,output-to=stderr,limit=128,top=0
+        run: .venv/bin/python scripts/ci-stage.py unit
+      - uses: ./.github/actions/ci-evidence
+        if: failure() || hashFiles('build/ci/unit/retries.json') != ''
+        with:
+          stage: unit
+          extra-path: build/Verification/sidebar-dnd
 
   dependency-review:
     name: Dependency review
@@ -261,6 +311,7 @@ jobs:
     with:
       base_sha: ${{ needs.plan.outputs.base }}
       runner: ${{ needs.plan.outputs.xcode_runner }}
+      split_unit_tests: ${{ github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.split_unit_tests) }}
 
   coverage:
     name: Coverage gate
@@ -315,7 +366,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - uses: ./.github/actions/ci-evidence
-        if: failure() || github.event_name == 'schedule'
+        if: failure() || github.event_name == 'schedule' || hashFiles('build/ci/*/retries.json') != ''
         with:
           stage: debug-tests
           compression-level: '0'
@@ -348,7 +399,7 @@ jobs:
       - name: Run the tests that read text
         run: .venv/bin/python scripts/ci-stage.py text
       - uses: ./.github/actions/ci-evidence
-        if: failure() || github.event_name == 'schedule'
+        if: failure() || github.event_name == 'schedule' || hashFiles('build/ci/*/retries.json') != ''
         with:
           stage: text
 
@@ -389,7 +440,7 @@ jobs:
           VISUAL_SHARD: ${{ matrix.shard }}
         run: .venv/bin/python scripts/ci-stage.py visual --visual-shard "$VISUAL_SHARD"
       - uses: ./.github/actions/ci-evidence
-        if: failure() || github.event_name == 'schedule'
+        if: failure() || github.event_name == 'schedule' || hashFiles('build/ci/*/retries.json') != ''
         with:
           stage: visual-${{ matrix.shard }}
           extra-path: build/Verification/sidebar-chrome-ci
@@ -421,7 +472,7 @@ jobs:
       - name: Capture English and Hebrew screens
         run: .venv/bin/python scripts/ci-stage.py localization-captures
       - uses: ./.github/actions/ci-evidence
-        if: failure() || github.event_name == 'schedule'
+        if: failure() || github.event_name == 'schedule' || hashFiles('build/ci/*/retries.json') != ''
         with:
           stage: localization-captures
           extra-path: build/Verification/localization-visuals
@@ -507,10 +558,27 @@ jobs:
       shards: ${{ needs.engine-bundle.outputs.shards }}
       runners: ${{ needs.plan.outputs.engine_probes }}
       bundle_toolchain: ${{ needs.engine-bundle.outputs.toolchain }}
+      include_combined_private: ${{ github.event_name == 'schedule' }}
+
+  private-probes:
+    name: Private-window probes
+    needs: [plan, engine-bundle]
+    concurrency:
+      group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-private-probes
+      cancel-in-progress: ${{ github.event_name == 'merge_group' }}
+    if: needs.plan.outputs.full == 'true'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/ci-engine.yml
+    with:
+      iterations: ${{ fromJSON(needs.plan.outputs.iterations || '1') }}
+      shards: ${{ needs.engine-bundle.outputs.private_shards }}
+      bundle_toolchain: ${{ needs.engine-bundle.outputs.toolchain }}
 
   private-window:
     name: Private-window engine check
-    needs: [plan, engine]
+    needs: [plan, private-probes]
     # Reads the result the shards recorded, so it must run when a shard failed. A repetition that
     # did not run counts as a failure.
     if: ${{ !cancelled() && needs.plan.outputs.full == 'true' }}
@@ -523,15 +591,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download the engine shard results
+      - name: Download the private-window results
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: ci-engine-shard-*
+          pattern: ci-engine-shard-private-*
           path: build/ci/engine-shards
       - name: Require every private-window repetition to pass
         env:
           CI_ITERATIONS: ${{ needs.plan.outputs.iterations || '1' }}
-        run: python3 scripts/ci_engine.py private-window-verdict build/ci/engine-shards --iterations "$CI_ITERATIONS"
+          PROBE_RESULT: ${{ needs.private-probes.result }}
+        run: |
+          python3 scripts/ci_engine.py private-window-verdict build/ci/engine-shards --iterations "$CI_ITERATIONS"
+          test "$PROBE_RESULT" = success
 
   shaar-engine-simulation:
     name: First tab and privacy
@@ -709,7 +780,7 @@ jobs:
       - name: Verify the App Store shell and distribution channel
         run: .venv/bin/python scripts/ci-stage.py appstore
       - uses: ./.github/actions/ci-evidence
-        if: failure() || github.event_name == 'schedule'
+        if: failure() || github.event_name == 'schedule' || hashFiles('build/ci/*/retries.json') != ''
         with:
           stage: appstore
 
@@ -728,6 +799,7 @@ jobs:
     uses: ./.github/workflows/ci-shipping.yml
     with:
       runner: ${{ needs.plan.outputs.xcode_runner }}
+      relaunch_probe: ${{ needs.plan.outputs.relaunch_probe == 'true' }}
 
   codeql:
     name: CodeQL
@@ -765,7 +837,7 @@ jobs:
           CI_SANITIZER: ${{ matrix.sanitizer }}
         run: .venv/bin/python scripts/ci-stage.py sanitize --sanitizer "$CI_SANITIZER"
       - uses: ./.github/actions/ci-evidence
-        if: failure() || github.event_name == 'schedule'
+        if: failure() || github.event_name == 'schedule' || hashFiles('build/ci/*/retries.json') != ''
         with:
           stage: sanitize-${{ matrix.sanitizer }}
 
@@ -785,7 +857,7 @@ jobs:
       - name: Measure optimized performance and verify sidebar work counts
         run: .venv/bin/python scripts/ci-stage.py scale-benchmark
       - uses: ./.github/actions/ci-evidence
-        if: failure() || github.event_name == 'schedule'
+        if: failure() || github.event_name == 'schedule' || hashFiles('build/ci/*/retries.json') != ''
         with:
           stage: scale-benchmark
 
@@ -813,7 +885,7 @@ jobs:
       - name: Analyze unused declarations with runtime entry points retained
         run: .venv/bin/python scripts/ci-stage.py dead-code
       - uses: ./.github/actions/ci-evidence
-        if: failure() || github.event_name == 'schedule'
+        if: failure() || github.event_name == 'schedule' || hashFiles('build/ci/*/retries.json') != ''
         with:
           stage: dead-code
 
@@ -886,7 +958,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [plan, fast, python-tests, dependency-review, build, text, coverage, visuals, localization, localization-captures, engine, private-window, shaar-engine-simulation, shipping, shipping-probe-guard, appstore, codeql, inspector-contracts, website, sanitizers, scale-benchmark, dead-code]
+    needs: [plan, fast, python-tests, swift-compile, dependency-review, build, text, coverage, localization, private-window, shaar-engine-simulation, shipping, shipping-probe-guard, appstore, codeql, inspector-contracts, website, sanitizers, scale-benchmark, dead-code]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -896,6 +968,7 @@ jobs:
       - name: Require every selected stage to pass
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
+          CI_QUICK: ${{ needs.plan.outputs.quick }}
           CI_FULL: ${{ needs.plan.outputs.full }}
           CI_QUEUE_VERIFIED: ${{ needs.plan.outputs.queue_verified }}
           CI_WEBSITE: ${{ needs.plan.outputs.website }}
@@ -904,6 +977,40 @@ jobs:
           CI_NIGHTLY: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deep_checks) }}
           CI_ADVISORY_STAGES: ${{ vars.CI_ADVISORY_STAGES }}
         run: python3 scripts/ci-gate.py
+
+  optional-checks:
+    name: Optional checks
+    if: always() && needs.plan.outputs.full == 'true'
+    needs: [plan, visuals, localization-captures, engine]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Summarize optional stages without delaying CI required
+        env:
+          CI_OPTIONAL_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          from pathlib import Path
+
+          needs = json.loads(os.environ["CI_OPTIONAL_NEEDS"])
+          stages = ("visuals", "localization-captures", "engine")
+          failures = []
+          rows = []
+          for stage in stages:
+              result = (needs.get(stage) or {}).get("result", "missing")
+              rows.append(f"| {stage} | {result} |")
+              if result not in ("success", "skipped"):
+                  failures.append(f"{stage}: {result}")
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as output:
+              output.write("### Optional checks\n\n| Stage | Result |\n| --- | --- |\n")
+              output.write("\n".join(rows) + "\n\n")
+              output.write("Failures: " + ", ".join(failures) + "\n" if failures else "All optional stages passed.\n")
+          for failure in failures:
+              print(f"::warning title=Optional check did not pass::{failure}")
+          raise SystemExit(int(bool(failures)))
+          EOF
 
   # Queue caches are scoped to a temporary ref. Republish the verified run's
   # summary under production on the push that skips duplicate native work.

@@ -153,12 +153,36 @@ struct HTMLFullscreenWindowState {
   /// Evaluate before taking the return action. A timeout can rescue the page without proving
   /// that macOS has left its fullscreen Space. In that case decline the floating window.
   func canFloatAfterReturn(_ surroundings: Surroundings) -> Bool {
-    switch phase {
+    let leftBothSpaces =
+      !surroundings.pageWindowIsOnActiveSpace && !surroundings.browserIsOnActiveSpace
+    return switch phase {
     case .shown(native: false): true
     case .shown, .deciding, .left: !surroundings.pageWindowIsOnActiveSpace
-    case .returning: surroundings.browserIsOnActiveSpace && surroundings.browserIsDrawn
+    case .leaving: leftBothSpaces
+    case .returning:
+      (surroundings.browserIsOnActiveSpace && surroundings.browserIsDrawn) || leftBothSpaces
     default: false
     }
+  }
+
+  /// The page window is already off the active Space before an exit animation has started, so a
+  /// pending floating video must open or present on the destination Space before closing the page
+  /// window triggers Space teardown. Once `.leaving` or `.returning` is in flight, AppKit briefly
+  /// reports both windows off-Space during a normal exit animation, so we must let the exit finish.
+  func canFloatBeforeReturn(_ surroundings: Surroundings) -> Bool {
+    switch phase {
+    case .shown(native: true), .deciding, .left:
+      !surroundings.pageWindowIsOnActiveSpace
+    default:
+      false
+    }
+  }
+
+  /// Keeps the page window open off-Space while a floating video opens on the destination Space,
+  /// clearing any in-flight exit animation state so window presence can re-evaluate immediately.
+  mutating func holdOffSpaceForFloatingVideo() {
+    guard ownsPageWindow else { return }
+    phase = .left
   }
 
   /// Returns true once after the app has ended a fullscreen that the page still asks for.

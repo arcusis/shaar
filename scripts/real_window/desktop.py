@@ -436,7 +436,15 @@ class Desktop:
 
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["screencapture", "-x", path], check=True, timeout=30)
+        for attempt in range(2):
+            try:
+                subprocess.run(["screencapture", "-x", path], check=True, timeout=30)
+                break
+            except subprocess.CalledProcessError as error:
+                if attempt:
+                    raise
+                print(f"screencapture failed with exit {error.returncode}, retrying once", flush=True)
+                time.sleep(0.5)
         if not path.is_file():
             raise DesktopError("screencapture wrote no image")
 

@@ -2,6 +2,10 @@
 
 `scripts/check-coverage.py` compares candidate coverage with the base revision. Nondeterministic line coverage can fail unrelated changes.
 
+## Queue shards
+
+All three Macs build the same revision with the pinned toolchain and atomic counters. The main pass partitions `BrowserAppTests` with two disjoint `--filter` expressions and gives the third Mac their exact `--skip` complement, preserving the ordinary exclusions on all three. The focus and timing passes run once each. The first shard supplies the LLVM coverage maps for every test product. Module coverage checks the identities of all three shards, merges all five profiles with `llvm-profdata` and exports a single line summary with `llvm-cov`. A line exercised on more than one Mac counts once.
+
 ## Sources of variance
 
 **Lost counter increments.** Plain profile counters are not atomic. With Swift Testing running in parallel, two tests that run the same code lose increments, and llvm-cov, which derives some region counts by subtraction, can then report a line that never ran as covered. `test_commands` in `scripts/ci-stage.py` therefore builds base and candidate with `ATOMIC_COVERAGE_COUNTERS`.

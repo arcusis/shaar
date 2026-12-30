@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Transfer only source line counts. Apply the candidate's exclusions at comparison time."""
+"""Cache only source line counts. Apply the candidate's exclusions at comparison time."""
 
 import argparse
 import json

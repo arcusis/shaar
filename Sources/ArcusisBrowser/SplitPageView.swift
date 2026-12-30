@@ -299,6 +299,7 @@ struct BrowserSplitPageView: View {
           engine: engine, tabID: id, autofocus: id == store.session.selectedSpace.selectedTabID
         )
         .overlay { SplitDropZone(store: store, targetID: id) }
+        .floatingFindOverlay(store: store, paneTabID: id)
       } else {
         ProgressView(ShellL10n.string("Loading profile…"))
       }
@@ -323,6 +324,7 @@ struct PrivateSplitPageView: View {
     } pane: { id in
       PrivateInspectorPage(session: session, tabID: id, inSplit: true)
         .overlay { SplitDropZone(store: store, targetID: id) }
+        .floatingFindOverlay(store: store, paneTabID: id)
     }
     .padding(2)
   }

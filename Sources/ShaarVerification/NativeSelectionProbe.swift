@@ -26,6 +26,8 @@ final class NativeSelectionProbe: ReportingProbe {
   let phase: String
   private var runtime: ARCChromiumRuntime { primary.runtime }
   private(set) var checks: [String] = []
+  private var findRetried = false
+  private var findAnswered = false
   private var observations: [[String: Any]] = []
   private var activationTitleByToken: [String: String] = [:]
   private var popupHosts: [NSWindow] = []
@@ -85,11 +87,7 @@ final class NativeSelectionProbe: ReportingProbe {
     for tab in [a.id, b.id, betaTab.id] {
       documents[tab] = try await document(tab) as NSDictionary
     }
-    secondStore.showPageFind()
-    secondStore.updatePageFindQuery("OrbitFindMarker")
-    try await wait("secondary Find before activation") {
-      secondStore.pageFind?.matchCount == 3 && secondStore.pageFind?.searching == false
-    }
+    try await prepareSecondaryFind(in: secondStore, tab: a.id)
     let token = try await sendActivation(
       from: secondary, tabs: [b.id], windowID: owner, profile: alpha)
     try await wait("extension activates shared Space") {
@@ -345,6 +343,47 @@ final class NativeSelectionProbe: ReportingProbe {
     }.sorted()
   }
 
+  // The fixture marker can arrive before layout and native selection. Find targets the
+  // displayed WebContents, so wait for both before issuing the request on the hidden host.
+  private func prepareSecondaryFind(in client: BrowserStore, tab: UUID) async throws {
+    let target = PageFindProbe(runtime: runtime, store: client, root: root, phase: phase)
+    let query = "OrbitFindMarker"
+    try await Self.withFindTimeoutRetry {
+      if self.findRetried { client.dismissPageFind() }
+      try await target.waitForFindTarget(tab, containing: query, requireDisplayed: true)
+      client.showPageFind()
+      client.updatePageFindQuery(query)
+      guard let request = client.pageFind?.requestID else {
+        throw NativeSelectionFailure("Secondary Find did not open.")
+      }
+      let polls = Int(100 * ProbeTimeout.scale)
+      for poll in 0...polls {
+        guard let find = client.pageFind, find.requestID == request, find.tabID == tab,
+          find.query == query, find.matches(client.session)
+        else { throw NativeSelectionFailure("Secondary Find lost its target.") }
+        if !find.searching {
+          guard !find.unavailable, find.matchCount == 3 else {
+            throw NativeSelectionFailure("Secondary Find did not return three matches.")
+          }
+          self.findAnswered = true
+          return .answered
+        }
+        if poll < polls { try await Task.sleep(for: .milliseconds(100)) }
+      }
+      self.findRetried = true
+      return .timeout
+    }
+  }
+
+  enum FindResponse { case answered, timeout }
+
+  // Errors (including lost ownership and wrong counts) propagate immediately.
+  static func withFindTimeoutRetry(_ attempt: () async throws -> FindResponse) async throws {
+    if try await attempt() == .timeout, try await attempt() == .timeout {
+      throw NativeSelectionFailure("Timed out: secondary Find before activation.")
+    }
+  }
+
   private func document(_ tab: UUID) async throws -> [String: Any] {
     for _ in 0..<80 {
       let json: String? = await withCheckedContinuation { continuation in
@@ -397,6 +436,7 @@ final class NativeSelectionProbe: ReportingProbe {
     try JSONSerialization.data(
       withJSONObject: [
         "passed": error == nil, "checks": checks, "observations": observations,
+        "secondaryFindRetried": findRetried, "secondaryFindAnswered": findAnswered,
         "error": error?.localizedDescription as Any? ?? NSNull(),
         "scope":
           "Authored MV3 tabs.update activation with two hidden application clients. No native physical input/focus, real accounts, Cmd-N, saved-window manifest/restoration, or engine-requested new windows.",

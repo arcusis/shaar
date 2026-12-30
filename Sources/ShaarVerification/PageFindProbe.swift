@@ -193,7 +193,9 @@ final class PageFindProbe {
     throw PageFindProbeFailure("\(message): \(store.pageFind?.status ?? "find closed")")
   }
 
-  private func waitForFindTarget(_ tab: UUID, containing text: String? = nil) async throws {
+  func waitForFindTarget(
+    _ tab: UUID, containing text: String? = nil, requireDisplayed: Bool = false
+  ) async throws {
     let literal =
       text.flatMap { value in
         try? String(data: JSONEncoder().encode(value), encoding: .utf8)
@@ -203,7 +205,9 @@ final class PageFindProbe {
     var document: [String: Any] = [:]
     for _ in 0..<40 {
       let audit = runtime.normalProbeSelectionAudit(forTabID: tab.uuidString)
-      if audit["selectedNativeTab"] as? Bool == true {
+      if audit["selectedNativeTab"] as? Bool == true,
+        !requireDisplayed || audit["displayedNativeWebContents"] as? Bool == true
+      {
         document = await evaluate(tab, expression) ?? [:]
         if PageFindDocumentReadiness.isReady(document) {
           try await Task.sleep(for: .milliseconds(100))

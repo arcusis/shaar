@@ -15,6 +15,9 @@ on:
         type: number
         default: 1
     outputs:
+      private_shards:
+        description: Shards dedicated to the blocking private-window repetitions
+        value: ${{ jobs.prepare.outputs.private_shards }}
       shards:
         description: Four balanced engine probe shards
         value: ${{ jobs.prepare.outputs.shards }}
@@ -32,6 +35,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     outputs:
+      private_shards: ${{ steps.bundle.outputs.private_shards }}
       shards: ${{ steps.bundle.outputs.shards }}
       toolchain: ${{ steps.source-tree.outputs.toolchain }}
     steps:

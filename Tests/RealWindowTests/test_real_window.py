@@ -141,8 +141,8 @@ class ScenarioListTests(unittest.TestCase):
         self.assertEqual((names, full_run), ({"clear_history"}, "false"))
         workflow = (select_runs.ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")
         select = workflow.split("\n  select:\n", 1)[1].split("\n  test:\n", 1)[0]
-        self.assertIn("PULL_REQUEST: ${{ github.event_name == 'pull_request' }}", select)
-        self.assertIn('--pull-request "$PULL_REQUEST"', select)
+        self.assertNotIn("--pull-request", select)
+        self.assertIn('--scenarios "$SCENARIOS"', select)
 
     def test_a_pull_request_that_changes_the_app_is_told_that_another_app_is_tested(self):
         harness, app = "scripts/real_window/steps.py", "Sources/ArcusisBrowser/MacPermissions.swift"

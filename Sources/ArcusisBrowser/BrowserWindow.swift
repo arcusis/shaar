@@ -81,6 +81,7 @@ struct BrowserWindow: View {
           extensionPopup != nil
           ? BrowserChromeLayout.extensionDrawerWidth(
             windowWidth: geometry.size.width, leadingWidth: leadingWidth,
+            libraryIsOpen: libraryIsOpen,
             preferredWidth: store.engine?.extensionPopupSize.width ?? 380)
           : 0
         let pageWidth = max(

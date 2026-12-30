@@ -2291,6 +2291,9 @@ final class BrowserEngine: PageKeyboard {
       }
       return
     }
+    if store.libraryDrawerSection != nil {
+      store.closeLibraryDrawer()
+    }
     extensionPopupSize = CGSize(width: 480, height: 560)
     extensionPanel = .popup(
       ExtensionPopupContext(

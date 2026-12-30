@@ -286,37 +286,79 @@ struct ExtensionPopupPersistenceTests {
     #expect(!engine.isRequestFromHiddenExtensionPopup(unpackedInstall))
   }
 
-  @Test func extensionDrawerGivesWayWhenThreePanesWouldCrowdSmallWindow() {
-    let library = BrowserChromeLayout.libraryWidth(windowWidth: 900, spaces: false)
-    // 900 - 388 (Library) - 320 (min page) = 192 < 340 (min drawer) -> drawer gives way (0).
-    #expect(
-      BrowserChromeLayout.extensionDrawerWidth(
-        windowWidth: 900, leadingWidth: library, preferredWidth: 380) == 0)
+  @Test func extensionDrawerLayoutAcrossWidthsWithAndWithoutSidebarAndLibrary() throws {
+    let sidebar = BrowserChromeLayout.sidebarWidth  // 200
+    let minDrawer = BrowserChromeLayout.extensionDrawerMinWidth  // 340
+    let minPage = BrowserChromeLayout.extensionDrawerMinPageWidth  // 320
 
-    // Smallest window (800) with sidebar (200): 800 - 200 - 320 = 280 < 340 -> drawer gives way.
-    #expect(
-      BrowserChromeLayout.extensionDrawerWidth(
-        windowWidth: 800, leadingWidth: BrowserChromeLayout.sidebarWidth, preferredWidth: 380) == 0)
+    // Without sidebar (leadingWidth = 0): extension is ALWAYS visible.
+    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 560, leadingWidth: 0) == minDrawer)
+    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 780, leadingWidth: 0) == 380)
+    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 855, leadingWidth: 0) == 380)
+    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 1048, leadingWidth: 0) == 380)
+    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 1280, leadingWidth: 0) == 380)
 
-    // Spaces overview leaves only the page sliver -> drawer gives way.
+    // With sidebar (leadingWidth = 200): extension is ALWAYS visible, incl. half-screen 855pt.
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 560, leadingWidth: sidebar) == minDrawer)
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 780, leadingWidth: sidebar) == minDrawer)
+    #expect(
+      BrowserChromeLayout.extensionDrawerWidth(windowWidth: 855, leadingWidth: sidebar) == minDrawer)
+    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 1048, leadingWidth: sidebar) == 380)
+    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 1280, leadingWidth: sidebar) == 380)
+    // Narrower than sidebar + 340pt: takes all remaining width without going negative.
+    #expect(BrowserChromeLayout.extensionDrawerWidth(windowWidth: 500, leadingWidth: sidebar) == 300)
+
+    // With Library drawer open: hides (0) when no room for all three, returns when Library closes.
+    for narrowWidth: CGFloat in [560, 780, 855] {
+      let library = BrowserChromeLayout.libraryWidth(windowWidth: narrowWidth, spaces: false)
+      #expect(
+        BrowserChromeLayout.extensionDrawerWidth(
+          windowWidth: narrowWidth, leadingWidth: library, libraryIsOpen: true) == 0)
+      // Once Library closes (back to sidebar), extension immediately reappears at 340pt.
+      #expect(
+        BrowserChromeLayout.extensionDrawerWidth(
+          windowWidth: narrowWidth, leadingWidth: sidebar, libraryIsOpen: false) == minDrawer)
+    }
+
+    // At 1048pt and 1280pt, Library + page (>= 320) + extension (>= 340) all fit side-by-side.
+    let libraryAt1048 = BrowserChromeLayout.libraryWidth(windowWidth: 1048, spaces: false)
+    let drawerAt1048 = BrowserChromeLayout.extensionDrawerWidth(
+      windowWidth: 1048, leadingWidth: libraryAt1048, libraryIsOpen: true)
+    #expect(drawerAt1048 == minDrawer)
+    #expect(1048 - libraryAt1048 - drawerAt1048 >= minPage)
+
+    let libraryAt1280 = BrowserChromeLayout.libraryWidth(windowWidth: 1280, spaces: false)
+    let drawerAt1280 = BrowserChromeLayout.extensionDrawerWidth(
+      windowWidth: 1280, leadingWidth: libraryAt1280, libraryIsOpen: true)
+    #expect(drawerAt1280 == 380)
+    #expect(1280 - libraryAt1280 - drawerAt1280 >= minPage)
+
+    // Spaces overview leaves only the page sliver -> extension hides while Spaces is open.
     let spaces = BrowserChromeLayout.libraryWidth(windowWidth: 1280, spaces: true)
     #expect(
       BrowserChromeLayout.extensionDrawerWidth(
-        windowWidth: 1280, leadingWidth: spaces, preferredWidth: 380) == 0)
+        windowWidth: 1280, leadingWidth: spaces, libraryIsOpen: true) == 0)
 
-    // Exactly enough room for Library (388) + min page (320) + min drawer (340) = 1048 -> fits.
-    let libraryAt1048 = BrowserChromeLayout.libraryWidth(windowWidth: 1048, spaces: false)
-    let drawerAt1048 = BrowserChromeLayout.extensionDrawerWidth(
-      windowWidth: 1048, leadingWidth: libraryAt1048, preferredWidth: 380)
-    #expect(drawerAt1048 == BrowserChromeLayout.extensionDrawerMinWidth)
-    #expect(1048 - libraryAt1048 - drawerAt1048 >= BrowserChromeLayout.extensionDrawerMinPageWidth)
-
-    // Wide window (1280) with Library (388) -> all three fit at preferred width (380).
-    let libraryAt1280 = BrowserChromeLayout.libraryWidth(windowWidth: 1280, spaces: false)
-    let drawerAt1280 = BrowserChromeLayout.extensionDrawerWidth(
-      windowWidth: 1280, leadingWidth: libraryAt1280, preferredWidth: 380)
-    #expect(drawerAt1280 == 380)
-    #expect(1280 - libraryAt1280 - drawerAt1280 >= BrowserChromeLayout.extensionDrawerMinPageWidth)
+    // Opening an extension popup closes an open Library drawer so the extension is visible.
+    let (store, engine, runtime, profileID, tabA, _) = try makeFixture()
+    defer { engine.suspensionTask?.cancel() }
+    #expect(store.showLibraryDrawer(.downloads))
+    #expect(store.libraryDrawerSection == .downloads)
+    runtime.onExtensionPopup?([
+      "id": "popup-closes-library",
+      "windowID": engine.windowID,
+      "profileID": profileID.uuidString,
+      "tabID": tabA.uuidString,
+      "extensionID": Self.extensionID,
+    ])
+    #expect(store.libraryDrawerSection == nil)
+    if case .popup(let opened) = engine.extensionPanel {
+      #expect(opened.id == "popup-closes-library")
+    } else {
+      Issue.record("Expected extension popup to open and close Library drawer")
+    }
   }
 
   @Test func popupClosesOnDifferentProfileSpacePrivateWindowAndExplicitClose() throws {

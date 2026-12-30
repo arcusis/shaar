@@ -21,19 +21,29 @@ enum BrowserChromeLayout {
   static let extensionDrawerMinPageWidth: CGFloat = 320
 
   /// Width of the docked extension drawer beside the active page.
-  /// When a leading pane (sidebar or Library drawer), the active page, and the extension drawer
-  /// would crowd a narrow window, the extension drawer gives way (width 0, staying alive without
-  /// closing) rather than shrinking below `extensionDrawerMinWidth` or crowding the page below
-  /// `extensionDrawerMinPageWidth`.
+  /// - When the Library drawer is open (`libraryIsOpen == true`), the extension hides (`0`,
+  ///   staying alive and returning when Library closes) if there is not enough room for Library,
+  ///   `extensionDrawerMinPageWidth`, and `extensionDrawerMinWidth`.
+  /// - When the Library drawer is closed (`libraryIsOpen == false`), an open extension is always
+  ///   visible: it takes its preferred width (`340...420`) when the page still gets at least
+  ///   `extensionDrawerMinPageWidth`, or `min(extensionDrawerMinWidth, available)` in narrower
+  ///   windows (for example half-screen MacBook at 855pt with sidebar).
   static func extensionDrawerWidth(
-    windowWidth: CGFloat, leadingWidth: CGFloat, preferredWidth: CGFloat = 380
+    windowWidth: CGFloat, leadingWidth: CGFloat, libraryIsOpen: Bool = false,
+    preferredWidth: CGFloat = 380
   ) -> CGFloat {
     let available = max(0, windowWidth - leadingWidth)
-    let maxDrawer = available - extensionDrawerMinPageWidth
-    guard maxDrawer >= extensionDrawerMinWidth else { return 0 }
+    guard available > 0 else { return 0 }
+    let maxDrawerWithMinPage = available - extensionDrawerMinPageWidth
     let clampedPreferred = min(
       extensionDrawerMaxWidth, max(extensionDrawerMinWidth, preferredWidth))
-    return min(clampedPreferred, maxDrawer)
+    if maxDrawerWithMinPage >= extensionDrawerMinWidth {
+      return min(clampedPreferred, maxDrawerWithMinPage)
+    }
+    if libraryIsOpen {
+      return 0
+    }
+    return min(extensionDrawerMinWidth, available)
   }
   static let titlebarToggleLeading: CGFloat = 84
   /// The page toolbar row when it sits inside the page card (full screen) or the window has no

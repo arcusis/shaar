@@ -26,9 +26,15 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.extensions import extension_list, press_either
+from scenarios.extensions_settings_pictures import (
+    accept_unpacked_consent,
+    enable_developer_mode,
+    open_add_menu,
+)
 from scenarios.profiles import SECOND_PROFILE, SECOND_SPACE, create_profile, create_space, switch_space
 from scenarios.session import (Steps, close_settings, find, nodes, open_settings, press,
                                press_in_settings, text_of)
+from steps import go_to, wait_for_new_window
 
 
 VAULT_NAME = "Vault Stand-In"
@@ -140,31 +146,23 @@ def find_in_area(area: dict | None, role: str, label: str | None = None) -> dict
 def load_unpacked(steps: Steps, folder: Path, name: str) -> bool:
     browser = steps.browser
     open_settings(browser, "extensions")
-    dev_toggle = find(browser, "Developer mode", "AXCheckBox", timeout=5)
-    if dev_toggle and not dev_toggle.get("value"):
-        browser.desktop.click(*center(dev_toggle["frame"]))
-        time.sleep(0.5)
-    load_btn = find(browser, "Load Unpacked", "AXButton", timeout=5)
-    if not load_btn:
-        steps.not_tested(f"load {name}", "Load Unpacked button not available in Settings")
+    enable_developer_mode(browser)
+    open_add_menu(browser)
+    load_item = find(browser, "Load unpacked…", "AXMenuItem", timeout=5)
+    if not load_item:
+        browser.desktop.key("escape")
+        steps.check(f"Load unpacked menu item available for {name}", False,
+                    "Load unpacked… menu item not found after enabling Developer mode")
         close_settings(browser)
         return False
-    browser.desktop.click(*center(load_btn["frame"]))
-    time.sleep(1)
-    browser.desktop.key("g", ["command", "shift"])
-    time.sleep(0.5)
-    browser.desktop.type_text(str(folder))
-    browser.desktop.key("return")
-    time.sleep(0.5)
-    browser.desktop.key("return")
-    consent = find(browser, "Add extension", "AXButton", timeout=10)
-    if consent:
-        if not consent.get("enabled"):
-            ack = find(browser, "I understand and want to continue", "AXCheckBox", timeout=2)
-            if ack:
-                browser.desktop.click(*center(ack["frame"]))
-        press(browser, "Add extension", "AXButton")
-    time.sleep(2)
+    before_count = len(browser.windows())
+    wait_for_new_window(steps, lambda item=load_item: browser.desktop.click(*center(item["frame"])))
+    go_to(steps, folder)
+    time.sleep(0.25)
+    steps.desktop.key("return")
+    wait_until(lambda: len(browser.windows()) <= before_count, 10, 0.2)
+    accept_unpacked_consent(browser)
+    time.sleep(1.5)
     close_settings(browser)
     extension_list(steps)
     listed = find(browser, name, timeout=10)

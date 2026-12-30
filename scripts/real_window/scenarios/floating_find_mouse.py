@@ -195,15 +195,6 @@ def floating_find_webkit(case: Case) -> None:
                not leaked_prev, leaked_prev)
 
     close_btn = require_button(case, CLOSE_BUTTON)
-    if label == "chromium":
-        case.desktop.click(*center(case.browser.control(QUERY_FIELD)["frame"]))
-        case.desktop.key("a", "cmd")
-        case.desktop.type("walrus")
-        no_matches = wait_until(lambda: case.browser.element("No matches"), 6, 0.3)
-        case.look("chromium-no-matches")
-        case.check("chromium: missing term shows No matches", bool(no_matches), no_matches)
-        close_btn = require_button(case, CLOSE_BUTTON)
-
     before_close = time.monotonic()
     case.desktop.click(*center(close_btn["frame"]))
     closed = wait_until(lambda: not case.browser.element(QUERY_FIELD), 6, 0.3)

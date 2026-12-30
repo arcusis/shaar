@@ -430,10 +430,7 @@ struct FileViewerPane: View {
         .foregroundStyle(.primary)
         .lineLimit(2)
       Spacer(minLength: 4)
-      Button(actionTitle, action: action)
-        .buttonStyle(.bordered)
-        .foregroundStyle(.primary)
-        .controlSize(.small)
+      secondaryBorderedButton(actionTitle, controlSize: .small, action: action)
       if let onDismiss {
         Button {
           onDismiss()
@@ -452,6 +449,18 @@ struct FileViewerPane: View {
     .overlay(alignment: .bottom) {
       Divider().opacity(0.35)
     }
+  }
+
+  private func secondaryBorderedButton(
+    _ title: String, controlSize: ControlSize = .regular, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Text(title)
+        .foregroundStyle(.primary)
+    }
+    .buttonStyle(.bordered)
+    .tint(nil)
+    .controlSize(controlSize)
   }
 
   // MARK: - Viewer Content
@@ -529,21 +538,17 @@ struct FileViewerPane: View {
               _ = controller.openCurrentAsTab()
             }
             .buttonStyle(.borderedProminent)
-            Button(openInAppTitle(for: resolution)) {
+            secondaryBorderedButton(openInAppTitle(for: resolution)) {
               controller.openCurrentInDefaultApp()
             }
-            .buttonStyle(.bordered)
-            .foregroundStyle(.primary)
           default:
             Button(openInAppTitle(for: resolution)) {
               controller.openCurrentInDefaultApp()
             }
             .buttonStyle(.borderedProminent)
-            Button(PanelsL10n.string("Show in Finder")) {
+            secondaryBorderedButton(PanelsL10n.string("Show in Finder")) {
               controller.showCurrentInFinder()
             }
-            .buttonStyle(.bordered)
-            .foregroundStyle(.primary)
           }
         }
       }
@@ -580,11 +585,9 @@ struct FileViewerPane: View {
             controller.retryCurrentFile()
           }
           .buttonStyle(.borderedProminent)
-          Button(openInAppTitle(for: resolution)) {
+          secondaryBorderedButton(openInAppTitle(for: resolution)) {
             controller.openCurrentInDefaultApp()
           }
-          .buttonStyle(.bordered)
-          .foregroundStyle(.primary)
         }
       }
       .padding(28)
@@ -639,12 +642,9 @@ struct FileViewerPane: View {
       Spacer()
 
       if case .quickLook(_, let resolution) = controller.state, resolution.isOfficeOrIWork {
-        Button(openInAppTitle(for: resolution)) {
+        secondaryBorderedButton(openInAppTitle(for: resolution), controlSize: .small) {
           controller.openCurrentInDefaultApp()
         }
-        .buttonStyle(.bordered)
-        .foregroundStyle(.primary)
-        .controlSize(.small)
       }
     }
     .padding(.horizontal, 12)

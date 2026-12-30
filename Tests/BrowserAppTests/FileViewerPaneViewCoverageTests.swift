@@ -87,10 +87,11 @@ struct FileViewerPaneViewCoverageTests {
     let profileID = store.session.selectedSpace.profileID
     let item = makeItem(id: "xml-1", url: xmlURL, profileID: profileID)
     engine.fileViewerPane.open(item, in: [item])
-    #expect(await eventually {
-      if case .plainText = engine.fileViewerPane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .plainText = engine.fileViewerPane.state { return true }
+        return false
+      })
 
     let env = PaneEnvironmentBox(
       width: 460, colorScheme: .light, layoutDirection: .leftToRight,
@@ -143,10 +144,11 @@ struct FileViewerPaneViewCoverageTests {
         isCSVTruncatedPreview: false, isOfficeOrIWork: false, defaultAppName: "TextEdit")
     }
     engine.fileViewerPane.open(fullItem, in: [fullItem, bareItem])
-    #expect(await eventually {
-      if case .plainText = engine.fileViewerPane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .plainText = engine.fileViewerPane.state { return true }
+        return false
+      })
 
     // Normal width (>= 420pt): icon tile visible, full metadata fits.
     let env = PaneEnvironmentBox(
@@ -217,10 +219,11 @@ struct FileViewerPaneViewCoverageTests {
     }
     let item = makeItem(id: "loading-1", url: fileURL, profileID: profileID)
     pane.open(item, in: [item])
-    #expect(await eventually {
-      if case .loading = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .loading = pane.state { return true }
+        return false
+      })
     page.settle()
     #expect(page.button("Share") != nil)
 
@@ -229,10 +232,11 @@ struct FileViewerPaneViewCoverageTests {
         url: fileURL, engine: .plainText, byteCount: 7,
         isCSVTruncatedPreview: false, isOfficeOrIWork: false, defaultAppName: "TextEdit"))
     continuation.finish()
-    #expect(await eventually {
-      if case .plainText = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .plainText = pane.state { return true }
+        return false
+      })
   }
 
   // MARK: - 4. Plain Text Preview & Find-Unavailable Notice (Fallback Branch)
@@ -256,10 +260,11 @@ struct FileViewerPaneViewCoverageTests {
     let xmlItem = makeItem(id: "xml", url: xmlURL, profileID: profileID)
     let zipItem = makeItem(id: "zip", url: zipURL, profileID: profileID)
     pane.open(xmlItem, in: [xmlItem, zipItem])
-    #expect(await eventually {
-      if case .plainText = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .plainText = pane.state { return true }
+        return false
+      })
 
     let page = UnseenPage(
       FileViewerPane(controller: pane, paneWidth: 500).frame(width: 500, height: 600),
@@ -272,10 +277,11 @@ struct FileViewerPaneViewCoverageTests {
     // Switch to unsupported zip (not QuickLook, canOpenCurrentAsTab == false) to exercise
     // the fallback `else if let resolution` find-unavailable banner branch + dismiss.
     #expect(pane.step(1))
-    #expect(await eventually {
-      if case .message = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .message = pane.state { return true }
+        return false
+      })
     pane.showFindUnavailableNotice = true
     page.settle()
 
@@ -305,10 +311,11 @@ struct FileViewerPaneViewCoverageTests {
     ]
 
     pane.open(items[0], in: items)
-    #expect(await eventually {
-      if case .chromium = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .chromium = pane.state { return true }
+        return false
+      })
     let firstTabID = try #require(pane.activePreviewTabID)
 
     // Activate fullscreen banner and find-unavailable ("Open as tab to search") banner.
@@ -390,10 +397,11 @@ struct FileViewerPaneViewCoverageTests {
     let csvItem = makeItem(id: "csv", url: csvURL, fileSize: 1_200_000, profileID: profileID)
     let svgItem = makeItem(id: "svg", url: svgURL, fileSize: 512, profileID: profileID)
     pane.open(csvItem, in: [csvItem, svgItem])
-    #expect(await eventually {
-      if case .quickLook = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .quickLook = pane.state { return true }
+        return false
+      })
     pane.showFindUnavailableNotice = true
 
     let page = UnseenPage(
@@ -483,10 +491,11 @@ struct FileViewerPaneViewCoverageTests {
       }
       let item = makeItem(id: "msg-\(index)", url: url, profileID: profileID)
       pane.open(item, in: [item])
-      #expect(await eventually {
-        if case .message(_, let res) = pane.state { return res.engine == .message(reason) }
-        return false
-      })
+      #expect(
+        await eventually {
+          if case .message(_, let res) = pane.state { return res.engine == .message(reason) }
+          return false
+        })
       page.settle()
       #expect(page.has(expectedTitle))
 
@@ -534,10 +543,11 @@ struct FileViewerPaneViewCoverageTests {
 
     let item = makeItem(id: "crash-pdf", url: pdfURL, profileID: profileID)
     pane.open(item, in: [item])
-    #expect(await eventually {
-      if case .chromium = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .chromium = pane.state { return true }
+        return false
+      })
     let crashedTabID = try #require(pane.activePreviewTabID)
     #expect(pane.handleRendererGone(tabID: crashedTabID, status: "crashed", exitCode: 11))
     guard case .crashed = pane.state else {
@@ -563,10 +573,11 @@ struct FileViewerPaneViewCoverageTests {
     // Press Retry button inside crashed view.
     let retry = try #require(page.button("Retry"))
     page.press(retry)
-    #expect(await eventually {
-      if case .chromium = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .chromium = pane.state { return true }
+        return false
+      })
   }
 
   // MARK: - 9. Header Buttons, Bottom Bar Navigation & Share Anchor
@@ -590,10 +601,11 @@ struct FileViewerPaneViewCoverageTests {
       makeItem(id: "c", url: thirdURL, profileID: profileID),
     ]
     pane.open(items[1], in: items)
-    #expect(await eventually {
-      if case .plainText = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .plainText = pane.state { return true }
+        return false
+      })
 
     let page = UnseenPage(
       FileViewerPane(controller: pane, paneWidth: 500).frame(width: 500, height: 600),
@@ -628,15 +640,87 @@ struct FileViewerPaneViewCoverageTests {
 
     // Windowless NSHostingView for Share button (view.window == nil so picker never pops on screen).
     pane.open(items[0], in: items)
-    #expect(await eventually {
-      if case .plainText = pane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .plainText = pane.state { return true }
+        return false
+      })
     let windowless = NSHostingView(
       rootView: FileViewerPane(controller: pane, paneWidth: 460).frame(width: 460, height: 520))
     windowless.frame = NSRect(x: 0, y: 0, width: 460, height: 520)
     windowless.layoutSubtreeIfNeeded()
     #expect(windowless.fittingSize.width > 0)
+  }
+
+  // MARK: - 9b. Banner Bordered Button Contrast Under Lavender Space Tint
+
+  @Test func findBannerOpenAsTabButtonKeepsHighContrastPrimaryTextInLightAndDarkModes() async throws
+  {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let pdfURL = try makeFile(in: dir, name: "manual.pdf", data: Data("%PDF-1.4\n%%EOF\n".utf8))
+
+    let (store, engine, _) = try makeFixture()
+    let profileID = store.session.selectedSpace.profileID
+    let pane = engine.fileViewerPane
+    let item = makeItem(id: "pdf-tint", url: pdfURL, profileID: profileID)
+    pane.open(item, in: [item])
+    #expect(
+      await eventually {
+        if case .chromium = pane.state { return true }
+        return false
+      })
+    pane.showFindUnavailableNotice = true
+
+    let lavenderTint = Color(red: 168.0 / 255.0, green: 153.0 / 255.0, blue: 212.0 / 255.0)
+    let size = NSSize(width: 512, height: 640)
+
+    for (scheme, appearance, expectDarkText) in [
+      (ColorScheme.light, NSAppearance.Name.aqua, true),
+      (ColorScheme.dark, NSAppearance.Name.darkAqua, false),
+    ] {
+      let view = FileViewerPane(controller: pane, paneWidth: 512)
+        .frame(width: size.width, height: size.height)
+        .environment(\.colorScheme, scheme)
+        .tint(lavenderTint)
+      let page = UnseenPage(view, size: size, appearance: appearance)
+      defer { page.close() }
+
+      let bannerButton = try #require(buttons(in: page, labeled: "Open as tab").last)
+      let bitmap = try VisualCapture.bitmap(of: page.host)
+
+      // UnseenPage.Element.frame is in points from lower-left; NSBitmapImageRep y=0 is top.
+      let rect = bannerButton.frame
+      let minX = max(0, Int(rect.minX.rounded(.up)) + 2)
+      let maxX = min(bitmap.pixelsWide - 1, Int(rect.maxX.rounded(.down)) - 2)
+      let topY = max(0, Int((size.height - rect.maxY).rounded(.up)) + 2)
+      let bottomY = min(bitmap.pixelsHigh - 1, Int((size.height - rect.minY).rounded(.down)) - 2)
+
+      var minLuma = 1.0
+      var maxLuma = 0.0
+      for y in topY...bottomY {
+        for x in minX...maxX {
+          guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else {
+            continue
+          }
+          let luma =
+            0.2126 * color.redComponent + 0.7152 * color.greenComponent
+            + 0.0722 * color.blueComponent
+          minLuma = min(minLuma, luma)
+          maxLuma = max(maxLuma, luma)
+        }
+      }
+      if expectDarkText {
+        #expect(
+          minLuma < 0.35,
+          "Expected dark primary label in light mode, got minLuma=\(minLuma) (lavender tint is ~0.60)"
+        )
+      } else {
+        #expect(
+          maxLuma > 0.65,
+          "Expected light primary label in dark mode, got maxLuma=\(maxLuma)")
+      }
+    }
   }
 
   // MARK: - 10. BrowserWindow, BrowserLibraryDrawer, and LibraryDownloadsView Integration
@@ -653,10 +737,11 @@ struct FileViewerPaneViewCoverageTests {
 
     let pdfItem = makeItem(id: "dl-pdf", url: pdfURL, profileID: profileID)
     engine.fileViewerPane.open(pdfItem, in: [pdfItem])
-    #expect(await eventually {
-      if case .chromium = engine.fileViewerPane.state { return true }
-      return false
-    })
+    #expect(
+      await eventually {
+        if case .chromium = engine.fileViewerPane.state { return true }
+        return false
+      })
 
     // 1) BrowserWindow at wide size -> mounts FileViewerPaneHost and sets canFitInWindow = true.
     let sizeBox = WindowSizeBox(width: 1400, height: 860)

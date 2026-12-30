@@ -70,11 +70,12 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("long_sidebar", ("long_sidebar",)),
     ("spaces_overview", ("spaces_overview",)),
     ("panels", ("command_panel_clicks",)),
-    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen")),
+    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen", "share_panel", "floating_find_mouse")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard", "early_keys")),
     ("temporary_pages", ("temporary_pages",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
     ("calls", ("call_with_sharing",)),
+    ("file_viewer_pane", ("file_viewer_pane",)),
     ("private_commands", ("private_settings", "private_output", "private_sidebar", "private_site_data")),
     ("engine", ("page_menu", "page_source", "bluetooth_question", "passkey_window", "new_window_links",
                 "local_program")),
@@ -111,7 +112,6 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("signed_update", ("signed_update",)),
     ("public_update", ("public_update",)),
     ("website_pictures", ("website_pictures",)),
-    ("file_viewer_pane", ("file_viewer_pane",)),
 )
 
 # About how many minutes the slower build of a shard takes, from full runs in December 2026. GitHub runs 50 macOS

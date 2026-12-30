@@ -24,7 +24,7 @@ A stalled Swift build, a silent Swift test runner at startup, a real window that
 
 ## Nightly checks
 
-- `nightly.yml` runs every window scenario on macOS 27, with the app of the newest green run of `Source checks` on `production`, on at most 12 Macs at once. An app that has passed is not tested again. See [[Real_Window_Tests]].
+- `nightly.yml` runs every window scenario on macOS 26 and macOS 27, with the app of the newest green run of `Source checks` on `production`, on at most 6 Macs per OS (12 total) at once, and runs `release_gate.py coverage` on each result so any unallowlisted `not tested` check fails the run. An app that has passed both OS versions is not tested again. See [[Real_Window_Tests]].
 - `swift-security.yml` skips a commit that it has already analyzed.
 - `nightly-report.yml` keeps one issue, "Nightly checks are failing", for the scheduled runs of these two and of `Source checks`. It opens on a failure and closes when all pass. The repository variable `NIGHTLY_ASSIGNEES` (comma separated) says who it is assigned to.
 

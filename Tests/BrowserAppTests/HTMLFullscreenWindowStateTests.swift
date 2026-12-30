@@ -88,6 +88,51 @@ struct HTMLFullscreenWindowStateTests {
     #expect(state.next(Surroundings(), now: start) == .returnPage)
   }
 
+  @Test func floatingVideoHandsOffBeforeReturnWhenLeavingToAnotherSpace() {
+    var state = shownState()
+    state.request(false)
+    #expect(!state.canFloatBeforeReturn(Surroundings()))
+    #expect(state.canFloatBeforeReturn(Self.atOtherApp))
+
+    var held = state
+    held.holdOffSpaceForFloatingVideo()
+    #expect(held.phase == .left)
+    #expect(!held.isMoving)
+    #expect(held.ownsPageWindow)
+
+    // Once native exit animation starts, AppKit transiently reports both windows off-Space.
+    #expect(state.next(Surroundings(), now: start) == .leaveNativeFullscreen)
+    #expect(!state.canFloatBeforeReturn(Surroundings()))
+    #expect(!state.canFloatBeforeReturn(Surroundings(browserIsOnActiveSpace: false)))
+    #expect(!state.canFloatBeforeReturn(Self.atOtherApp))
+    #expect(state.next(Self.atOtherApp, now: start) == nil)
+    #expect(state.canFloatAfterReturn(Self.atOtherApp))
+
+    state.pageWindowExited(now: start)
+    #expect(!state.canFloatBeforeReturn(Surroundings(browserIsOnActiveSpace: false)))
+    #expect(!state.canFloatBeforeReturn(Self.atOtherApp))
+    #expect(state.next(Self.atOtherApp, now: start) == nil)
+    #expect(state.canFloatAfterReturn(Self.atOtherApp))
+    #expect(state.next(Self.atOtherApp, now: start + State.returnLimit) == .returnPage)
+  }
+
+  @Test func midExitAnimationOffActiveSpaceDoesNotAbortLeavingOrReturning() {
+    var state = shownState()
+    state.request(false)
+    #expect(state.next(Surroundings(), now: start) == .leaveNativeFullscreen)
+    // During native fullscreen exit, macOS briefly reports both windows off the active Space.
+    let midExit = Surroundings(
+      browserIsOnActiveSpace: false, browserIsDrawn: false, pageWindowIsOnActiveSpace: false,
+      pageWindowIsDrawn: false)
+    #expect(!state.canFloatBeforeReturn(midExit))
+    #expect(state.next(midExit, now: start) == nil)
+    state.pageWindowExited(now: start)
+    #expect(!state.canFloatBeforeReturn(midExit))
+    #expect(state.next(midExit, now: start) == nil)
+    #expect(state.next(Surroundings(), now: start) == .returnPage)
+    #expect(state.phase == .idle)
+  }
+
   @Test func pageGetsItsOwnWindowAndReturnsAfterTheAnimation() {
     var state = shownState()
     #expect(state.isPresented)

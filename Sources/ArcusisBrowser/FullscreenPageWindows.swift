@@ -139,7 +139,9 @@ extension BrowserStore {
     guard let controller = separateFullscreen, controller.pageWindowTabID == tab else {
       return present()
     }
-    guard controller.pageWindow?.isOnActiveSpace == true else {
+    guard controller.pageWindow?.isOnActiveSpace == true,
+      !controller.isHoldingPageWindowForFloatingVideo(for: tab)
+    else {
       controller.cancelPictureInPicture(for: tab)
       present()
       controller.dismissForFloatingVideo(for: tab)

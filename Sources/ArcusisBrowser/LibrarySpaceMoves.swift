@@ -202,11 +202,7 @@ struct LibraryMoveToSpaceMenu: View {
         Button {
           onMove(target.id)
         } label: {
-          Label {
-            Text(target.name)
-          } icon: {
-            SymbolImage.forMenu(target.symbol)
-          }
+          SpaceMenuLabel(name: target.name, symbol: target.symbol)
         }
       }
     }

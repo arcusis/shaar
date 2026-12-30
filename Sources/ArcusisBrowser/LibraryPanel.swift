@@ -292,6 +292,7 @@ struct LibraryPanel: View {
                 } icon: {
                   Image(systemName: MenuActionIcon.folder.symbol)
                 }
+                .labelStyle(.titleAndIcon)
               }
               .disabled(item.parentID == folder.id || tree.contains(item.id, inPathTo: folder.id))
             }

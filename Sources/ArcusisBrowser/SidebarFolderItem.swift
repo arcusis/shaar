@@ -150,11 +150,7 @@ private struct SidebarFolderMenu: View {
         Button {
           store.moveFolder(folder.id, from: space.id, to: target.id)
         } label: {
-          Label {
-            Text(target.name)
-          } icon: {
-            SymbolImage.forMenu(target.symbol)
-          }
+          SpaceMenuLabel(name: target.name, symbol: target.symbol)
         }
       }
     }

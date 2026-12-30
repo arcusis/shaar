@@ -128,21 +128,45 @@ enum MenuActionIcon: String, CaseIterable, Sendable {
   }
 }
 
-extension Button where Label == SwiftUI.Label<Text, Image> {
+struct MenuActionLabel: View {
+  let title: String
+  let symbol: String
+
+  var body: some View {
+    Label(title, systemImage: symbol)
+      .labelStyle(.titleAndIcon)
+  }
+}
+
+struct SpaceMenuLabel: View {
+  let name: String
+  let symbol: String
+
+  var body: some View {
+    Label {
+      Text(name)
+    } icon: {
+      SymbolImage.forMenu(symbol)
+    }
+    .labelStyle(.titleAndIcon)
+  }
+}
+
+extension Button where Label == MenuActionLabel {
   init(
     _ title: String, icon: MenuActionIcon, role: ButtonRole? = nil,
     action: @escaping () -> Void
   ) {
     self.init(role: role, action: action) {
-      Label(title, systemImage: icon.symbol)
+      MenuActionLabel(title: title, symbol: icon.symbol)
     }
   }
 }
 
-extension Menu where Label == SwiftUI.Label<Text, Image> {
+extension Menu where Label == MenuActionLabel {
   init(_ title: String, icon: MenuActionIcon, @ViewBuilder content: () -> Content) {
     self.init(content: content) {
-      Label(title, systemImage: icon.symbol)
+      MenuActionLabel(title: title, symbol: icon.symbol)
     }
   }
 }

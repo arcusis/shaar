@@ -84,4 +84,49 @@ import Testing
     libraryHost.layoutSubtreeIfNeeded()
     #expect(libraryHost.fittingSize.width > 0)
   }
+
+  @Test func menuActionItemsAndSpaceSymbolsExposeNonNilMenuImages() throws {
+    _ = NSApplication.shared
+    let menu = NSHostingMenu(
+      rootView: Group {
+        Button("Rename", icon: .rename) {}
+        Menu("Move to Space", icon: .moveToSpace) {
+          Button(action: {}) {
+            SpaceMenuLabel(name: "Work", symbol: "briefcase")
+          }
+          Button(action: {}) {
+            SpaceMenuLabel(name: "Heritage", symbol: CustomSymbolIcon.starOfDavid.rawValue)
+          }
+          Button(action: {}) {
+            SpaceMenuLabel(name: "Launch", symbol: "🚀")
+          }
+        }
+        Button("Delete", icon: .delete, role: .destructive) {}
+      })
+    menu.delegate?.menuNeedsUpdate?(menu)
+    menu.update()
+
+    let renameItem = try #require(menu.items.first { $0.title == "Rename" })
+    let moveItem = try #require(menu.items.first { $0.title == "Move to Space" })
+    let deleteItem = try #require(menu.items.first { $0.title == "Delete" })
+    #expect(renameItem.image != nil)
+    #expect(moveItem.image != nil)
+    #expect(deleteItem.image != nil)
+
+    let submenu = try #require(moveItem.submenu)
+    submenu.delegate?.menuNeedsUpdate?(submenu)
+    submenu.update()
+    for title in ["Work", "Heritage", "Launch"] {
+      let item = try #require(submenu.items.first { $0.title == title })
+      #expect(item.image != nil, "Missing menu image for Space item '\(title)'")
+    }
+  }
+
+  @Test func spaceMenuSymbolsMatchMenuIconPointSize() {
+    let emoji = SymbolImage.drawnMenuImage("🚀")
+    let custom = CustomSymbolIcon.starOfDavid.templateNSImage(
+      pointSize: SymbolImage.menuIconPointSize)
+    #expect(emoji.size.height == SymbolImage.menuIconPointSize)
+    #expect(custom.size.height == SymbolImage.menuIconPointSize)
+  }
 }

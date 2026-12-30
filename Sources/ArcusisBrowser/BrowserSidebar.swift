@@ -208,11 +208,7 @@ struct BrowserSidebar: View {
               Button {
                 store.perform(.space(space.id))
               } label: {
-                Label {
-                  Text(space.name)
-                } icon: {
-                  SymbolImage.forMenu(space.symbol)
-                }
+                SpaceMenuLabel(name: space.name, symbol: space.symbol)
               }
             }
           } label: {

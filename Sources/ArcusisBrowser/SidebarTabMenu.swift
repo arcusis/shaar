@@ -90,11 +90,7 @@ struct SidebarTabMenu: View {
         Button {
           store.moveTab(tab.id, from: space.id, to: target.id)
         } label: {
-          Label {
-            Text(target.name)
-          } icon: {
-            SymbolImage.forMenu(target.symbol)
-          }
+          SpaceMenuLabel(name: target.name, symbol: target.symbol)
         }
       }
     }

@@ -2879,7 +2879,19 @@
           }
         }
       }
-    }
+    },
+    "Page actions": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Page actions"}}, "he": {"stringUnit": {"state": "translated", "value": "פעולות בדף"}}}},
+    "Clear Service Worker & Cache": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Clear Service Worker & Cache"}}, "he": {"stringUnit": {"state": "translated", "value": "ניקוי Service Worker ומטמון"}}}},
+    "Open Inspector": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open Inspector"}}, "he": {"stringUnit": {"state": "translated", "value": "פתיחת הבוחן"}}}},
+    "Chromium DevTools": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Chromium DevTools"}}, "he": {"stringUnit": {"state": "translated", "value": "כלי המפתחים של Chromium"}}}},
+    "Local Servers (%lld running)": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Local Servers (%lld running)"}}, "he": {"stringUnit": {"state": "translated", "value": "שרתים מקומיים (%lld פעילים)"}}}},
+    "Reset": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Reset"}}, "he": {"stringUnit": {"state": "translated", "value": "איפוס"}}}},
+    "Device": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Device"}}, "he": {"stringUnit": {"state": "translated", "value": "מכשיר"}}}},
+    "Place & language": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Place & language"}}, "he": {"stringUnit": {"state": "translated", "value": "מיקום ושפה"}}}},
+    "Save state": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Save state"}}, "he": {"stringUnit": {"state": "translated", "value": "שמירת מצב"}}}},
+    "Light appearance": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Light appearance"}}, "he": {"stringUnit": {"state": "translated", "value": "מראה בהיר"}}}},
+    "Cache disabled": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Cache disabled"}}, "he": {"stringUnit": {"state": "translated", "value": "מטמון כבוי"}}}},
+    "Place": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Place"}}, "he": {"stringUnit": {"state": "translated", "value": "מיקום"}}}}
   },
   "version": "1.0"
 }

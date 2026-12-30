@@ -35,6 +35,7 @@ final class ExtensionManagerModel {
   private var profilePinnedIDs: [String] = []
   @ObservationIgnored private(set) var globalExtensions: SharedExtensionSettingsModel?
   private(set) var developerMode = false
+  private(set) var unpackedExtensionFolders: [String: URL] = [:]
   private(set) var status: String?
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var iconTask: Task<Void, Never>?
@@ -44,6 +45,7 @@ final class ExtensionManagerModel {
   private var extensionAccessRequestID = UUID()
   private var statusRequestID = UUID()
   private var iconVersions: [String: String] = [:]
+  private var pendingUnpackedFolders: [String: String] = [:]
 
   private static func pruneDeadModels() {
     models = models.filter { $0.value.value != nil }
@@ -89,12 +91,14 @@ final class ExtensionManagerModel {
     self.profileID = profileID
     self.globalExtensions = globalExtensions
     developerMode = preferences.extensionDeveloperMode(for: profileID)
+    unpackedExtensionFolders = preferences.unpackedExtensionFolders(for: profileID).mapValues(
+      URL.init(fileURLWithPath:))
   }
 
   init(
     profileID: UUID, extensions: [ManagedExtension], pinnedIDs: [String] = [],
     developerMode: Bool = false, globalExtensions: SharedExtensionSettingsModel? = nil,
-    preferences: BrowserPreferencesStore? = nil
+    preferences: BrowserPreferencesStore? = nil, unpackedFolders: [String: URL] = [:]
   ) {
     self.runtime = nil
     self.preferences = preferences
@@ -103,6 +107,11 @@ final class ExtensionManagerModel {
     self.extensions = extensions
     self.profilePinnedIDs = pinnedIDs
     self.developerMode = developerMode
+    var stored =
+      preferences?.unpackedExtensionFolders(for: profileID).mapValues(URL.init(fileURLWithPath:))
+      ?? [:]
+    for (id, url) in unpackedFolders { stored[id] = url }
+    self.unpackedExtensionFolders = stored
   }
 
   static func sortedExtensions(
@@ -163,6 +172,7 @@ final class ExtensionManagerModel {
           let list = try? JSONDecoder().decode([ManagedExtension].self, from: data)
         else { return }
         self.extensions = Self.sortedExtensions(list)
+        self.reconcileUnpackedFolders()
         self.hasLoadedProfile = true
         self.loadIcons()
         if self.needsDeveloperModeRetry, self.developerMode {
@@ -252,6 +262,7 @@ final class ExtensionManagerModel {
       return removeGlobalCopy(id, globalExtensions: globalExtensions)
     }
     setPinned(id, pinned: false)
+    forgetUnpackedFolder(for: id)
     mutate(.uninstall(id: id))
     return nil
   }
@@ -371,6 +382,16 @@ final class ExtensionManagerModel {
     }
   }
 
+  func unpackedFolder(for extensionID: String) -> URL? {
+    unpackedExtensionFolders[extensionID]
+  }
+
+  @discardableResult
+  func reloadUnpacked(_ extensionID: String, tabID: UUID?) -> Task<Void, Never>? {
+    guard let folderURL = unpackedFolder(for: extensionID) else { return nil }
+    return loadUnpacked(at: folderURL, tabID: tabID)
+  }
+
   @discardableResult
   func loadUnpacked(at url: URL, tabID: UUID?) -> Task<Void, Never>? {
     let request = beginStatusRequest()
@@ -381,20 +402,22 @@ final class ExtensionManagerModel {
       return nil
     }
     return Task { [weak self] in
-      let path = await ExtensionUnpackedFolder.validatedDirectory(url)
+      let validated = await ExtensionUnpackedFolder.validated(url)
       guard let self, self.developerModeRequestID == request, self.developerMode else { return }
-      self.loadValidatedFolder(path, tabID: tabID, request: request)
+      self.loadValidatedFolder(validated, tabID: tabID, request: request)
     }
   }
 
-  private func loadValidatedFolder(_ path: String?, tabID: UUID?, request: UUID) {
-    guard let path else {
+  private func loadValidatedFolder(
+    _ validated: ExtensionUnpackedFolder.Validated?, tabID: UUID?, request: UUID
+  ) {
+    guard let validated else {
       updateStatus(
         SettingsL10n.string("Choose a folder that contains a Manifest V3 extension."), for: request)
       return
     }
     var payload: [String: Any] = [
-      "schemaVersion": 1, "action": "loadUnpacked", "path": path,
+      "schemaVersion": 1, "action": "loadUnpacked", "path": validated.path,
     ]
     if let tabID { payload["tabId"] = tabID.uuidString }
     submitManage(
@@ -403,7 +426,7 @@ final class ExtensionManagerModel {
       guard let self, self.developerModeRequestID == request else { return }
       switch modeReply {
       case .updated:
-        self.submitUnpackedLoad(payload, tabID: tabID, request: request)
+        self.submitUnpackedLoad(payload, validated: validated, tabID: tabID, request: request)
       case .unsupported:
         self.restoreDeveloperMode(false)
         self.updateStatus(ExtensionInstallNotice.needsNewerEngine, for: request)
@@ -415,14 +438,17 @@ final class ExtensionManagerModel {
   }
 
   private func submitUnpackedLoad(
-    _ payload: [String: Any], tabID: UUID?, request: UUID
+    _ payload: [String: Any], validated: ExtensionUnpackedFolder.Validated, tabID: UUID?,
+    request: UUID
   ) {
     submitManage(payload, tabID: tabID) { [weak self] reply in
       guard let self, self.developerModeRequestID == request else { return }
       switch reply {
       case .prompted:
+        self.pendingUnpackedFolders[validated.extensionID] = validated.path
         self.updateStatus(nil, for: request)
       case .updated:
+        self.rememberUnpackedFolder(validated.path, for: validated.extensionID)
         self.updateStatus(nil, for: request)
         self.refresh()
       case .unsupported:
@@ -430,6 +456,29 @@ final class ExtensionManagerModel {
       case .failed:
         self.updateStatus(ExtensionInstallNotice.installFailed, for: request)
       }
+    }
+  }
+
+  private func rememberUnpackedFolder(_ path: String, for extensionID: String) {
+    pendingUnpackedFolders[extensionID] = nil
+    unpackedExtensionFolders[extensionID] = URL(fileURLWithPath: path)
+    preferences?.setUnpackedExtensionFolder(path, for: extensionID, profileID: profileID)
+  }
+
+  private func forgetUnpackedFolder(for extensionID: String) {
+    pendingUnpackedFolders[extensionID] = nil
+    unpackedExtensionFolders[extensionID] = nil
+    preferences?.setUnpackedExtensionFolder(nil, for: extensionID, profileID: profileID)
+  }
+
+  private func reconcileUnpackedFolders() {
+    let installedIDs = Set(extensions.map(\.id))
+    for (id, path) in pendingUnpackedFolders where installedIDs.contains(id) {
+      rememberUnpackedFolder(path, for: id)
+    }
+    if let preferences {
+      unpackedExtensionFolders = preferences.unpackedExtensionFolders(for: profileID).mapValues(
+        URL.init(fileURLWithPath:))
     }
   }
 

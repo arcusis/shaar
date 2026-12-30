@@ -20,6 +20,7 @@ final class BrowserPreferencesStore {
   private var connectedAccounts: [UUID: [ConnectedAccount]] = [:]
   private var pinnedExtensions: [UUID: [String]] = [:]
   private var extensionDeveloperMode: [UUID: Bool] = [:]
+  private var unpackedExtensionFolders: [UUID: [String: String]] = [:]
   private var autoPictureInPictureOffSites: [UUID: [String]] = [:]
   private var mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]] = [:]
   private var profileHttpsOnlyMode: [UUID: Bool] = [:]
@@ -161,6 +162,27 @@ final class BrowserPreferencesStore {
 
   func setExtensionDeveloperMode(_ enabled: Bool, for profileID: UUID) {
     extensionDeveloperMode[profileID] = enabled ? true : nil
+    save()
+  }
+
+  /// Remembered local folder path for each unpacked extension in one profile.
+  func unpackedExtensionFolders(for profileID: UUID) -> [String: String] {
+    unpackedExtensionFolders[profileID] ?? [:]
+  }
+
+  func unpackedExtensionFolder(for extensionID: String, profileID: UUID) -> URL? {
+    unpackedExtensionFolders[profileID]?[extensionID].map(URL.init(fileURLWithPath:))
+  }
+
+  func setUnpackedExtensionFolder(_ path: String?, for extensionID: String, profileID: UUID) {
+    var folders = unpackedExtensionFolders[profileID] ?? [:]
+    let next = path?.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let next, !next.isEmpty {
+      folders[extensionID] = next
+    } else {
+      folders[extensionID] = nil
+    }
+    unpackedExtensionFolders[profileID] = folders.isEmpty ? nil : folders
     save()
   }
 
@@ -338,6 +360,7 @@ final class BrowserPreferencesStore {
     connectedAccounts[profileID] = nil
     pinnedExtensions[profileID] = nil
     extensionDeveloperMode[profileID] = nil
+    unpackedExtensionFolders[profileID] = nil
     autoPictureInPictureOffSites[profileID] = nil
     mediaDeviceChoices[profileID] = nil
     profileHttpsOnlyMode[profileID] = nil
@@ -399,6 +422,7 @@ final class BrowserPreferencesStore {
       connectedAccounts = document.connectedAccounts
       pinnedExtensions = document.pinnedExtensions
       extensionDeveloperMode = document.extensionDeveloperMode
+      unpackedExtensionFolders = document.unpackedExtensionFolders
       autoPictureInPictureOffSites = document.autoPictureInPictureOffSites
       mediaDeviceChoices = document.mediaDeviceChoices
       profileHttpsOnlyMode = document.profileHttpsOnlyMode
@@ -430,6 +454,7 @@ final class BrowserPreferencesStore {
       profileDownloadDirectories: profileDownloadDirectories,
       profileDownloadBookmarks: profileDownloadBookmarks,
       pinnedExtensions: pinnedExtensions, extensionDeveloperMode: extensionDeveloperMode,
+      unpackedExtensionFolders: unpackedExtensionFolders,
       connectedAccounts: connectedAccounts,
       autoPictureInPictureOffSites: autoPictureInPictureOffSites,
       mediaDeviceChoices: mediaDeviceChoices,
@@ -496,6 +521,7 @@ private struct PreferencesDocument: Codable, Sendable {
   let connectedAccounts: [UUID: [ConnectedAccount]]
   let pinnedExtensions: [UUID: [String]]
   let extensionDeveloperMode: [UUID: Bool]
+  let unpackedExtensionFolders: [UUID: [String: String]]
   let autoPictureInPictureOffSites: [UUID: [String]]
   let mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]]
   let profileHttpsOnlyMode: [UUID: Bool]
@@ -514,6 +540,7 @@ private struct PreferencesDocument: Codable, Sendable {
     case connectedAccounts
     case pinnedExtensions
     case extensionDeveloperMode
+    case unpackedExtensionFolders
     case autoPictureInPictureOffSites
     case mediaDeviceChoices
     case profileHttpsOnlyMode
@@ -531,6 +558,7 @@ private struct PreferencesDocument: Codable, Sendable {
     profileDownloadBookmarks: [UUID: Data] = [:],
     pinnedExtensions: [UUID: [String]] = [:],
     extensionDeveloperMode: [UUID: Bool] = [:],
+    unpackedExtensionFolders: [UUID: [String: String]] = [:],
     connectedAccounts: [UUID: [ConnectedAccount]] = [:],
     autoPictureInPictureOffSites: [UUID: [String]] = [:],
     mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]] = [:],
@@ -549,6 +577,7 @@ private struct PreferencesDocument: Codable, Sendable {
     self.connectedAccounts = connectedAccounts
     self.pinnedExtensions = pinnedExtensions
     self.extensionDeveloperMode = extensionDeveloperMode
+    self.unpackedExtensionFolders = unpackedExtensionFolders
     self.autoPictureInPictureOffSites = autoPictureInPictureOffSites
     self.mediaDeviceChoices = mediaDeviceChoices
     self.profileHttpsOnlyMode = profileHttpsOnlyMode
@@ -571,6 +600,9 @@ private struct PreferencesDocument: Codable, Sendable {
       try values.decodeIfPresent([UUID: [String]].self, forKey: .pinnedExtensions) ?? [:]
     extensionDeveloperMode =
       try values.decodeIfPresent([UUID: Bool].self, forKey: .extensionDeveloperMode) ?? [:]
+    unpackedExtensionFolders =
+      try values.decodeIfPresent([UUID: [String: String]].self, forKey: .unpackedExtensionFolders)
+      ?? [:]
     developerSimulations =
       try values.decodeIfPresent(
         [UUID: [String: DeveloperSimulation]].self, forKey: .developerSimulations) ?? [:]

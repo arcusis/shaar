@@ -73,6 +73,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen", "share_panel", "floating_find_mouse")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard", "early_keys")),
     ("temporary_pages", ("temporary_pages",)),
+    ("dev_mode", ("dev_mode_popover",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
     ("calls", ("call_with_sharing",)),
     ("private_commands", ("private_settings", "private_output", "private_sidebar", "private_site_data")),

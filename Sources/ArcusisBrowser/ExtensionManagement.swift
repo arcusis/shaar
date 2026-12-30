@@ -5,6 +5,7 @@
 import AppKit
 import BrowserCore
 import ChromiumBridge
+import CryptoKit
 import Foundation
 
 /// An installed extension as `chrome.management` reports it for one profile.
@@ -177,11 +178,24 @@ enum ExtensionPageOrigin {
 
 /// A directory the user chose for an unpacked Manifest V3 extension.
 enum ExtensionUnpackedFolder {
+  struct Validated: Sendable, Equatable {
+    let path: String
+    let extensionID: String
+  }
+
+  @concurrent static func validated(_ url: URL) async -> Validated? {
+    inspect(url)
+  }
+
   @concurrent static func validatedDirectory(_ url: URL) async -> String? {
     directory(url)
   }
 
   static func directory(_ url: URL) -> String? {
+    inspect(url)?.path
+  }
+
+  static func inspect(_ url: URL) -> Validated? {
     guard url.isFileURL else { return nil }
     let folder = url.standardizedFileURL
     guard folder.path.hasPrefix("/"), !folder.path.contains("..") else { return nil }
@@ -201,7 +215,30 @@ enum ExtensionUnpackedFolder {
       let name = object["name"] as? String,
       !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { return nil }
-    return folder.path
+    return Validated(path: folder.path, extensionID: extensionID(for: folder, manifest: object))
+  }
+
+  /// Chromium derives an unpacked extension ID from the manifest's base64 public key when present,
+  /// otherwise from the canonical folder path, mapping the first 16 SHA-256 bytes to `a...p`.
+  static func extensionID(for folder: URL, manifest: [String: Any] = [:]) -> String {
+    let source: Data
+    if let key = manifest["key"] as? String,
+      let decoded = Data(base64Encoded: key, options: .ignoreUnknownCharacters),
+      !decoded.isEmpty
+    {
+      source = decoded
+    } else {
+      let canonical = folder.resolvingSymlinksInPath().standardizedFileURL.path
+      source = Data(canonical.utf8)
+    }
+    let digest = SHA256.hash(data: source)
+    var scalars: [UnicodeScalar] = []
+    scalars.reserveCapacity(32)
+    for byte in digest.prefix(16) {
+      scalars.append(UnicodeScalar(97 + Int(byte >> 4))!)
+      scalars.append(UnicodeScalar(97 + Int(byte & 0x0F))!)
+    }
+    return String(String.UnicodeScalarView(scalars))
   }
 }
 

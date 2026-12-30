@@ -292,6 +292,31 @@ def load_unpacked_in_profile(case: Case, profile_name: str, folder: Path) -> Non
     bring_settings_front(browser)
 
 
+def extension_section_counts(browser: Browser) -> tuple[int | None, int | None]:
+    """Read the visible 'In all profiles <N>' and 'Only in some <M>' header counts from the list."""
+    ext_list = find(browser, "settings.extensions.list", timeout=5)
+    if not ext_list:
+        return (None, None)
+    labels = [
+        (node.get("value") or node.get("title") or node.get("label") or "").strip()
+        for node in walk(ext_list)
+        if node.get("role") == "AXStaticText"
+    ]
+    labels = [text for text in labels if text]
+
+    def count_after(heading: str) -> int | None:
+        for index, text in enumerate(labels):
+            if text == heading and index + 1 < len(labels) and labels[index + 1].isdigit():
+                return int(labels[index + 1])
+            if text.startswith(heading):
+                tail = text[len(heading):].strip()
+                if tail.isdigit():
+                    return int(tail)
+        return None
+
+    return (count_after("In all profiles"), count_after("Only in some"))
+
+
 def focused_description(browser: Browser) -> str:
     tree = browser.desktop.tree(browser.pid)
     for node in walk(tree):
@@ -368,12 +393,9 @@ def capture_all(case: Case) -> None:
         # Quit and restart 3 times: Developer mode stays ON, unpacked extension stays listed, no red error banner.
         verify_developer_mode_restart_persistence(case, EXTENSION_NAMES[0], restarts=3)
 
-        # 30 extensions in Personal
+        # 30 extensions in Personal (verify a visible row here; full 3 + 27 = 30 count is checked below)
         load_unpacked_folders(case, folders[1:])
-        many_loaded = wait_until(
-            lambda: find(browser, "MetaMask", timeout=0) is not None, 15, 0.3,
-        )
-        case.check("30 extensions loaded in Extensions list", bool(many_loaded))
+        wait_until(lambda: find(browser, "Dark Reader", timeout=0) is not None, 15, 0.3)
 
         # Add 5 more profiles (total = 6 profiles), seed shared-extensions.json for 3 global exts
         create_extra_profiles(case)
@@ -399,6 +421,15 @@ def capture_all(case: Case) -> None:
                    find(browser, "settings.extensions.useInSome", timeout=5) is not None)
         case.check("Remove button visible in footer",
                    find(browser, "settings.extensions.remove", timeout=5) is not None)
+        counts = wait_until(
+            lambda: current if (current := extension_section_counts(browser)) == (3, 27) else None,
+            15, 0.3,
+        ) or extension_section_counts(browser)
+        case.check(
+            "30 extensions loaded in Extensions list (In all profiles 3 + Only in some 27)",
+            counts == (3, 27),
+            counts,
+        )
         case.check("no red error banner after restart with Developer mode ON",
                    not has_developer_mode_error(browser))
 

@@ -42,6 +42,13 @@ def verify_panel_open(case: Case, picture: str) -> None:
     more_frame, _ = entry(node, MORE_ROW)
     case.check("Copy Link is inside the panel", inside(copy_frame, seen), {"copy": copy_frame, "panel": seen})
     case.check("More row is inside the panel", inside(more_frame, seen), {"more": more_frame, "panel": seen})
+    left_margin = copy_frame["x"] - seen["x"]
+    right_margin = (seen["x"] + seen["width"]) - (copy_frame["x"] + copy_frame["width"])
+    case.check(
+        "Copy Link has equal left and right margins",
+        abs(left_margin - right_margin) <= 1.0,
+        {"left": left_margin, "right": right_margin, "copy": copy_frame, "panel": seen},
+    )
 
 
 def set_appearance(case: Case, appearance: str) -> None:

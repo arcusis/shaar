@@ -123,14 +123,7 @@ struct SharePanelActions {
 struct ShareToolbarButton: View {
   @Bindable var store: BrowserStore
   let engine: BrowserEngine?
-  @State private var opened: Opened?
-  @State private var frame = CGRect.zero
-
-  private struct Opened: Identifiable {
-    let model: SharePanelModel
-    let maxHeight: CGFloat
-    var id: UUID { model.id }
-  }
+  @State private var opened: SharePanelModel?
 
   private var presentsNativePanels: Bool {
     engine?.presentsNativePanels != false
@@ -148,22 +141,17 @@ struct ShareToolbarButton: View {
     .disabled(store.pageShare() == nil)
     .browserChromeControl("browser.chrome.share")
     .background { WebShareAnchorView(anchor: store.pageShareAnchor).allowsHitTesting(false) }
-    .onGeometryChange(for: CGRect.self) {
-      $0.frame(in: .global)
-    } action: {
-      frame = $0
-    }
-    .popover(item: presentsNativePanels ? $opened : .constant(nil), arrowEdge: .top) { opened in
+    .popover(item: presentsNativePanels ? $opened : .constant(nil), arrowEdge: .top) { model in
       SharePanel(
-        model: opened.model,
+        model: model,
         actions: SharePanelActions(
           copyLink: {
-            _ = store.copyURL(opened.model.rawURL)
+            _ = store.copyURL(model.rawURL)
             self.opened = nil
           },
           performTarget: { target in
             self.opened = nil
-            SharePanel.perform(target, model: opened.model)
+            SharePanel.perform(target, model: model)
           },
           showMore: {
             self.opened = nil
@@ -174,8 +162,7 @@ struct ShareToolbarButton: View {
           close: {
             self.opened = nil
           }
-        ),
-        maxHeight: opened.maxHeight
+        )
       )
       .shellLocalization()
     }
@@ -191,20 +178,7 @@ struct ShareToolbarButton: View {
     guard let model = SharePanelModel(tab: page.tab, favicon: favicon) else { return }
     engine?.extensionPanel = nil
     store.dismissCommand()
-    opened = Opened(model: model, maxHeight: roomOnScreen)
-  }
-
-  private var roomOnScreen: CGFloat {
-    guard let engine,
-      let window = engine.runtime.window(forID: engine.windowID),
-      let content = window.contentView,
-      let screen = window.screen
-    else { return .infinity }
-    let button = NSRect(
-      x: frame.minX, y: content.bounds.height - frame.maxY, width: frame.width,
-      height: frame.height)
-    return SiteControlsPanel.room(
-      beside: window.convertToScreen(button), on: screen.visibleFrame)
+    opened = model
   }
 }
 
@@ -216,7 +190,6 @@ struct SharePanel: View {
 
   let model: SharePanelModel
   let actions: SharePanelActions
-  var maxHeight: CGFloat = .infinity
 
   @Environment(\.colorScheme) private var colorScheme
   @State private var copyHovered = false
@@ -230,23 +203,19 @@ struct SharePanel: View {
 
   var body: some View {
     let targets = availableTargets
-    ScrollView {
-      VStack(alignment: .leading, spacing: 0) {
-        header
-        copyLinkBar
-        if !targets.isEmpty {
-          Divider()
-          quickTargetsSection(targets)
-        }
+    VStack(alignment: .leading, spacing: 0) {
+      header
+      copyLinkBar
+      if !targets.isEmpty {
         Divider()
-        moreRow
+        quickTargetsSection(targets)
       }
+      Divider()
+      moreRow
     }
-    .scrollIndicators(.never)
-    .scrollBounceBehavior(.basedOnSize)
     .frame(width: Self.width)
-    .frame(maxHeight: maxHeight)
     .fixedSize(horizontal: false, vertical: true)
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("share-panel")
   }
 

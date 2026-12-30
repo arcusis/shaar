@@ -21,14 +21,13 @@ import zipfile
 import zlib
 
 from browser import Browser
-from desktop import remove, static_text, wait_until, walk
+from desktop import center, remove, static_text, wait_until, walk
 from evidence import Evidence
 from scenarios.finder_open_with import (
     click_tab,
     current_address,
     dismiss_app_alerts,
     has_error_dialog,
-    wait_for_colour,
 )
 from steps import Case, run_cases
 from tabs import tab_count, titles
@@ -250,15 +249,44 @@ def verify_chromium_text_tab(case: Case, filename: str, expected_text: str, shot
     )
 
 
+def _is_teal_swatch(pixel: list[int]) -> bool:
+    return len(pixel) >= 3 and pixel[1] > pixel[0] + 40 and pixel[1] > pixel[2] + 20
+
+
+def _content_center_points(window: dict) -> list[tuple[float, float]]:
+    """Center of the Chromium page viewport (accounting for the left sidebar) and window center."""
+    frame = window["frame"]
+    sidebar_width = 250.0
+    content_x = frame["x"] + sidebar_width + max(0.0, frame["width"] - sidebar_width) / 2.0
+    content_y = frame["y"] + 48.0 + max(0.0, frame["height"] - 48.0) / 2.0
+    return [
+        (content_x, content_y),
+        (frame["x"] + frame["width"] / 2.0, center(frame)[1]),
+    ]
+
+
 def verify_chromium_image_tab(case: Case, filename: str, shot_label: str) -> None:
     clicked = click_tab(case, filename)
-    drawn, pixel = wait_for_colour(case, [TEAL_RGB], shot_label, 12)
+    seen: list[list[int]] = []
+    probe = case.path("probe.png")
+
+    def shown() -> bool:
+        window = next(iter(case.browser.large_windows()), None)
+        if not window:
+            return False
+        case.desktop.screenshot(probe)
+        seen[:] = case.desktop.pixels(probe, _content_center_points(window))
+        return any(_is_teal_swatch(pixel) for pixel in seen)
+
+    drawn = bool(wait_until(shown, 12, 0.5))
+    remove(probe)
+    case.shoot(shot_label)
     address = current_address(case.browser)
     text = window_text(case)
     case.check(
         f"{shot_label}: {filename} renders image pixels without fallback error",
         clicked and drawn and not has_fallback_error(text) and not has_error_dialog(case.browser),
-        {"clicked": clicked, "drawn": drawn, "pixel": pixel, "address": address},
+        {"clicked": clicked, "drawn": drawn, "pixels": seen, "address": address},
     )
 
 

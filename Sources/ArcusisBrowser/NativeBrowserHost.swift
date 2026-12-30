@@ -2381,8 +2381,8 @@ final class NativeBrowserHost:
     context.windowPresenceObservers?.stop()
     context.windowPresenceObservers = nil
     context.pageWindows.stop()
-    TextInputSessionGuard.shared.endSessionForDepartingPage(
-      in: context.window, reason: "window-close")
+    TextInputSessionGuard.shared.endSessionForClosingWindow(
+      context.window, reason: "window-close")
     PrivateBrowserHost.retireHostingContent(context.hosting)
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()

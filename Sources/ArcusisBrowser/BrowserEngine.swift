@@ -541,11 +541,15 @@ final class BrowserEngine: PageKeyboard {
       if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
         if self.lastActivatedTabID == tab {
           let pageHadKeyboard = TextInputSessionGuard.shared.endSessionForDepartingPage(
+            self.pageView(for: tab),
             in: self.runtime.window(forID: self.windowID),
-            pageView: self.pageView(for: tab),
-            reason: "document-committed")
+            reason: "document-committed",
+            onlyIfSecureInputEnabled: true)
           if pageHadKeyboard {
-            DispatchQueue.main.async { [weak self] in self?.focusPage(tab) }
+            DispatchQueue.main.async { [weak self] in
+              guard let self, self.lastActivatedTabID == tab else { return }
+              self.takeFreeKeyboard(for: tab)
+            }
           }
         }
         if self.notificationNoticeTab == tab { self.notificationNoticeTab = nil }
@@ -1086,8 +1090,8 @@ final class BrowserEngine: PageKeyboard {
       if self.fileViewerPane.handleTabClosed(tabID: id) { return }
       if self.lastActivatedTabID == id {
         TextInputSessionGuard.shared.endSessionForDepartingPage(
+          self.pageView(for: id),
           in: self.runtime.window(forID: self.windowID),
-          pageView: self.pageView(for: id),
           reason: "tab-closed")
       }
       self.tabsClosingChromiumNewTab.remove(id)
@@ -1631,8 +1635,8 @@ final class BrowserEngine: PageKeyboard {
   func endPage(_ id: UUID) {
     if lastActivatedTabID == id {
       TextInputSessionGuard.shared.endSessionForDepartingPage(
+        pageView(for: id),
         in: runtime.window(forID: windowID),
-        pageView: pageView(for: id),
         reason: "tab-close")
     }
     closesInFlight.insert(id)

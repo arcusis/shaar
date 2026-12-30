@@ -19,6 +19,7 @@ struct SecureInputSnapshot: Equatable, Sendable {
 @MainActor
 protocol TextInputSessionEnvironment: AnyObject {
   var isAppActive: Bool { get }
+  var isSecureInputEnabled: Bool { get }
   var currentPID: Int32 { get }
   var hasCurrentInputContext: Bool { get }
   var allWindows: [NSWindow] { get }
@@ -46,6 +47,7 @@ final class LiveTextInputSessionEnvironment: TextInputSessionEnvironment {
   ]
 
   var isAppActive: Bool { NSApp?.isActive ?? false }
+  var isSecureInputEnabled: Bool { IsSecureEventInputEnabled() }
   var currentPID: Int32 { getpid() }
   var hasCurrentInputContext: Bool { NSTextInputContext.current != nil }
   var allWindows: [NSWindow] { NSApp?.windows ?? [] }
@@ -223,36 +225,48 @@ final class TextInputSessionGuard {
     environment.updateWindows()
   }
 
-  /// Page actually going away (new main-document commit, tab close, or window close).
-  /// - When `pageView` is provided: ONLY acts if `pageView` owns the window's first responder
-  ///   or `NSTextInputContext.current`, never touching Shaar UI fields or other windows.
-  /// - When `pageView` is nil (window close): ends editing/resigns first responder in that closing
-  ///   window, and ONLY discards/deactivates `NSTextInputContext.current` if it belongs to that window.
-  /// Returns true when the departing page view itself owned first responder and was resigned.
+  /// Departing page (new main-document commit or tab close).
+  /// - If `pageView` is nil (e.g. sleeping or already-gone tab), does nothing so Shaar UI fields
+  ///   such as the address bar are never disturbed.
+  /// - When `onlyIfSecureInputEnabled` is true (document commit), does nothing unless macOS
+  ///   Secure Event Input is currently active, avoiding spurious blur/focus/VoiceOver events.
+  /// - ONLY acts if `pageView` owns the window's first responder or `NSTextInputContext.current`.
+  /// Returns true when `pageView` itself owned first responder and was resigned.
   @discardableResult
   func endSessionForDepartingPage(
-    in window: NSWindow?, pageView: NSView? = nil, reason: String
+    _ pageView: NSView?,
+    in window: NSWindow?,
+    reason: String,
+    onlyIfSecureInputEnabled: Bool = false
   ) -> Bool {
     _ = reason
-    if let pageView {
-      let pageWasFirstResponder =
-        window.map { environment.isFirstResponderOwned(by: pageView, in: $0) } ?? false
-      let ownsInputContext = environment.currentInputContextBelongs(to: pageView)
-      guard pageWasFirstResponder || ownsInputContext else { return false }
-
-      if pageWasFirstResponder, let window {
-        environment.endEditing(in: window)
-        environment.resignFirstResponder(in: window)
-      }
-      if ownsInputContext {
-        environment.discardMarkedTextInCurrentInputContext()
-        environment.deactivateCurrentInputContext()
-      }
-      environment.updateWindows()
-      return pageWasFirstResponder
+    guard let pageView else { return false }
+    if onlyIfSecureInputEnabled, !environment.isSecureInputEnabled {
+      return false
     }
 
-    guard let window else { return false }
+    let pageWasFirstResponder =
+      window.map { environment.isFirstResponderOwned(by: pageView, in: $0) } ?? false
+    let ownsInputContext = environment.currentInputContextBelongs(to: pageView)
+    guard pageWasFirstResponder || ownsInputContext else { return false }
+
+    if pageWasFirstResponder, let window {
+      environment.endEditing(in: window)
+      environment.resignFirstResponder(in: window)
+    }
+    if ownsInputContext {
+      environment.discardMarkedTextInCurrentInputContext()
+      environment.deactivateCurrentInputContext()
+    }
+    environment.updateWindows()
+    return pageWasFirstResponder
+  }
+
+  /// Closing window: ends editing/resigns first responder in that closing window, and ONLY
+  /// discards/deactivates `NSTextInputContext.current` if it belongs to that closing window.
+  func endSessionForClosingWindow(_ window: NSWindow?, reason: String) {
+    _ = reason
+    guard let window else { return }
     let ownsInputContext = environment.currentInputContextBelongs(to: window)
     environment.endEditing(in: window)
     environment.resignFirstResponder(in: window)
@@ -261,7 +275,6 @@ final class TextInputSessionGuard {
       environment.deactivateCurrentInputContext()
     }
     environment.updateWindows()
-    return false
   }
 
   /// App quit: tear down every open window's text input session before termination.

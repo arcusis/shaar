@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import ChromiumBridge
 import XCTest
 import os
@@ -12,6 +13,7 @@ import os
 @MainActor
 private final class FakeTextInputEnvironment: TextInputSessionEnvironment {
   var isAppActive = true
+  var isSecureInputEnabled = false
   var currentPID: Int32 = 4242
   var hasCurrentInputContext = true
   var allWindows: [NSWindow] = []
@@ -111,6 +113,7 @@ final class TextInputSessionGuardTests: XCTestCase {
   func testCounterTestSecureInputStaysUntouchedWhilePersonTypesPasswordInFront() {
     let env = FakeTextInputEnvironment()
     env.isAppActive = true
+    env.isSecureInputEnabled = true
     env.secureInputSnapshot = SecureInputSnapshot(
       isEnabled: true, holderPID: env.currentPID, autoFillPanelPIDs: [])
     let guardObj = TextInputSessionGuard(environment: env)
@@ -127,16 +130,72 @@ final class TextInputSessionGuardTests: XCTestCase {
     let otherWindowPage = NSView()
     let guardObj = TextInputSessionGuard(environment: env)
 
-    // Another window owns NSTextInputContext.current -> must not be touched.
     env.inputContextOwnerView = otherWindowPage
     guardObj.deactivateForTabSwitch(departingPageView: departingPage)
     XCTAssertTrue(env.events.isEmpty)
 
-    // Departing page owns NSTextInputContext.current -> deactivates only, keeping focus remembered.
     env.inputContextOwnerView = departingPage
     guardObj.deactivateForTabSwitch(departingPageView: departingPage)
     XCTAssertEqual(env.events, ["deactivate", "updateWindows"])
     XCTAssertTrue(env.hasFirstResponder)
+  }
+
+  func testNilPageViewForSleepingOrGoneTabLeavesAddressBarUntouched() {
+    let env = FakeTextInputEnvironment()
+    let window = makeWindow()
+    let addressBarField = NSView()
+    env.firstResponderOwner = addressBarField
+    env.inputContextOwnerView = addressBarField
+    env.inputContextOwnerWindow = window
+    env.markedText = "shaar.app"
+    let guardObj = TextInputSessionGuard(environment: env)
+
+    let pageHadKeyboard = guardObj.endSessionForDepartingPage(
+      nil, in: window, reason: "tab-close")
+
+    XCTAssertFalse(pageHadKeyboard)
+    XCTAssertTrue(env.events.isEmpty, "Closing a sleeping/gone tab must never touch the window")
+    XCTAssertEqual(env.markedText, "shaar.app")
+    XCTAssertTrue(env.hasFirstResponder)
+  }
+
+  func testDocumentCommitWithSecureInputOffNeverResignsOrRefocuses() {
+    let env = FakeTextInputEnvironment()
+    let window = makeWindow()
+    let pageView = NSView()
+    env.isSecureInputEnabled = false
+    env.firstResponderOwner = pageView
+    env.inputContextOwnerView = pageView
+    let guardObj = TextInputSessionGuard(environment: env)
+
+    let pageHadKeyboard = guardObj.endSessionForDepartingPage(
+      pageView, in: window, reason: "document-committed", onlyIfSecureInputEnabled: true)
+
+    XCTAssertFalse(pageHadKeyboard)
+    XCTAssertTrue(
+      env.events.isEmpty, "Normal non-password navigation must not emit blur/focus/VoiceOver churn")
+    XCTAssertTrue(env.hasFirstResponder)
+  }
+
+  func testDocumentCommitWithSecureInputOnResignsAndReportsKeyboardForTakeFreeKeyboard() {
+    let env = FakeTextInputEnvironment()
+    let window = makeWindow()
+    let pageView = NSView()
+    env.isSecureInputEnabled = true
+    env.firstResponderOwner = pageView
+    env.inputContextOwnerView = pageView
+    env.markedText = "שלום"
+    let guardObj = TextInputSessionGuard(environment: env)
+
+    let pageHadKeyboard = guardObj.endSessionForDepartingPage(
+      pageView, in: window, reason: "document-committed", onlyIfSecureInputEnabled: true)
+
+    XCTAssertTrue(pageHadKeyboard)
+    XCTAssertEqual(
+      env.events,
+      ["endEditing", "makeFirstResponder(nil)", "discardMarkedText", "deactivate", "updateWindows"])
+    XCTAssertNil(env.markedText)
+    XCTAssertFalse(env.hasFirstResponder)
   }
 
   func testDepartingPageNeverTouchesShaarUIFieldSuchAsAddressBarOrFindBar() {
@@ -144,13 +203,14 @@ final class TextInputSessionGuardTests: XCTestCase {
     let window = makeWindow()
     let pageView = NSView()
     let addressBarField = NSView()
+    env.isSecureInputEnabled = true
     env.firstResponderOwner = addressBarField
     env.inputContextOwnerView = addressBarField
     env.markedText = "shaar.app"
     let guardObj = TextInputSessionGuard(environment: env)
 
     let pageHadKeyboard = guardObj.endSessionForDepartingPage(
-      in: window, pageView: pageView, reason: "document-committed")
+      pageView, in: window, reason: "document-committed", onlyIfSecureInputEnabled: true)
 
     XCTAssertFalse(pageHadKeyboard)
     XCTAssertTrue(env.events.isEmpty)
@@ -158,7 +218,7 @@ final class TextInputSessionGuardTests: XCTestCase {
     XCTAssertTrue(env.hasFirstResponder)
   }
 
-  func testDepartingPageInWindowBNeverTouchesWindowAInputContextOrIME() {
+  func testDepartingPageAndClosingWindowBNeverTouchWindowAInputContextOrIME() {
     let env = FakeTextInputEnvironment()
     let windowA = makeWindow()
     let windowB = makeWindow()
@@ -171,36 +231,52 @@ final class TextInputSessionGuardTests: XCTestCase {
     let guardObj = TextInputSessionGuard(environment: env)
 
     let pageHadKeyboard = guardObj.endSessionForDepartingPage(
-      in: windowB, pageView: pageB, reason: "tab-close")
+      pageB, in: windowB, reason: "tab-close")
 
     XCTAssertFalse(pageHadKeyboard)
     XCTAssertTrue(env.events.isEmpty)
     XCTAssertEqual(env.markedText, "にほんご")
 
-    // Even closing Window B must not discard/deactivate Window A's NSTextInputContext.current.
-    guardObj.endSessionForDepartingPage(in: windowB, pageView: nil, reason: "window-close")
+    guardObj.endSessionForClosingWindow(windowB, reason: "window-close")
     XCTAssertEqual(env.events, ["endEditing", "makeFirstResponder(nil)", "updateWindows"])
     XCTAssertEqual(env.markedText, "にほんご")
   }
 
-  func testDepartingFocusedPageResignsDiscardsDeactivatesAndReportsKeyboardForRestore() {
-    let env = FakeTextInputEnvironment()
+  func testTakeFreeKeyboardLeavesFocusedTextFieldUntouched() throws {
+    @MainActor
+    final class FakePageKeyboard: PageKeyboard {
+      var store: BrowserStore?
+      var isClosed = false
+      var view: NSView?
+      var focusedTabIDs: [UUID] = []
+      func pageView(for id: UUID) -> NSView? { view }
+      func focusInEngine(_ id: UUID) { focusedTabIDs.append(id) }
+    }
+
     let window = makeWindow()
-    let pageView = NSView()
-    env.firstResponderOwner = pageView
-    env.inputContextOwnerView = pageView
-    env.markedText = "שלום"
-    let guardObj = TextInputSessionGuard(environment: env)
+    let pageView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 50))
+    let field = NSTextField(frame: NSRect(x: 10, y: 60, width: 120, height: 24))
+    window.contentView?.addSubview(pageView)
+    window.contentView?.addSubview(field)
+    XCTAssertTrue(window.makeFirstResponder(field))
 
-    let pageHadKeyboard = guardObj.endSessionForDepartingPage(
-      in: window, pageView: pageView, reason: "document-committed")
+    let tabID = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(sourceProfileID: UUID(), firstTabID: tabID))
+    let keyboard = FakePageKeyboard()
+    keyboard.store = store
+    keyboard.view = pageView
 
-    XCTAssertTrue(pageHadKeyboard)
-    XCTAssertEqual(
-      env.events,
-      ["endEditing", "makeFirstResponder(nil)", "discardMarkedText", "deactivate", "updateWindows"])
-    XCTAssertNil(env.markedText)
-    XCTAssertFalse(env.hasFirstResponder)
+    keyboard.takeFreeKeyboard(for: tabID)
+
+    XCTAssertTrue(
+      keyboard.focusedTabIDs.isEmpty,
+      "takeFreeKeyboard must not steal focus when a text field like the address bar is first responder"
+    )
+    XCTAssertTrue(
+      (window.firstResponder as? NSView)?.isDescendant(of: field) == true
+        || window.firstResponder === field
+    )
   }
 
   func testApplicationWillTerminateTearsDownAllWindows() {

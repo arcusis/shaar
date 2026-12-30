@@ -295,6 +295,10 @@ final class BrowserEngine: PageKeyboard {
     guard !isClosed, let profile = store?.session.profileID(forTabID: id),
       liveTabs.contains(id), runtime.windowID(forTabID: id.uuidString) == windowID
     else { return false }
+    if id == lastActivatedTabID {
+      TextInputSessionGuard.shared.endSessionForDepartingPage(
+        in: runtime.window(forID: windowID), reason: "navigation")
+    }
     let navigated = runtime.navigateTabID(
       id.uuidString, profileID: profile.uuidString, windowID: windowID, url: url.absoluteString)
     if navigated && !NavigationInput.isChromiumNewTabURL(url) {
@@ -1007,6 +1011,13 @@ final class BrowserEngine: PageKeyboard {
       self.tabsClosingChromiumNewTab.remove(id)
       let documentHost = document?.host?.lowercased()
       let startedLoading = loading && self.pages[id]?.loading != true
+      let previousURL = self.store?.session.selectedPage?.tab.id == id
+        ? self.store?.session.selectedPage?.tab.url : nil
+      let documentURLChanged = document != nil && previousURL != nil && previousURL != document
+      if (startedLoading || documentURLChanged) && self.lastActivatedTabID == id {
+        TextInputSessionGuard.shared.endSessionForDepartingPage(
+          in: self.runtime.window(forID: self.windowID), reason: "navigation")
+      }
       if startedLoading && self.store?.pageFind?.tabID == id {
         self.store?.dismissPageFind()
       }
@@ -1057,6 +1068,10 @@ final class BrowserEngine: PageKeyboard {
         let id = UUID(uuidString: identity)
       else { return }
       if self.fileViewerPane.handleTabClosed(tabID: id) { return }
+      if self.lastActivatedTabID == id {
+        TextInputSessionGuard.shared.endSessionForDepartingPage(
+          in: self.runtime.window(forID: self.windowID), reason: "tab-closed")
+      }
       self.tabsClosingChromiumNewTab.remove(id)
       self.store?.dismissHTTPAuth(forTabID: id)
       if self.tabsAwaitingProfileReassignment.remove(id) != nil {
@@ -1596,6 +1611,10 @@ final class BrowserEngine: PageKeyboard {
   }
 
   func endPage(_ id: UUID) {
+    if lastActivatedTabID == id {
+      TextInputSessionGuard.shared.endSessionForDepartingPage(
+        in: runtime.window(forID: windowID), reason: "tab-close")
+    }
     closesInFlight.insert(id)
     runtime.closeTabID(id.uuidString)
     closesInFlight.remove(id)
@@ -1981,6 +2000,9 @@ final class BrowserEngine: PageKeyboard {
         // Its release reconciles again. The page of this window's last tab stays until then.
         lastActivatedTabID = nil
       } else if !isLive || lastActivatedTabID != shown {
+        if lastActivatedTabID != nil && lastActivatedTabID != shown {
+          TextInputSessionGuard.shared.deactivateForTabSwitch()
+        }
         tabAwaitingActivation = shown
         wakeIfSleeping(shown)
         runtime.activateTabID(shown.uuidString)

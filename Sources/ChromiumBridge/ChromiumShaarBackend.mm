@@ -3130,8 +3130,27 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 /// Chromium's shutdown stalls on an invisible modal or extension keep-alive. End at once, so
-/// relaunching Shaar is never blocked.
+/// relaunching Shaar is never blocked. Release AppKit text input sessions (and any AutoFill panel)
+/// before _exit(0) with a hard 200 ms cap so quit itself never hangs.
 - (void)endStalledQuit {
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    if (dispatch_semaphore_wait(
+            done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(200 * NSEC_PER_MSEC))) != 0) {
+      _exit(0);
+    }
+  });
+  for (NSWindow *window in [NSApp windows]) {
+    [window endEditingFor:nil];
+    if (window.firstResponder != window) {
+      [window makeFirstResponder:nil];
+    }
+  }
+  NSTextInputContext *context = [NSTextInputContext currentInputContext];
+  [context discardMarkedText];
+  [context deactivate];
+  [NSApp updateWindows];
+  dispatch_semaphore_signal(done);
   _exit(0);
 }
 

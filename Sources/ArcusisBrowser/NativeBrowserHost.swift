@@ -1624,6 +1624,7 @@ final class NativeBrowserHost:
   /// AppKit installs it just before this call, so the engine's earlier `onReady` is too soon.
   func applicationWillFinishLaunching(_ notification: Notification) {
     handle(AEEventID(kAEQuitApplication), with: #selector(handleQuit(_:reply:)))
+    TextInputSessionGuard.shared.installAppLifecycleObservers()
   }
 
   @objc func handleQuit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
@@ -2380,8 +2381,8 @@ final class NativeBrowserHost:
     context.windowPresenceObservers?.stop()
     context.windowPresenceObservers = nil
     context.pageWindows.stop()
-    context.window.endEditing(for: nil)
-    _ = context.window.makeFirstResponder(nil)
+    TextInputSessionGuard.shared.endSessionForDepartingPage(
+      in: context.window, reason: "window-close")
     PrivateBrowserHost.retireHostingContent(context.hosting)
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()

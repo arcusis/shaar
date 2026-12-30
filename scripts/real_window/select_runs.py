@@ -39,6 +39,7 @@ ALLOWED_RUNNERS = ("macos-26", "xcode-27")
 SPLIT = {
     "fullscreen_rounds": ("fullscreen_rounds_more",),
     "own_fullscreen_window": ("own_window_departures", "own_window_rounds"),
+    "webkit_engine_change": ("webkit_engine_change_more",),
     "webkit_pages": ("webkit_page_media",),
 }
 
@@ -95,6 +96,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("popup_blank_repeats", ("popup_blank_repeats",)),
     ("signin_popup_rounds", ("signin_popup_rounds",)),
     ("webkit_change", ("webkit_failed_pages", "webkit_engine_change")),
+    ("webkit_change_more", ("webkit_engine_change_more",)),
     ("webkit_pages", ("webkit_pages",)),
     ("webkit_page_media", ("webkit_page_media",)),
     ("webkit_video", ("webkit_protected_video", "webkit_public_sites", "webkit_public_music")),
@@ -115,7 +117,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # jobs of an account at once and mostly starts the jobs of a matrix in their order, so the longest come first.
 # A shard that is missing here comes last. The values need not be exact.
 MINUTES = {
-    "webkit_change": 27, "stored_data": 27, "prompts": 27, "fullscreen_rounds": 26, "space_that_closes": 24,
+    "webkit_change": 19, "webkit_change_more": 19, "stored_data": 27, "prompts": 27, "fullscreen_rounds": 26, "space_that_closes": 24,
     "tabs": 23, "close_window_time": 23, "engine": 22, "agents": 22, "panels": 22, "core": 21, "agent_tools": 21,
     "webkit_pages": 21, "many_tabs": 21, "fullscreen_rounds_more": 20, "departures": 20,
     "close_window_question": 20, "popup_blank_repeats": 20, "state": 19, "private_commands": 19,

@@ -196,10 +196,14 @@ struct LibraryMoveToSpaceMenu: View {
   }
 
   var body: some View {
-    Menu(ShellL10n.string("Move to Space")) {
+    Menu(ShellL10n.string("Move to Space"), icon: .moveToSpace) {
       if destinations.isEmpty { ShellL10n.text("No other spaces share this profile") }
       ForEach(destinations) { target in
-        Button(target.name) { onMove(target.id) }
+        Button {
+          onMove(target.id)
+        } label: {
+          SpaceMenuLabel(name: target.name, symbol: target.symbol)
+        }
       }
     }
   }
@@ -213,8 +217,10 @@ struct LibraryTabMenu: View {
 
   var body: some View {
     let moving = selection.moving(tabID)
+    let isSelected = selection.tabIDs.contains(tabID)
     Button(
-      ShellL10n.string(selection.tabIDs.contains(tabID) ? "Deselect Tab" : "Select Tab")
+      ShellL10n.string(isSelected ? "Deselect Tab" : "Select Tab"),
+      icon: isSelected ? .deselect : .select
     ) { selection.toggle(tabID) }
     if moving.count > 1 { Text(ShellL10n.plural("%d tabs", count: moving.count)) }
     LibraryMoveToSpaceMenu(store: store, space: space) { target in

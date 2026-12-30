@@ -13,27 +13,27 @@ struct SpaceMenuContent: View {
   static func canDeleteSpace(spaceCount: Int) -> Bool { spaceCount > 1 }
 
   var body: some View {
-    Button(ShellL10n.string("Change Space Icon…")) { edit(.icon) }
-    Button(ShellL10n.string("Rename Space…")) { edit(.name) }
-    Button(ShellL10n.string("Edit Theme Color…")) { edit(.theme) }
+    Button(ShellL10n.string("Change Space Icon…"), icon: .changeIcon) { edit(.icon) }
+    Button(ShellL10n.string("Rename Space…"), icon: .rename) { edit(.name) }
+    Button(ShellL10n.string("Edit Theme Color…"), icon: .themeColor) { edit(.theme) }
     if !store.isPrivate { profileMenu }
     Divider()
-    Button(ShellL10n.string("New Folder")) {
+    Button(ShellL10n.string("New Folder"), icon: .newFolder) {
       store.perform(.space(space.id))
       store.showFolderEditor(.create(spaceID: space.id, parentID: nil))
     }
     Divider()
-    shiftButton("Move left", by: isRightToLeft ? 1 : -1)
-    shiftButton("Move right", by: isRightToLeft ? -1 : 1)
+    shiftButton("Move left", icon: .moveLeft, by: isRightToLeft ? 1 : -1)
+    shiftButton("Move right", icon: .moveRight, by: isRightToLeft ? -1 : 1)
     Divider()
-    Button(ShellL10n.string("Delete Space"), role: .destructive) {
+    Button(ShellL10n.string("Delete Space"), icon: .delete, role: .destructive) {
       store.spacePendingDeletion = space.id
     }
     .disabled(!Self.canDeleteSpace(spaceCount: store.session.spaces.count))
   }
 
   private var profileMenu: some View {
-    Menu(ShellL10n.string("Set Profile")) {
+    Menu(ShellL10n.string("Set Profile"), icon: .profile) {
       ForEach(store.session.profiles) { profile in
         Toggle(
           isOn: Binding(
@@ -46,15 +46,15 @@ struct SpaceMenuContent: View {
         }
       }
       Divider()
-      Button(ShellL10n.string("New Profile…")) { store.onNewProfile?(space.id) }
+      Button(ShellL10n.string("New Profile…"), icon: .newProfile) { store.onNewProfile?(space.id) }
         .disabled(store.onNewProfile == nil)
     }
   }
 
   private var isRightToLeft: Bool { BrowserLanguage.currentLaunchLanguage.isRightToLeft }
 
-  private func shiftButton(_ title: String, by offset: Int) -> some View {
-    Button(ShellL10n.string(title)) { store.shiftSpace(space.id, by: offset) }
+  private func shiftButton(_ title: String, icon: MenuActionIcon, by offset: Int) -> some View {
+    Button(ShellL10n.string(title), icon: icon) { store.shiftSpace(space.id, by: offset) }
       .disabled(!store.canShiftSpace(space.id, by: offset))
   }
 

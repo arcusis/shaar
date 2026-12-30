@@ -333,11 +333,13 @@ enum SymbolCatalog {
 struct SymbolImage: View {
   let symbol: String
 
+  static let menuIconPointSize: CGFloat = 14
+
   /// For the label of a menu, which AppKit draws. It takes an image and a title only, and an emoji
   /// that is text would become the title in place of the name.
   static func forMenu(_ symbol: String) -> Image {
     if let custom = CustomSymbolIcon(rawValue: symbol) {
-      return Image(nsImage: custom.templateNSImage(pointSize: 14))
+      return Image(nsImage: custom.templateNSImage(pointSize: menuIconPointSize))
     }
     if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil {
       return Image(systemName: symbol)
@@ -345,13 +347,17 @@ struct SymbolImage: View {
     return Image(nsImage: drawn(symbol))
   }
 
+  static func drawnMenuImage(_ text: String) -> NSImage { drawn(text) }
+
   private static func drawn(_ text: String) -> NSImage {
     let words = NSAttributedString(
-      string: text, attributes: [.font: NSFont.systemFont(ofSize: 13)])
+      string: text, attributes: [.font: NSFont.systemFont(ofSize: 12)])
     let size = words.size()
-    return NSImage(size: NSSize(width: ceil(size.width), height: ceil(size.height)), flipped: false)
-    {
-      words.draw(in: $0)
+    let box = menuIconPointSize
+    let canvas = NSSize(width: max(box, ceil(size.width)), height: box)
+    let origin = NSPoint(x: (canvas.width - size.width) / 2, y: (canvas.height - size.height) / 2)
+    return NSImage(size: canvas, flipped: false) { _ in
+      words.draw(at: origin)
       return true
     }
   }

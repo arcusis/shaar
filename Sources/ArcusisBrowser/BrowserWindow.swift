@@ -276,7 +276,9 @@ struct BrowserWindow: View {
         BrowserChromeSurface(store: store, engine: store.engine)
         Divider().opacity(0.4)
       }
-      if !store.htmlFullscreenFillsWindow, let find = store.pageFind {
+      if FindPresentationStyle.current == .legacyBar, !store.htmlFullscreenFillsWindow,
+        let find = store.pageFind
+      {
         PageFindBar(store: store, state: find)
         Divider().opacity(0.4)
       }
@@ -340,6 +342,7 @@ struct BrowserWindow: View {
       .focusable()
       .focusEffectDisabled()
       .focused($pageIsFocused)
+      .overlay(alignment: FindFloatingBar.overlayAlignment) { FindFloatingOverlay(store: store) }
       .background {
         if store.commandIsOpen {
           GeometryReader { geometry in

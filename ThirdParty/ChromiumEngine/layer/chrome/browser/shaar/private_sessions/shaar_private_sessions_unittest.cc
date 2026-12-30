@@ -518,8 +518,7 @@ INSTANTIATE_TEST_SUITE_P(
     All,
     SavingOnPagesOfOthersTest,
     testing::Combine(
-        testing::Values(ContentSettingsType::STORAGE_ACCESS,
-                        ContentSettingsType::TOP_LEVEL_STORAGE_ACCESS),
+        testing::Values(ContentSettingsType::STORAGE_ACCESS),
         testing::Bool()));
 
 TEST_F(PrivateSessionRegistryTest, AWebsiteIsBlockedAndAllowedAgainWhileOthersKeep) {

@@ -111,14 +111,14 @@ diff --git a/chrome/browser/media/webrtc/permission_bubble_media_access_handler.
    void OnMediaStreamRequestResponse(
        content::WebContents* web_contents,
        int64_t request_id,
+diff --git a/components/webrtc/media_stream_devices_controller.cc b/components/webrtc/media_stream_devices_controller.cc
+index 2306fb38b7..0126430156 100644
 --- a/components/webrtc/media_stream_devices_controller.cc
 +++ b/components/webrtc/media_stream_devices_controller.cc
-@@ -192,6 +192,70 @@
-           base::BindOnce(
-               &MediaStreamDevicesController::PromptAnsweredGroupedRequest,
-               std::move(controller)));
-+}
-+
+@@ -192,6 +192,70 @@ void MediaStreamDevicesController::RequestPermissions(
+           std::move(controller)));
+ }
+ 
 +// static
 +void MediaStreamDevicesController::RequestPermissionsWithShaarDecision(
 +    const content::MediaStreamRequest& request,
@@ -181,16 +181,19 @@ diff --git a/chrome/browser/media/webrtc/permission_bubble_media_access_handler.
 +  decide(blink::PermissionType::AUDIO_CAPTURE, &controller->audio_setting_);
 +  decide(blink::PermissionType::VIDEO_CAPTURE, &controller->video_setting_);
 +  controller->RunCallback(blocked_by_policy);
- }
- 
++}
++
  MediaStreamDevicesController::~MediaStreamDevicesController() {
+   if (!callback_.is_null()) {
+     std::move(callback_).Run(blink::mojom::StreamDevicesSet(),
+diff --git a/components/webrtc/media_stream_devices_controller.h b/components/webrtc/media_stream_devices_controller.h
+index 68cd4a3d13..2058959768 100644
 --- a/components/webrtc/media_stream_devices_controller.h
 +++ b/components/webrtc/media_stream_devices_controller.h
-@@ -53,6 +53,14 @@
-   static void RequestPermissions(const content::MediaStreamRequest& request,
+@@ -54,6 +54,14 @@ class MediaStreamDevicesController {
                                   MediaStreamDeviceEnumerator* enumerator,
                                   ResultCallback callback);
-+
+ 
 +  // Shaar has already collected the website's camera/microphone decision.
 +  // Enumerate only after that decision, while retaining Chromium's origin,
 +  // policy, kill-switch and device checks.
@@ -198,9 +201,10 @@ diff --git a/chrome/browser/media/webrtc/permission_bubble_media_access_handler.
 +      const content::MediaStreamRequest& request,
 +      MediaStreamDeviceEnumerator* enumerator, bool allowed,
 +      ResultCallback callback);
- 
++
    ~MediaStreamDevicesController();
  
+  private:
 diff --git a/chrome/browser/media/capture_access_handler_base.h b/chrome/browser/media/capture_access_handler_base.h
 --- a/chrome/browser/media/capture_access_handler_base.h
 +++ b/chrome/browser/media/capture_access_handler_base.h

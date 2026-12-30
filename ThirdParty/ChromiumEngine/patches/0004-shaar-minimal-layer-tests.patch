@@ -1,6 +1,8 @@
+diff --git a/chrome/test/base/BUILD.gn b/chrome/test/base/BUILD.gn
+index 651c0183b5..1c326717e0 100644
 --- a/chrome/test/base/BUILD.gn
 +++ b/chrome/test/base/BUILD.gn
-@@ -10,6 +10,10 @@
+@@ -10,6 +10,10 @@ import("//printing/buildflags/buildflags.gni")
  import("//services/device/public/cpp/geolocation/buildflags.gni")
  import("//ui/views/features.gni")
  
@@ -11,7 +13,7 @@
  source_set("test_switches") {
    testonly = true
    sources = [
-@@ -299,6 +303,9 @@
+@@ -324,6 +328,9 @@ source_set("testing_profile") {
  # extensions deps that only the .cc files need.
  source_set("testing_profile_impl") {
    testonly = true
@@ -21,17 +23,17 @@
    sources = [
      "fake_profile_manager.cc",
      "testing_profile.cc",
-@@ -348,16 +355,16 @@
+@@ -376,16 +383,16 @@ source_set("testing_profile_impl") {
      "//content/test:test_support",
    ]
    if (enable_extensions_core) {
 -    deps += [
 -      "//chrome/browser/extensions",
--      "//chrome/browser/extensions:test_support",
+-      "//chrome/browser/extensions:test_extension_system",
 -    ]
 +    deps += [ "//chrome/browser/extensions" ]
 +    if (!shaar_layer_tests) {
-+      deps += [ "//chrome/browser/extensions:test_support" ]
++      deps += [ "//chrome/browser/extensions:test_extension_system" ]
 +    }
    }
    if (enable_extensions) {
@@ -46,9 +48,11 @@
    }
    if (enable_guest_view) {
      deps += [ "//components/guest_view/browser" ]
+diff --git a/chrome/test/base/testing_profile.cc b/chrome/test/base/testing_profile.cc
+index bdfdbc0df1..5ff30b95de 100644
 --- a/chrome/test/base/testing_profile.cc
 +++ b/chrome/test/base/testing_profile.cc
-@@ -118,7 +118,9 @@
+@@ -117,7 +117,9 @@
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  #include "chrome/browser/extensions/chrome_extension_system_factory.h"
  #include "chrome/browser/extensions/extension_special_storage_policy.h"
@@ -58,7 +62,7 @@
  #include "extensions/browser/extension_pref_value_map.h"
  #include "extensions/browser/extension_pref_value_map_factory.h"
  #include "extensions/browser/extension_prefs.h"
-@@ -129,7 +131,9 @@
+@@ -128,7 +130,9 @@
  #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
@@ -68,7 +72,7 @@
  #include "chrome/browser/web_applications/web_app_provider_factory.h"
  #endif
  
-@@ -462,13 +466,17 @@
+@@ -463,13 +467,17 @@ void TestingProfile::Init(bool is_supervised_profile, CreateMode create_mode) {
      extensions::ExtensionPrefsFactory::GetInstance()->SetInstanceForTesting(
          this, std::move(extension_prefs));
  
@@ -86,9 +90,11 @@
  #endif  // BUILDFLAG(ENABLE_EXTENSIONS)
  
  #if BUILDFLAG(IS_CHROMEOS)
+diff --git a/chrome/test/base/testing_browser_process.h b/chrome/test/base/testing_browser_process.h
+index 470e65e90a..4db91baa59 100644
 --- a/chrome/test/base/testing_browser_process.h
 +++ b/chrome/test/base/testing_browser_process.h
-@@ -147,7 +147,9 @@
+@@ -157,7 +157,9 @@ class TestingBrowserProcess
        std::unique_ptr<BackgroundModeManager> manager) override;
  #endif
    StatusTray* status_tray() override;
@@ -98,7 +104,7 @@
    subresource_filter::RulesetService* subresource_filter_ruleset_service()
        override;
    BrowserProcessPlatformPart* platform_part() override;
-@@ -203,7 +205,7 @@
+@@ -215,7 +217,7 @@ class TestingBrowserProcess
    void set_usb_system_tray_icon_for_test(
        std::unique_ptr<UsbSystemTrayIcon> icon) override;
    speech::SpeechRecognitionSmallExpertModelInstaller*
@@ -107,7 +113,7 @@
  #endif
    os_crypt_async::OSCryptAsync* os_crypt_async() override;
    void set_additional_os_crypt_async_provider_for_test(
-@@ -218,7 +220,9 @@
+@@ -230,7 +232,9 @@ class TestingBrowserProcess
  
    void SetMetricsService(metrics::MetricsService* metrics_service);
    void SetProfileManager(std::unique_ptr<ProfileManager> profile_manager);
@@ -115,9 +121,9 @@
    void SetSafeBrowsingService(safe_browsing::SafeBrowsingService* sb_service);
 +#endif
    void SetVariationsService(variations::VariationsService* variations_service);
-   void SetWebRtcLogUploader(std::unique_ptr<WebRtcLogUploader> uploader);
-   void SetRulesetService(
-@@ -336,7 +340,9 @@
+   // `startup_data` is not owned and must be reset with nullptr before it is
+   // destroyed.
+@@ -367,7 +371,9 @@ class TestingBrowserProcess
        device_parental_controls_;
  #endif
  
@@ -127,9 +133,11 @@
    std::unique_ptr<subresource_filter::RulesetService>
        subresource_filter_ruleset_service_;
    std::unique_ptr<WebRtcLogUploader> webrtc_log_uploader_;
+diff --git a/chrome/test/base/testing_browser_process.cc b/chrome/test/base/testing_browser_process.cc
+index 9260cd0647..b554571688 100644
 --- a/chrome/test/base/testing_browser_process.cc
 +++ b/chrome/test/base/testing_browser_process.cc
-@@ -30,7 +30,9 @@
+@@ -35,7 +35,9 @@
  #include "chrome/browser/printing/print_job_manager.h"
  #include "chrome/browser/profiles/profile_manager.h"
  #include "chrome/browser/resource_coordinator/resource_coordinator_parts.h"
@@ -139,7 +147,7 @@
  #include "chrome/browser/serial/serial_policy_allowed_ports.h"
  #include "chrome/browser/status_icons/status_tray.h"
  #include "chrome/common/chrome_paths.h"
-@@ -476,10 +478,12 @@
+@@ -487,10 +489,12 @@ StatusTray* TestingBrowserProcess::status_tray() {
    return status_tray_.get();
  }
  
@@ -152,7 +160,7 @@
  
  WebRtcLogUploader* TestingBrowserProcess::webrtc_log_uploader() {
    return webrtc_log_uploader_.get();
-@@ -792,10 +796,12 @@
+@@ -837,10 +841,12 @@ TestingBrowserProcess::GetTestPlatformPart() {
    return platform_part_.get();
  }
  
@@ -165,9 +173,11 @@
  
  void TestingBrowserProcess::SetWebRtcLogUploader(
      std::unique_ptr<WebRtcLogUploader> uploader) {
+diff --git a/extensions/browser/test_blocklist_state_fetcher.cc b/extensions/browser/test_blocklist_state_fetcher.cc
+index 7215136bca..29d6f021ef 100644
 --- a/extensions/browser/test_blocklist_state_fetcher.cc
 +++ b/extensions/browser/test_blocklist_state_fetcher.cc
-@@ -53,6 +53,7 @@
+@@ -53,7 +53,8 @@ class DummySharedURLLoaderFactory : public network::SharedURLLoaderFactory {
  TestBlocklistStateFetcher::TestBlocklistStateFetcher(
      BlocklistStateFetcher* fetcher)
      : fetcher_(fetcher) {
@@ -176,3 +186,26 @@
 +      safe_browsing::GetTestSBProtocolConfig());
  
    url_loader_factory_ = base::MakeRefCounted<DummySharedURLLoaderFactory>();
+   fetcher_->url_loader_factory_ = url_loader_factory_.get();
+diff --git a/components/safe_browsing/core/browser/db/BUILD.gn b/components/safe_browsing/core/browser/db/BUILD.gn
+index c3bda091f6..8d5600130c 100644
+--- a/components/safe_browsing/core/browser/db/BUILD.gn
++++ b/components/safe_browsing/core/browser/db/BUILD.gn
+@@ -59,11 +59,15 @@ static_library("database_manager") {
+ 
+ static_library("test_database_manager") {
+   sources = [
+-    "fake_database_manager.cc",
+-    "fake_database_manager.h",
+     "test_database_manager.cc",
+     "test_database_manager.h",
+   ]
++  if (safe_browsing_mode != 0) {
++    sources += [
++      "fake_database_manager.cc",
++      "fake_database_manager.h",
++    ]
++  }
+   deps = [
+     ":database_manager",
+     ":sb_protocol_manager_util",

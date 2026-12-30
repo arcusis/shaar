@@ -276,9 +276,10 @@ final class FileViewerPaneController {
     }
     let url = state.resolution?.url ?? item.url
     guard NavigationInput.isLocalFileURL(url) else { return nil }
+    let bookmark = item.securityScopedBookmark ?? store.fileAccess.bookmark(for: url)
     let spaceID = store.session.selectedSpaceID
     close()
-    return store.openTab(url, in: spaceID, isSelected: true)
+    return store.openTab(url, in: spaceID, fileBookmark: bookmark, isSelected: true)
   }
 
   /// Reveals the current file in Finder.

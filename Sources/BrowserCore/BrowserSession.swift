@@ -839,13 +839,16 @@ public struct BrowserSession: Codable, Equatable, Sendable {
 
   /// Native navigation changes metadata, never the immutable space/profile assignment.
   @discardableResult
-  public mutating func updateTab(_ id: UUID, url: URL, title: String) -> Bool {
+  public mutating func updateTab(
+    _ id: UUID, url: URL, title: String, allowLocalFileTransition: Bool = false
+  ) -> Bool {
     guard let space = spaces.firstIndex(where: { $0.tabs.contains { $0.id == id } }),
       let tab = spaces[space].tabs.firstIndex(where: { $0.id == id }),
       Self.isPersistableURL(url)
         || (NavigationInput.isTemporaryPageURL(url) && !spaces[space].tabs[tab].isPinned)
         || (NavigationInput.isLocalFileURL(url)
-          && NavigationInput.isLocalFileURL(spaces[space].tabs[tab].url))
+          && (allowLocalFileTransition
+            || NavigationInput.isLocalFileURL(spaces[space].tabs[tab].url)))
     else { return false }
     let title =
       title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

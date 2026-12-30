@@ -49,6 +49,7 @@ enable_remoting = false
 enable_reporting = false
 enable_service_discovery = false
 enable_widevine = true
+enterprise_cdp_attribution = false
 exclude_unwind_tables = false
 google_api_key = \"\"
 google_default_client_id = \"\"
@@ -179,20 +180,37 @@ def write_gclient(chromium_parent: Path) -> None:
     (chromium_parent / ".gclient").write_text(contents)
 
 
-def read_series(directory: Path) -> list[Path]:
+def read_series(directory: Path, excluded: frozenset[str] = frozenset()) -> list[Path]:
+    """List the patches of an upstream series; each excluded name has to be in it."""
     series = directory / "series"
     if not series.is_file():
         raise RuntimeError(f"Missing upstream patch series: {series}")
     patches: list[Path] = []
+    left_out: set[str] = set()
     for raw in series.read_text().splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
+            continue
+        if line in excluded:
+            left_out.add(line)
             continue
         patch_path = (directory / line).resolve()
         if not patch_path.is_file():
             raise RuntimeError(f"Series entry is missing: {patch_path}")
         patches.append(patch_path)
+    if left_out != excluded:
+        raise RuntimeError(f"Excluded patches are not in {series}: {sorted(excluded - left_out)}")
     return patches
+
+
+def ungoogled_series(ungoogled: Path) -> list[Path]:
+    return read_series(ungoogled / "patches",
+                       frozenset(SPEC["ungoogled"].get("excludedPatches", [])))
+
+
+def macos_series(directory: Path) -> list[Path]:
+    """The macOS series without the patches that replace Chromium's own build tools."""
+    return read_series(directory, frozenset(SPEC["ungoogled"].get("excludedMacosPatches", [])))
 
 
 def copy_layer(source: Path) -> None:
@@ -379,7 +397,7 @@ def apply_upstream_stack(source: Path, root: Path, receipt: dict[str, Any],
     }
     write_receipt(root, receipt)
     upstream_entries: list[dict[str, Any]] = []
-    for index, patch_path in enumerate(read_series(main_patches), start=1):
+    for index, patch_path in enumerate(ungoogled_series(ungoogled), start=1):
         entry = apply_upstream_patch(patch_path, source, "ungoogled-core", reference_source)
         entry["file"] = patch_path.relative_to(main_patches).as_posix()
         upstream_entries.append(entry)
@@ -397,7 +415,7 @@ def apply_macos_series(source: Path, root: Path, receipt: dict[str, Any],
     if directory is None:
         directory = root / "ungoogled-chromium-macos/patches"
     entries = list(upstream_entries or receipt.get("upstreamPatchSeries", []))
-    for index, patch_path in enumerate(read_series(directory), start=1):
+    for index, patch_path in enumerate(macos_series(directory), start=1):
         entry = apply_upstream_patch(patch_path, source, "ungoogled-macos", reference_source)
         entry["file"] = patch_path.relative_to(directory).as_posix()
         entries.append(entry)
@@ -609,7 +627,7 @@ def resume_after_core(root: Path, reference_source: Path | None) -> None:
     if actual != chromium["commit"]:
         raise RuntimeError(f"Chromium revision mismatch: {actual} != {chromium['commit']}")
     core_directory = root / "ungoogled-chromium/patches"
-    expected = read_series(core_directory)
+    expected = ungoogled_series(root / "ungoogled-chromium")
     recorded = receipt.get("upstreamPatchSeries", [])
     if len(recorded) != len(expected):
         raise RuntimeError(f"Expected {len(expected)} recorded core patches, found {len(recorded)}")
@@ -636,7 +654,7 @@ def resume_after_upstream(root: Path, reference_source: Path | None) -> None:
     receipt = json.loads(receipt_path.read_text())
     macos_entries = [entry for entry in receipt.get("upstreamPatchSeries", [])
                      if entry.get("series") == "ungoogled-macos"]
-    expected_macos = read_series(root / "ungoogled-chromium-macos/patches")
+    expected_macos = macos_series(root / "ungoogled-chromium-macos/patches")
     if len(macos_entries) != len(expected_macos):
         raise RuntimeError(f"Expected {len(expected_macos)} macOS patch records, found {len(macos_entries)}")
     for patch_path, entry in zip(expected_macos, macos_entries):

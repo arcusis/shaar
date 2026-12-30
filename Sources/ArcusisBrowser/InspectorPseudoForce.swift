@@ -50,6 +50,7 @@ enum InspectorPseudoForce {
 
 struct InspectorPseudoForceControls: View {
   var forced: Set<String>
+  var showHeading = true
   var toggle: (String) -> Void
 
   static func accessibilityLabel(for name: String) -> String {
@@ -58,8 +59,10 @@ struct InspectorPseudoForceControls: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text(InspectorL10n.string("Force state"))
-        .font(.system(size: 11, weight: .semibold))
+      if showHeading {
+        Text(InspectorL10n.string("Force state"))
+          .font(.system(size: 11, weight: .semibold))
+      }
       HStack(spacing: 6) {
         control("hover")
         control("active")
@@ -70,8 +73,8 @@ struct InspectorPseudoForceControls: View {
         control("focus-within")
       }
     }
-    .padding(.horizontal, 8)
-    .padding(.vertical, 8)
+    .padding(.horizontal, showHeading ? 8 : 0)
+    .padding(.vertical, showHeading ? 8 : 2)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 

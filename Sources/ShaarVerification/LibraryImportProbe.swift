@@ -8,7 +8,7 @@ import Foundation
 
 @testable import ArcusisBrowser
 
-/// Takes more bookmarks than the engine can list through the step of the import window, and out again.
+/// Exercises a collection larger than the original engine listing limits.
 @MainActor struct LibraryImportProbe {
   private struct Failure: LocalizedError {
     let errorDescription: String?
@@ -20,10 +20,16 @@ import Foundation
   func run(in profileID: UUID, bookmarks: Int = 12_000) async throws -> [String] {
     let step = LibraryImport(library: library) { try await load($0) }
     let before = try await tree(of: profileID)
+    let batch = Self.batch(of: bookmarks)
+    var room = BookmarkRoom(in: before)
+    let operations = BrowserImport.operations(
+      for: batch.items.filter(\.isInBar) + batch.items.filter { !$0.isInBar },
+      otherFolderID: before.otherID, barID: before.barID)
+    let expected = BookmarkRoom.bookmarks(in: room.fitting(operations))
     let start = ContinuousClock.now
 
     let result = await step.add([
-      LibraryImportPart(profileID: profileID, batch: Self.batch(of: bookmarks))
+      LibraryImportPart(profileID: profileID, batch: batch)
     ])
     let added = start.duration(to: .now)
     let filled = try await tree(of: profileID)
@@ -32,7 +38,7 @@ import Foundation
       "the import step adds every bookmark that has room")
     let present = Set(filled.items.map(\.id))
     try expect(
-      result.bookmarksWithoutRoom > 0 && before.items.allSatisfy { present.contains($0.id) },
+      result.bookmarks == expected && before.items.allSatisfy { present.contains($0.id) },
       "the bookmarks from before stay in the list of the engine")
     let inBar = filled.items.filter {
       !$0.isFolder && filled.contains(filled.barID, inPathTo: $0.id)
@@ -83,11 +89,7 @@ import Foundation
   }
 
   private func tree(of profileID: UUID) async throws -> BookmarkTree {
-    let payload = try await runtime.bookmarks(forProfileID: profileID.uuidString)
-    guard let payload = payload as? [String: Any] else {
-      throw Failure(errorDescription: "The engine gave no bookmarks.")
-    }
-    return try BookmarkTree(profileID: profileID, payload: payload)
+    try await library.currentBookmarks(profileID)
   }
 
   private func expect(_ condition: Bool, _ label: String) throws {

@@ -164,8 +164,10 @@ extension BrowserEngine {
     return !store.visiblePageIDs.contains(tab)
   }
 
-  /// Whether the tab has a page now, in either engine.
-  func hasPage(_ tab: UUID) -> Bool { liveTabs.contains(tab) || webKitTabs.page(tab) != nil }
+  /// Whether the tab has a page now, in any engine.
+  func hasPage(_ tab: UUID) -> Bool {
+    liveTabs.contains(tab) || webKitTabs.page(tab) != nil || nativeFileTabs.page(tab) != nil
+  }
 
   #if !SHAAR_APPSTORE
     /// Whether the tab is still in this window.

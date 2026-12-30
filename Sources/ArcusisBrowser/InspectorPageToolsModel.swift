@@ -87,7 +87,7 @@ final class InspectorPageToolsModel {
   }
   @ObservationIgnored weak var inspector: InspectorModel?
   let developer: DeveloperPageModel
-  var tool = Tool.overview
+  var tool = Tool.console
   var storageArea = "local"
   private(set) var signals: [StackSignal] = []
   private(set) var console: [ConsoleRow] = []

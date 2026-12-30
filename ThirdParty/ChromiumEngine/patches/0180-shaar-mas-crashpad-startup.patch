@@ -1,4 +1,5 @@
 diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
+index 2a95c14be1..f6930a7093 100644
 --- a/chrome/app/chrome_main_delegate.cc
 +++ b/chrome/app/chrome_main_delegate.cc
 @@ -40,6 +40,7 @@
@@ -9,15 +10,15 @@ diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegat
  #include "chrome/common/buildflags.h"
  #include "chrome/common/channel_info.h"
  #include "chrome/common/chrome_constants.h"
-@@ -1502,6 +1503,7 @@
-   // dylib is even loaded, to catch potential early crashes.
+@@ -1529,6 +1530,7 @@ void ChromeMainDelegate::InitMacCrashReporter(
+   // catch potential early crashes.
  
    const bool browser_process = process_type.empty();
 +#if !BUILDFLAG(IS_MAS_BUILD)
    const bool install_from_dmg_relauncher_process =
        process_type == switches::kRelauncherProcess &&
        command_line.HasSwitch(switches::kRelauncherProcessDMGDevice);
-@@ -1510,6 +1512,7 @@
+@@ -1537,6 +1539,7 @@ void ChromeMainDelegate::InitMacCrashReporter(
        browser_process || install_from_dmg_relauncher_process;
  
    crash_reporter::InitializeCrashpad(initial_client, process_type);
@@ -25,7 +26,7 @@ diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegat
  
    if (!browser_process) {
      std::string metrics_client_id =
-@@ -1527,7 +1530,13 @@
+@@ -1554,7 +1557,13 @@ void ChromeMainDelegate::InitMacCrashReporter(
    // startup/initialization order.
  
    // The helper's Info.plist marks it as a background only app.

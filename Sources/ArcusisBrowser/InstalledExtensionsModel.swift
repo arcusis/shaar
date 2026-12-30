@@ -13,8 +13,17 @@ final class InstalledExtensionsModel {
   private let profiles: [(id: UUID, name: String)]
   private let managers: [UUID: ExtensionManagerModel]
   private let shared: SharedExtensionSettingsModel?
+  struct Removal: Equatable {
+    let sequence: Int
+    /// Nil when removed from every profile; otherwise the single profile it was removed from.
+    let profileID: UUID?
+    let remainsInOtherProfile: Bool
+  }
+
   /// Whether every profile was asked at least once.
   private(set) var isLoaded = false
+  /// Updated on each removal so the pane knows whether to restore keyboard focus to the list.
+  private(set) var lastRemoval: Removal?
 
   init(
     profiles: [(id: UUID, name: String)], manager: (UUID) -> ExtensionManagerModel?,
@@ -97,7 +106,12 @@ final class InstalledExtensionsModel {
   }
 
   func remove(_ item: InstalledExtension, from profileID: UUID) {
+    let remainsElsewhere =
+      item.isInAllProfiles || item.installedPlaces.contains { $0.profileID != profileID }
     managers[profileID]?.remove(item.id)
+    lastRemoval = Removal(
+      sequence: (lastRemoval?.sequence ?? 0) + 1, profileID: profileID,
+      remainsInOtherProfile: remainsElsewhere)
   }
 
   func removeEverywhere(_ item: InstalledExtension, from preferred: UUID?) {
@@ -106,6 +120,8 @@ final class InstalledExtensionsModel {
     } else {
       for manager in holders(of: item) { manager.remove(item.id) }
     }
+    lastRemoval = Removal(
+      sequence: (lastRemoval?.sequence ?? 0) + 1, profileID: nil, remainsInOtherProfile: false)
   }
 
   func addBack(_ item: InstalledExtension, to profileID: UUID) async {

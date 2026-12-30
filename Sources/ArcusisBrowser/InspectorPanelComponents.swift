@@ -13,6 +13,8 @@ enum InspectorCopyButtonVisibility {
 struct InspectorSection<Content: View>: View {
   let title: String
   let identifier: String
+  let summary: String?
+  let searchTerms: () -> [String]
   let copy: (() -> Void)?
   let code: String?
   let format: Binding<InspectorColor.Format>?
@@ -20,13 +22,25 @@ struct InspectorSection<Content: View>: View {
   @Environment(\.inspectorPresentation) private var presentation
   @Environment(\.inspectorSectionScope) private var scope
   @State private var collapsed = false
-  @State private var showingCode = false
   @State private var hovered = false
   @FocusState private var copyFocused: Bool
   @AccessibilityFocusState private var copyAccessibilityFocused: Bool
   private var key: String { scope + ":" + identifier }
-  private var isCollapsed: Bool { presentation?.collapsedSections.contains(key) ?? collapsed }
-  private var isCode: Bool { presentation?.codeSections.contains(key) ?? showingCode }
+  private var searchMatches: Bool {
+    guard let presentation, presentation.isSearching else { return false }
+    return InspectorSearch.matches(
+      query: presentation.trimmedSearchQuery, title: title, terms: searchTerms())
+  }
+  private var isCollapsed: Bool {
+    if let presentation {
+      return presentation.isSectionCollapsed(key, searchMatches: searchMatches)
+    }
+    return collapsed
+  }
+  private var isCode: Bool {
+    guard code != nil else { return false }
+    return presentation?.showCodeView ?? false
+  }
 
   static func disclosureSymbol(isCollapsed: Bool) -> String {
     guard isCollapsed else { return "chevron.down" }
@@ -34,11 +48,15 @@ struct InspectorSection<Content: View>: View {
   }
 
   init(
-    _ title: String, id: String? = nil, copy: (() -> Void)? = nil, code: String? = nil,
+    _ title: String, id: String? = nil, summary: String? = nil,
+    searchTerms: @escaping @autoclosure () -> [String] = [],
+    copy: (() -> Void)? = nil, code: String? = nil,
     format: Binding<InspectorColor.Format>? = nil, @ViewBuilder content: @escaping () -> Content
   ) {
     self.title = title
     self.identifier = id ?? title
+    self.summary = summary
+    self.searchTerms = searchTerms
     self.copy = copy
     self.code = code
     self.format = format
@@ -50,7 +68,7 @@ struct InspectorSection<Content: View>: View {
       HStack(spacing: 7) {
         Button {
           if let presentation {
-            presentation.collapsedSections.formSymmetricDifference([key])
+            presentation.toggleSection(key, currentlyCollapsed: isCollapsed)
           } else {
             collapsed.toggle()
           }
@@ -62,10 +80,13 @@ struct InspectorSection<Content: View>: View {
             .font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary).frame(width: 9)
             Text(title).font(.system(size: 11, weight: .semibold))
             Spacer(minLength: 0)
+            if isCollapsed, let summary, !summary.isEmpty {
+              Text(summary).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+            }
           }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityValue(
           InspectorL10n.string(isCollapsed ? "Collapsed" : "Expanded"))
-        if let format {
+        if let format, !isCollapsed {
           Menu {
             ForEach(InspectorColor.Format.allCases, id: \.self) { value in
               Button {
@@ -84,13 +105,7 @@ struct InspectorSection<Content: View>: View {
           }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize().help(
             InspectorL10n.string("Color format"))
         }
-        if code != nil, !isCollapsed {
-          HStack(spacing: 1) {
-            modeButton("List", code: false)
-            modeButton("Code", code: true)
-          }.padding(2).background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 4))
-        }
-        if let copy, !isCode {
+        if let copy, !isCode, !isCollapsed {
           InspectorIconButton(
             InspectorL10n.format("Copy %@", arguments: [.string(title)]), symbol: "doc.on.doc",
             action: copy
@@ -110,28 +125,37 @@ struct InspectorSection<Content: View>: View {
       }
     }.frame(maxWidth: .infinity, alignment: .leading)
       .overlay(alignment: .bottom) { Divider() }.onHover { hovered = $0 }
+      .id(key)
+  }
+}
+
+extension View {
+  func inspectorScrollToTarget<T: Equatable>(
+    presentation: InspectorPresentation,
+    proxy: ScrollViewProxy,
+    trigger: T = 0
+  ) -> some View {
+    self
+      .onAppear {
+        scheduleScroll(presentation: presentation, proxy: proxy)
+      }
+      .onChange(of: presentation.scrollTarget) { _, _ in
+        scheduleScroll(presentation: presentation, proxy: proxy)
+      }
+      .onChange(of: trigger) { _, _ in
+        scheduleScroll(presentation: presentation, proxy: proxy)
+      }
   }
 
-  private func modeButton(_ title: String, code: Bool) -> some View {
-    Button {
-      if let presentation {
-        if code {
-          presentation.codeSections.insert(key)
-        } else {
-          presentation.codeSections.remove(key)
-        }
-      } else {
-        showingCode = code
-      }
-    } label: {
-      InspectorL10n.text(title).font(.system(size: 10, weight: isCode == code ? .medium : .regular))
-        .foregroundStyle(isCode == code ? .primary : .secondary)
-        .padding(.horizontal, 4).frame(minWidth: 30, minHeight: 18)
-        .background(
-          isCode == code ? Color(nsColor: .controlBackgroundColor) : .clear,
-          in: RoundedRectangle(cornerRadius: 3))
-    }.buttonStyle(.plain).help(InspectorL10n.string(code ? "Show CSS code" : "Show property list"))
-      .accessibilityAddTraits(isCode == code ? .isSelected : [])
+  private func scheduleScroll(presentation: InspectorPresentation, proxy: ScrollViewProxy) {
+    guard let target = presentation.scrollTarget else { return }
+    Task { @MainActor in
+      await Task.yield()
+      proxy.scrollTo(target.sectionID, anchor: .top)
+      try? await Task.sleep(for: .milliseconds(80))
+      guard presentation.scrollTarget == target else { return }
+      proxy.scrollTo(target.sectionID, anchor: .top)
+    }
   }
 }
 
@@ -184,11 +208,17 @@ struct InspectorProperty: View {
     self.copy = copy
   }
   var body: some View {
+    let copyVisible = InspectorCopyButtonVisibility.isVisible(
+      hovered: hovered, keyboardFocused: copyFocused,
+      accessibilityFocused: copyAccessibilityFocused)
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Text(title).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
       Spacer(minLength: 4)
       Text(value).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
         .environment(\.layoutDirection, .leftToRight)
+        .padding(.trailing, copyVisible ? 18 : 0)
+    }
+    .overlay(alignment: .trailing) {
       Button {
         copy(value)
       } label: {
@@ -197,14 +227,13 @@ struct InspectorProperty: View {
       .buttonStyle(.plain)
       .focused($copyFocused)
       .accessibilityFocused($copyAccessibilityFocused)
-      .opacity(
-        InspectorCopyButtonVisibility.isVisible(
-          hovered: hovered, keyboardFocused: copyFocused,
-          accessibilityFocused: copyAccessibilityFocused) ? 1 : 0
-      )
+      .opacity(copyVisible ? 1 : 0)
       .accessibilityLabel(InspectorL10n.format("Copy %@", arguments: [.string(copyLabel)]))
       .help(InspectorL10n.format("Copy %@", arguments: [.string(copyLabel)]))
-    }.frame(minHeight: 24).contentShape(Rectangle()).onHover { hovered = $0 }.help(value)
+    }
+    .frame(minHeight: 24).contentShape(Rectangle())
+    .onTapGesture { copy(value) }
+    .onHover { hovered = $0 }.help(value)
   }
 }
 
@@ -212,39 +241,44 @@ struct InspectorSwatch: View {
   let swatch: InspectorSelection.Swatch
   let format: InspectorColor.Format
   let copy: (String) -> Void
+  private var alphaPercent: Int {
+    Int(((swatch.value.rgba.last ?? 1) * 100).rounded())
+  }
   var body: some View {
     Button {
       copy(swatch.value.formatted(format))
     } label: {
-      HStack(spacing: 8) {
-        RoundedRectangle(cornerRadius: 4).fill(swatch.value.color)
-          .background {
-            Canvas { context, size in
-              for x in stride(from: 0.0, to: size.width, by: 5) {
-                for y in stride(from: 0.0, to: size.height, by: 5) {
-                  context.fill(
-                    Path(CGRect(x: x, y: y, width: 5, height: 5)),
-                    with: .color(
-                      Color.primary.opacity(
-                        (Int(x / 5) + Int(y / 5)).isMultiple(of: 2) ? 0.05 : 0.15)))
-                }
-              }
-            }.clipShape(RoundedRectangle(cornerRadius: 4))
-          }
-          .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.primary.opacity(0.14)))
-          .frame(width: 21, height: 21)
+      HStack(spacing: 7) {
         Text(InspectorL10n.display(swatch.label)).font(.system(size: 11)).foregroundStyle(
           .secondary
         ).lineLimit(1)
         Spacer(minLength: 4)
+        RoundedRectangle(cornerRadius: 3).fill(swatch.value.color)
+          .background {
+            Canvas { context, size in
+              for x in stride(from: 0.0, to: size.width, by: 4) {
+                for y in stride(from: 0.0, to: size.height, by: 4) {
+                  context.fill(
+                    Path(CGRect(x: x, y: y, width: 4, height: 4)),
+                    with: .color(
+                      Color.primary.opacity(
+                        (Int(x / 4) + Int(y / 4)).isMultiple(of: 2) ? 0.05 : 0.15)))
+                }
+              }
+            }.clipShape(RoundedRectangle(cornerRadius: 3))
+          }
+          .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.primary.opacity(0.16)))
+          .frame(width: 14, height: 14)
         Text(swatch.value.formatted(format)).environment(\.layoutDirection, .leftToRight).font(
           .system(size: 11, design: .monospaced)
         )
         .lineLimit(1).truncationMode(.middle)
-        Text("\(Int(((swatch.value.rgba.last ?? 1) * 100).rounded()))%")
-          .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-          .frame(minWidth: 28, alignment: .trailing)
-      }.frame(minHeight: 29).contentShape(Rectangle())
+        if alphaPercent < 100 {
+          Text("\(alphaPercent)%")
+            .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+            .frame(minWidth: 26, alignment: .trailing)
+        }
+      }.frame(minHeight: 24).contentShape(Rectangle())
     }.buttonStyle(.plain).help(
       InspectorL10n.format("Copy %@", arguments: [.string(InspectorL10n.display(swatch.label))]))
   }

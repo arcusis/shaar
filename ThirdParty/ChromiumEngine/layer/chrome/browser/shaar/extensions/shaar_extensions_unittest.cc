@@ -25,7 +25,12 @@
 #include "extensions/browser/extension_install_prompt_client.h"
 #include "extensions/browser/install_prompt_data.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/permissions/api_permission_set.h"
+#include "extensions/common/permissions/manifest_permission_set.h"
+#include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
+#include "extensions/common/url_pattern.h"
+#include "extensions/common/url_pattern_set.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
 
@@ -816,6 +821,118 @@ TEST(ShaarExtensionsModuleTest, InstallPromptCheckNamesTheFirstProblem) {
   EXPECT_EQ(CheckInstallPrompt(facts), InstallDecline::kEngineNotReady);
   facts.has_callback = false;
   EXPECT_EQ(CheckInstallPrompt(facts), InstallDecline::kNoCallback);
+}
+
+TEST(ShaarExtensionsModuleTest,
+     PopupTargetRequiresSameRegularProfileAndWindow) {
+  using shaar::extensions_host::CanUsePopupTarget;
+  using shaar::extensions_host::PopupTargetFacts;
+
+  const PopupTargetFacts valid = {
+      .engine_quitting = false,
+      .window_closing = false,
+      .browser_closing = false,
+      .browser_is_off_the_record = false,
+      .browser_matches_window_profile = true,
+      .browser_is_active_in_window = true,
+      .active_tab_matches_browser = true,
+      .active_tab_matches_window = true,
+      .active_tab_is_closing_tab = false,
+  };
+  EXPECT_TRUE(CanUsePopupTarget(valid, /*require_active_browser=*/false));
+  EXPECT_TRUE(CanUsePopupTarget(valid, /*require_active_browser=*/true));
+
+  // Retargeting on owner tab close works even when the profile's browser is
+  // temporarily inactive (e.g., hidden behind a WebKit tab), while prompts
+  // require the profile's browser to be active in the window.
+  PopupTargetFacts hidden_profile = valid;
+  hidden_profile.browser_is_active_in_window = false;
+  EXPECT_TRUE(
+      CanUsePopupTarget(hidden_profile, /*require_active_browser=*/false));
+  EXPECT_FALSE(
+      CanUsePopupTarget(hidden_profile, /*require_active_browser=*/true));
+
+  // Never retarget to the closing tab itself (no remaining tab in profile).
+  PopupTargetFacts last_tab = valid;
+  last_tab.active_tab_is_closing_tab = true;
+  EXPECT_FALSE(CanUsePopupTarget(last_tab, false));
+  EXPECT_FALSE(CanUsePopupTarget(last_tab, true));
+
+  // Never cross profiles.
+  PopupTargetFacts other_profile = valid;
+  other_profile.active_tab_matches_browser = false;
+  EXPECT_FALSE(CanUsePopupTarget(other_profile, false));
+  EXPECT_FALSE(CanUsePopupTarget(other_profile, true));
+
+  PopupTargetFacts unregistered_browser = valid;
+  unregistered_browser.browser_matches_window_profile = false;
+  EXPECT_FALSE(CanUsePopupTarget(unregistered_browser, false));
+
+  // Never cross windows.
+  PopupTargetFacts other_window = valid;
+  other_window.active_tab_matches_window = false;
+  EXPECT_FALSE(CanUsePopupTarget(other_window, false));
+  EXPECT_FALSE(CanUsePopupTarget(other_window, true));
+
+  // Never target a private / off-the-record window.
+  PopupTargetFacts private_window = valid;
+  private_window.browser_is_off_the_record = true;
+  EXPECT_FALSE(CanUsePopupTarget(private_window, false));
+  EXPECT_FALSE(CanUsePopupTarget(private_window, true));
+
+  // Close when window, browser, or engine is tearing down.
+  PopupTargetFacts closing_window = valid;
+  closing_window.window_closing = true;
+  EXPECT_FALSE(CanUsePopupTarget(closing_window, false));
+
+  PopupTargetFacts closing_browser = valid;
+  closing_browser.browser_closing = true;
+  EXPECT_FALSE(CanUsePopupTarget(closing_browser, false));
+
+  PopupTargetFacts quitting_engine = valid;
+  quitting_engine.engine_quitting = true;
+  EXPECT_FALSE(CanUsePopupTarget(quitting_engine, false));
+}
+
+TEST(ShaarExtensionsModuleTest,
+     PopupRetargetDoesNotLeakActiveTabGrantToAnotherTab) {
+  base::ScopedTempDir extension_dir;
+  ASSERT_TRUE(extension_dir.CreateUniqueTempDir());
+  auto manifest = base::JSONReader::Read(
+      R"({"manifest_version":3,"name":"ActiveTab Isolation","version":"1.0","permissions":["activeTab"]})",
+      base::JSON_PARSE_RFC);
+  ASSERT_TRUE(manifest && manifest->is_dict());
+  std::u16string error;
+  auto extension = extensions::Extension::Create(
+      extension_dir.GetPath(), extensions::mojom::ManifestLocation::kUnpacked,
+      manifest->GetDict(), extensions::Extension::NO_FLAGS, &error);
+  ASSERT_TRUE(extension) << base::UTF16ToUTF8(error);
+
+  constexpr int kTabA = 101;
+  constexpr int kTabB = 102;
+  const GURL url_a("https://alpha.example/login");
+  const GURL url_b("https://beta.example/account");
+
+  // Simulate opening the popup on Tab A: activeTab grants host access only for
+  // Tab A's ID and origin.
+  URLPattern pattern_a(URLPattern::SCHEME_ALL, "https://alpha.example/*");
+  extensions::URLPatternSet hosts_a;
+  hosts_a.AddPattern(pattern_a);
+  extensions::PermissionSet tab_a_grant(
+      extensions::APIPermissionSet(), extensions::ManifestPermissionSet(),
+      std::move(hosts_a), extensions::URLPatternSet());
+  extension->permissions_data()->UpdateTabSpecificPermissions(kTabA,
+                                                              tab_a_grant);
+
+  EXPECT_EQ(extension->permissions_data()->GetPageAccess(url_a, kTabA, nullptr),
+            extensions::PermissionsData::PageAccess::kAllowed);
+
+  // Switching or retargeting the popup to Tab B does NOT grant activeTab on
+  // Tab B — even for the same origin or a different origin.
+  EXPECT_EQ(extension->permissions_data()->GetPageAccess(url_b, kTabB, nullptr),
+            extensions::PermissionsData::PageAccess::kDenied);
+  EXPECT_EQ(extension->permissions_data()->GetPageAccess(url_a, kTabB, nullptr),
+            extensions::PermissionsData::PageAccess::kDenied);
 }
 
 }  // namespace

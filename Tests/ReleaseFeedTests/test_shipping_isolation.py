@@ -127,7 +127,7 @@ class UnsafeNavigationEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             report = {"passed": True, "checks": [isolation.UNSAFE_NAVIGATION_CHECK],
-                      "chromiumVersion": "157.0.8103.51"}
+                      "chromiumVersion": "159.0.8154.113"}
             (root / "initial.json").write_text(json.dumps(report))
             self.assertTrue(isolation.unsafe_navigation_result(0, root)["passed"])
             self.assertFalse(isolation.unsafe_navigation_result(1, root)["passed"])

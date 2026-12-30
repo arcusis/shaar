@@ -28,6 +28,7 @@ import zipfile
 
 
 COMPONENT_ID = "oimompecagnajdejgnnjijobebaeigek"
+CHROMIUM_VERSION = "159.0.8154.113"
 # Chromium's widevine_cdm_component_installer.cc pins this complete SHA-256,
 # which also determines the CRX ID (first 16 bytes encoded a-p).
 COMPONENT_KEY_SHA256 = bytes.fromhex(
@@ -143,9 +144,9 @@ def component_url() -> tuple[str, str, str, int]:
     request = {"request": {
         "@os": "mac", "@arch": "arm64", "@updater": "chrome",
         "acceptformat": "crx3,download,puff", "protocol": "3.1",
-        "prodversion": "157.0.8103.51", "prodchannel": "stable",
+        "prodversion": CHROMIUM_VERSION, "prodchannel": "stable",
         "nacl_arch": "arm64", "updaterchannel": "stable",
-        "updaterversion": "157.0.8103.51",
+        "updaterversion": CHROMIUM_VERSION,
         "sessionid": session_id, "requestid": request_id,
         "os": {"platform": "mac", "arch": "arm64", "version": platform.mac_ver()[0]},
         "app": [{"appid": COMPONENT_ID, "version": "0.0.0.0", "updatecheck": {}}],
@@ -155,7 +156,7 @@ def component_url() -> tuple[str, str, str, int]:
         UPDATE_URL, data=body,
         headers={"Content-Type": "application/json", "X-Goog-Update-AppId": COMPONENT_ID,
                  "X-Goog-Update-Interactivity": "fg",
-                 "X-Goog-Update-Updater": "chrome-157.0.8103.51"})
+                 "X-Goog-Update-Updater": f"chrome-{CHROMIUM_VERSION}"})
     with urllib.request.urlopen(http_request, timeout=60) as response:
         raw = response.read(1024 * 1024 + 1)
     if len(raw) > 1024 * 1024:
@@ -248,7 +249,7 @@ def stage(framework: Path) -> None:
             raise ValueError("Widevine manifest does not match component response")
         minimum = metadata.get("minimum_chrome_version", "")
         if (not minimum or not all(part.isdigit() for part in minimum.split("."))
-                or tuple(map(int, minimum.split("."))) > (157, 0, 8103, 51)):
+                or tuple(map(int, minimum.split("."))) > tuple(map(int, CHROMIUM_VERSION.split(".")))):
             raise ValueError("Widevine requires a newer Chromium engine")
         architecture = subprocess.run(["lipo", "-archs", str(binary)],
                                       capture_output=True, text=True)

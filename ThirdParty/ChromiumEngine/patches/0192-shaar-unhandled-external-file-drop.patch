@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
-index 040961e..74d14e5 100644
+index e472bcf216..626f022a65 100644
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
-@@ -85,6 +85,15 @@ class BrowserWebContentsDelegate : public content::WebContentsDelegate {
+@@ -86,6 +86,15 @@ class BrowserWebContentsDelegate : public content::WebContentsDelegate {
    bool CanDragEnter(content::WebContents* source,
                      const content::DropData& data,
                      blink::DragOperationsMask operations_allowed) override;
@@ -19,18 +19,10 @@ index 040961e..74d14e5 100644
                         const std::vector<url::Origin>&,
                         const std::string& one_time_code,
 diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-index e1eb835..4ee1830 100644
+index 6c9b200352..6126bf6d00 100644
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-@@ -5,6 +5,7 @@
- #include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
- 
- #include "base/check_deref.h"
-+#include "base/command_line.h"
- #include "base/metrics/histogram_macros.h"
- #include "base/notimplemented.h"
- #include "base/trace_event/trace_event.h"
-@@ -452,6 +453,37 @@ bool BrowserWebContentsDelegate::CanDragEnter(
+@@ -527,6 +527,37 @@ bool BrowserWebContentsDelegate::CanDragEnter(
    return true;
  }
  
@@ -68,7 +60,7 @@ index e1eb835..4ee1830 100644
  void BrowserWebContentsDelegate::CreateSmsPrompt(
      content::RenderFrameHost*,
      const std::vector<url::Origin>&,
-@@ -543,6 +575,13 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+@@ -618,6 +649,13 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
                                    std::move(navigation_handle_callback));
    }
  
@@ -79,14 +71,14 @@ index e1eb835..4ee1830 100644
 +    return nullptr;
 +  }
 +
-   // If the source is already split, navigate the other pane instead of
-   // creating a new tab. Return |source| so that WebContentsImpl::OpenURL()
-   // sees new_contents == this and skips the DidOpenRequestedURL notification,
+   tabs::TabInterface* const source_tab =
+       source ? tabs::TabInterface::MaybeGetFromContents(source) : nullptr;
+   const bool is_already_split =
 diff --git a/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm b/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
-index d58fc9c..8d7b82e 100644
+index 8108d93d44..c6562a9387 100644
 --- a/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
 +++ b/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
-@@ -194,6 +194,7 @@ - (void)populateDraggingInfo:(DraggingInfo*)info
+@@ -202,6 +202,7 @@ - (void)populateDraggingInfo:(DraggingInfo*)info
    }
    info->operation_mask = ui::DragDropTypes::NSDragOperationToDragOperation(
        [nsInfo draggingSourceOperationMask]);
@@ -95,10 +87,10 @@ index d58fc9c..8d7b82e 100644
  
  - (BOOL)allowsVibrancy {
 diff --git a/content/browser/renderer_host/render_widget_host_impl.h b/content/browser/renderer_host/render_widget_host_impl.h
-index 7c6e17e..eeed639 100644
+index 614ffb9239..35b69d63bb 100644
 --- a/content/browser/renderer_host/render_widget_host_impl.h
 +++ b/content/browser/renderer_host/render_widget_host_impl.h
-@@ -339,6 +339,12 @@ class CONTENT_EXPORT RenderWidgetHostImpl
+@@ -341,6 +341,12 @@ class CONTENT_EXPORT RenderWidgetHostImpl
                        const gfx::PointF& screen_point,
                        int key_modifiers,
                        base::OnceClosure callback) override;
@@ -112,10 +104,10 @@ index 7c6e17e..eeed639 100644
                           const gfx::PointF& screen_pt,
                           ui::mojom::DragOperation operation,
 diff --git a/content/browser/renderer_host/render_widget_host_impl.cc b/content/browser/renderer_host/render_widget_host_impl.cc
-index f0377b9..789787b 100644
+index 196fec77ca..320a2c24f8 100644
 --- a/content/browser/renderer_host/render_widget_host_impl.cc
 +++ b/content/browser/renderer_host/render_widget_host_impl.cc
-@@ -2197,6 +2197,23 @@ void RenderWidgetHostImpl::DragTargetDrop(const DropData& drop_data,
+@@ -2191,6 +2191,23 @@ void RenderWidgetHostImpl::DragTargetDrop(const DropData& drop_data,
                                            const gfx::PointF& screen_point,
                                            int key_modifiers,
                                            base::OnceClosure callback) {
@@ -136,10 +128,10 @@ index f0377b9..789787b 100644
 +    const gfx::PointF& screen_point,
 +    int key_modifiers,
 +    base::OnceCallback<void(bool)> callback) {
+   ++drag_target_session_id_;
    // TODO(crbug.com/40138933): Replace with a for_frame() check.
    if (blink_frame_widget_) {
-     DropData drop_data_with_permissions(drop_data);
-@@ -2211,6 +2228,8 @@ void RenderWidgetHostImpl::DragTargetDrop(const DropData& drop_data,
+@@ -2206,6 +2223,8 @@ void RenderWidgetHostImpl::DragTargetDrop(const DropData& drop_data,
                                 GetProcess()->GetBrowserContext())),
          ConvertWindowPointToViewport(client_point), screen_point, key_modifiers,
          std::move(callback));
@@ -149,7 +141,7 @@ index f0377b9..789787b 100644
  }
  
 diff --git a/content/browser/web_contents/web_drag_dest_mac.h b/content/browser/web_contents/web_drag_dest_mac.h
-index 316b2a9..c5b95ea 100644
+index 316b2a97f4..c5b95ea98c 100644
 --- a/content/browser/web_contents/web_drag_dest_mac.h
 +++ b/content/browser/web_contents/web_drag_dest_mac.h
 @@ -51,6 +51,7 @@ struct CONTENT_EXPORT DropContext {
@@ -161,7 +153,7 @@ index 316b2a9..c5b95ea 100644
  
  // Given a pasteboard, returns a `DropData` filled using its contents. The types
 diff --git a/content/browser/web_contents/web_drag_dest_mac.mm b/content/browser/web_contents/web_drag_dest_mac.mm
-index 809513f..70a61f5 100644
+index e5204c5176..20e584c599 100644
 --- a/content/browser/web_contents/web_drag_dest_mac.mm
 +++ b/content/browser/web_contents/web_drag_dest_mac.mm
 @@ -10,6 +10,7 @@
@@ -172,7 +164,7 @@ index 809513f..70a61f5 100644
  
  #include "base/apple/bridging.h"
  #include "base/apple/foundation_util.h"
-@@ -104,6 +105,39 @@ int GetModifierFlags() {
+@@ -103,6 +104,39 @@ int GetModifierFlags() {
    return modifier_state;
  }
  
@@ -212,7 +204,7 @@ index 809513f..70a61f5 100644
  void OnWebContentsViewDelegatePerformingDropComplete(
      WebDragDest* drag_dest,
      const content::DropContext context,
-@@ -196,6 +230,11 @@ - (void)setDragDelegate:(content::WebDragDestDelegate*)delegate {
+@@ -195,6 +229,11 @@ - (void)setDragDelegate:(content::WebDragDestDelegate*)delegate {
  // This ensures all state is properly reset when a drag operation fails or
  // needs to abort, preventing state leaks and inconsistencies.
  - (void)cleanupDragState {
@@ -224,7 +216,7 @@ index 809513f..70a61f5 100644
    _currentRWHForDrag.reset();
  
    _dropDataUnfiltered.reset();
-@@ -242,6 +281,9 @@ - (NSDragOperation)draggingEntered:(const DraggingInfo*)info {
+@@ -241,6 +280,9 @@ - (NSDragOperation)draggingEntered:(const DraggingInfo*)info {
    if (_webContents->ShouldIgnoreInputEvents()) {
      return NSDragOperationNone;
    }
@@ -234,7 +226,7 @@ index 809513f..70a61f5 100644
  
    _canceled = false;
  
-@@ -368,6 +410,9 @@ - (void)draggingExited {
+@@ -367,6 +409,9 @@ - (void)draggingExited {
    if (_webContents->ShouldIgnoreInputEvents()) {
      return;
    }
@@ -244,7 +236,7 @@ index 809513f..70a61f5 100644
  
    _webContents->PreHandleDragExit();
  
-@@ -560,6 +605,9 @@ - (BOOL)performDragOperation:(const DraggingInfo*)info
+@@ -559,6 +604,9 @@ - (BOOL)performDragOperation:(const DraggingInfo*)info
    if (_webContents->ShouldIgnoreInputEvents()) {
      return NO;
    }
@@ -254,7 +246,7 @@ index 809513f..70a61f5 100644
  
    // Store drop info and delegate for async callback.
    _pendingDropInfo = std::make_unique<DraggingInfo>(*info);
-@@ -676,9 +724,37 @@ - (void)dropHitTestDidCompleteForView:
+@@ -675,9 +723,37 @@ - (void)dropHitTestDidCompleteForView:
      _dropDataFiltered.swap(dropData);
    }
  
@@ -292,7 +284,7 @@ index 809513f..70a61f5 100644
        _dropInProgress = false;
        base::ScopedClosureRunner end_drag_runner(std::move(_endDragRunner));
        return;
-@@ -688,6 +764,7 @@ - (void)dropHitTestDidCompleteForView:
+@@ -687,6 +763,7 @@ - (void)dropHitTestDidCompleteForView:
                                   /*screen_pt=*/info->location_in_screen,
                                   /*modifier_flags=*/GetModifierFlags(),
                                   /*target_rwh=*/targetRWH->GetWeakPtr());
@@ -300,7 +292,7 @@ index 809513f..70a61f5 100644
      content::DropData dropData = context.drop_data;
      // _dropInProgress already set in performDragOperation.
      webContentsViewDelegate->OnPerformingDrop(
-@@ -704,9 +781,13 @@ - (void)dropHitTestDidCompleteForView:
+@@ -703,9 +780,13 @@ - (void)dropHitTestDidCompleteForView:
      }
      // For drops with data, send to renderer.
      if (_dropDataFiltered) {
@@ -317,7 +309,7 @@ index 809513f..70a61f5 100644
      }
    }
  
-@@ -724,10 +805,16 @@ - (void)finishDropWithData:(std::optional<content::DropData>)dropData
+@@ -723,10 +804,16 @@ - (void)finishDropWithData:(std::optional<content::DropData>)dropData
      if (_delegate) {
        _delegate->OnDrop();
      }
@@ -338,7 +330,7 @@ index 809513f..70a61f5 100644
        _delegate->OnDragLeave();
      }
 diff --git a/content/common/web_contents_ns_view_bridge.mojom b/content/common/web_contents_ns_view_bridge.mojom
-index aca5e10..fb929d0 100644
+index aca5e10365..fb929d05ad 100644
 --- a/content/common/web_contents_ns_view_bridge.mojom
 +++ b/content/common/web_contents_ns_view_bridge.mojom
 @@ -107,6 +107,9 @@ struct DraggingInfo {
@@ -352,7 +344,7 @@ index aca5e10..fb929d0 100644
  
  // Interface through which the NSView in another process communicates with its
 diff --git a/content/public/browser/web_contents_delegate.h b/content/public/browser/web_contents_delegate.h
-index 38efabf..5dad4c9 100644
+index 7e0c703c67..af7fe5c1b0 100644
 --- a/content/public/browser/web_contents_delegate.h
 +++ b/content/public/browser/web_contents_delegate.h
 @@ -382,6 +382,25 @@ class CONTENT_EXPORT WebContentsDelegate {
@@ -382,10 +374,10 @@ index 38efabf..5dad4c9 100644
    virtual void ShowRepostFormWarningDialog(WebContents* source) {}
  
 diff --git a/content/public/test/fake_frame_widget.h b/content/public/test/fake_frame_widget.h
-index 5720d00..f097a1a 100644
+index 27b585647b..52f90e722b 100644
 --- a/content/public/test/fake_frame_widget.h
 +++ b/content/public/test/fake_frame_widget.h
-@@ -56,7 +56,7 @@ class FakeFrameWidget : public blink::mojom::FrameWidget {
+@@ -58,7 +58,7 @@ class FakeFrameWidget : public blink::mojom::FrameWidget {
                        const gfx::PointF& point_in_viewport,
                        const gfx::PointF& screen_point,
                        uint32_t key_modifiers,
@@ -395,7 +387,7 @@ index 5720d00..f097a1a 100644
                           const gfx::PointF& screen_point,
                           ui::mojom::DragOperation operation,
 diff --git a/third_party/blink/public/mojom/page/widget.mojom b/third_party/blink/public/mojom/page/widget.mojom
-index c753c24..e7bdf98 100644
+index c753c24197..e7bdf98065 100644
 --- a/third_party/blink/public/mojom/page/widget.mojom
 +++ b/third_party/blink/public/mojom/page/widget.mojom
 @@ -112,7 +112,7 @@ interface FrameWidget {
@@ -408,10 +400,10 @@ index c753c24..e7bdf98 100644
    // Notifies the Widget that a drag it started has terminated, regardless of
    // where the drop happened or if it had any effect.
 diff --git a/third_party/blink/public/web/web_frame_widget.h b/third_party/blink/public/web/web_frame_widget.h
-index 11e9b42..9ab52ca 100644
+index 5d40b99981..0ef9e97f1d 100644
 --- a/third_party/blink/public/web/web_frame_widget.h
 +++ b/third_party/blink/public/web/web_frame_widget.h
-@@ -130,7 +130,7 @@ class WebFrameWidget : public WebWidget {
+@@ -135,7 +135,7 @@ class WebFrameWidget : public WebWidget {
                                const gfx::PointF& point_in_viewport,
                                const gfx::PointF& screen_point,
                                uint32_t key_modifiers,
@@ -421,10 +413,10 @@ index 11e9b42..9ab52ca 100644
    // Notifies the WebFrameWidget that a drag has terminated.
    virtual void DragSourceEndedAt(const gfx::PointF& point_in_viewport,
 diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
-index 2e6f813..cc3c4c8 100644
+index 8f1134f4c4..e5849f955d 100644
 --- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
 +++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
-@@ -968,7 +968,7 @@ class CORE_EXPORT WebFrameWidgetImpl
+@@ -974,7 +974,7 @@ class CORE_EXPORT WebFrameWidgetImpl
                        const gfx::PointF& point_in_viewport,
                        const gfx::PointF& screen_point,
                        uint32_t key_modifiers,
@@ -434,10 +426,10 @@ index 2e6f813..cc3c4c8 100644
    void SetBackgroundOpaque(bool opaque) override;
    void SetActive(bool active) override;
 diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
-index f3aad70..ff614cb 100644
+index bbc5a0dcf0..3d47d50633 100644
 --- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
 +++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
-@@ -694,16 +694,20 @@ void WebFrameWidgetImpl::DragTargetDragLeave(
+@@ -726,16 +726,20 @@ void WebFrameWidgetImpl::DragTargetDragLeave(
    // FIXME: why is the drag scroll timer not stopped here?
  }
  
@@ -464,7 +456,7 @@ index f3aad70..ff614cb 100644
      return;
    }
  
-@@ -723,6 +727,10 @@ void WebFrameWidgetImpl::DragTargetDrop(const WebDragData& web_drag_data,
+@@ -755,6 +759,10 @@ void WebFrameWidgetImpl::DragTargetDrop(const WebDragData& web_drag_data,
    if (drag_operation_.operation == DragOperation::kNone) {
      // IPC RACE CONDITION: do not allow this drop.
      DragTargetDragLeave(point_in_viewport, screen_point);
@@ -475,7 +467,7 @@ index f3aad70..ff614cb 100644
      return;
    }
  
-@@ -730,12 +738,16 @@ void WebFrameWidgetImpl::DragTargetDrop(const WebDragData& web_drag_data,
+@@ -762,12 +770,16 @@ void WebFrameWidgetImpl::DragTargetDrop(const WebDragData& web_drag_data,
    DragData drag_data(current_drag_data_.Get(),
                       ViewportToRootFrame(point_in_viewport), screen_point,
                       operations_allowed_, web_drag_data.ForceDefaultAction());
@@ -494,7 +486,7 @@ index f3aad70..ff614cb 100644
  
  void WebFrameWidgetImpl::DragSourceEndedAt(const gfx::PointF& point_in_viewport,
 diff --git a/third_party/blink/renderer/core/page/drag_controller.h b/third_party/blink/renderer/core/page/drag_controller.h
-index eb18fba..efe1ceb 100644
+index eb18fbafe0..efe1cebd16 100644
 --- a/third_party/blink/renderer/core/page/drag_controller.h
 +++ b/third_party/blink/renderer/core/page/drag_controller.h
 @@ -94,7 +94,7 @@ class CORE_EXPORT DragController final
@@ -507,7 +499,7 @@ index eb18fba..efe1ceb 100644
                     const Operation& browser_drag_operation);
  
 diff --git a/third_party/blink/renderer/core/page/drag_controller.cc b/third_party/blink/renderer/core/page/drag_controller.cc
-index 368a3d9..0af9cea 100644
+index 368a3d9f5c..0af9cea4c9 100644
 --- a/third_party/blink/renderer/core/page/drag_controller.cc
 +++ b/third_party/blink/renderer/core/page/drag_controller.cc
 @@ -279,7 +279,7 @@ void DragController::DragExited(const DragData& drag_data,

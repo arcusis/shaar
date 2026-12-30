@@ -973,7 +973,9 @@ final class BrowserStore {
     return engine?.pages[id]?.loading == true || privatePage?.pages[id]?.loading == true
   }
 
-  func nativeTabChanged(_ id: UUID, url: URL, title: String) {
+  func nativeTabChanged(
+    _ id: UUID, url: URL, title: String, allowLocalFileTransition: Bool = false
+  ) {
     let existingPage = session.page(forTabID: id)
     if existingPage?.tab.url != url {
       if permissionFrames[id] != nil { permissionFrames[id] = nil }
@@ -991,7 +993,8 @@ final class BrowserStore {
       if existingTab.url == url && existingTab.title == effectiveTitle {
         updated = false
       } else {
-        updated = session.updateTab(id, url: url, title: title)
+        updated = session.updateTab(
+          id, url: url, title: title, allowLocalFileTransition: allowLocalFileTransition)
       }
       let rebookmarked =
         updated
@@ -1070,8 +1073,10 @@ final class BrowserStore {
   }
 
   /// Opens a tab in any space, and shows it only if it is selected.
-  func openTab(_ url: URL, in spaceID: UUID, isSelected: Bool) -> UUID? {
-    guard let tab = session.open(url, in: spaceID, foreground: isSelected) else { return nil }
+  func openTab(_ url: URL, in spaceID: UUID, fileBookmark: Data? = nil, isSelected: Bool) -> UUID? {
+    guard
+      let tab = session.open(url, in: spaceID, fileBookmark: fileBookmark, foreground: isSelected)
+    else { return nil }
     if isSelected { session.selectTab(tab, in: spaceID) }
     save()
     return tab

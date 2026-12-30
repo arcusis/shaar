@@ -184,13 +184,13 @@ void ApplyToRendererPreferences(content::WebContents* contents,
 std::optional<WindowOpenDisposition> DispositionWithoutWindow(
     WindowOpenDisposition wanted, bool opener_is_shown) {
   switch (wanted) {
-    case WindowOpenDisposition::NEW_POPUP:
-    case WindowOpenDisposition::NEW_WINDOW:
-    case WindowOpenDisposition::SINGLETON_TAB:
-    case WindowOpenDisposition::NEW_FOREGROUND_TAB:
-      return opener_is_shown ? WindowOpenDisposition::NEW_FOREGROUND_TAB
-                             : WindowOpenDisposition::NEW_BACKGROUND_TAB;
-    case WindowOpenDisposition::NEW_PICTURE_IN_PICTURE:
+    case WindowOpenDisposition::kNewPopup:
+    case WindowOpenDisposition::kNewWindow:
+    case WindowOpenDisposition::kSingletonTab:
+    case WindowOpenDisposition::kNewForegroundTab:
+      return opener_is_shown ? WindowOpenDisposition::kNewForegroundTab
+                             : WindowOpenDisposition::kNewBackgroundTab;
+    case WindowOpenDisposition::kNewPictureInPicture:
       return std::nullopt;
     default:
       return wanted;
@@ -207,8 +207,8 @@ bool KeepInItsWindow(NavigateParams* params) {
   if (!disposition)
     return false;
   const bool opens_tab =
-      *disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB ||
-      *disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
+      *disposition == WindowOpenDisposition::kNewForegroundTab ||
+      *disposition == WindowOpenDisposition::kNewBackgroundTab;
   // Only an ordinary window holds more than one tab. From any other, Chromium
   // would look for a window of the user.
   if (opens_tab &&

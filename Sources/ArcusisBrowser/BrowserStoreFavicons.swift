@@ -11,6 +11,9 @@ extension BrowserStore {
   func favicon(for tab: BrowserTab, profileID: UUID) -> NSImage? {
     if let live = engine?.favicons[tab.id] { return live }
     if isPrivate { return nil }
+    if NavigationInput.isLocalFileURL(tab.url) {
+      return NSWorkspace.shared.icon(forFile: tab.url.path)
+    }
     if let cached = faviconCache?.icon(for: faviconItemID(for: tab), profileID: profileID) {
       return cached
     }

@@ -4,10 +4,10 @@
 
 import Foundation
 
-enum InspectorAccessibleName {
+public enum InspectorAccessibleName {
   /// Localization key for the winning accessible-name source.
   /// Nil when the name is missing or the source is not one of the explained kinds.
-  static func source(of name: [String: Any]?) -> String? {
+  public static func source(of name: [String: Any]?) -> String? {
     guard let name else { return nil }
     guard let text = string(name["value"]) else { return nil }
     guard !trimmed(text).isEmpty else { return nil }

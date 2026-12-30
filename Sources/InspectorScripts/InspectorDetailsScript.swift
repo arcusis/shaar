@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-enum InspectorDetailsScript {
-  static let install = #"""
+public enum InspectorDetailsScript {
+  public static let install = #"""
     (()=>{
       const inspect=globalThis.__shaarInspectorV2;if(!inspect)return false;
       globalThis.__shaarInspectorDetails?.stop();

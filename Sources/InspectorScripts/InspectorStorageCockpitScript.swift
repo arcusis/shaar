@@ -6,18 +6,34 @@ import Foundation
 
 /// A single evaluation per read or mutation. No handles, injected globals or connections
 /// survive a request. All page-supplied names travel as JSON data.
-enum InspectorStorageCockpitScript {
-  static let pageSize = 50
+public enum InspectorStorageCockpitScript {
+  public static let pageSize = 50
 
-  struct Request: Encodable {
-    let operation: String
-    var name: String?
-    var store: String?
-    var offset = 0
-    var item: String?
+  public struct Request: Encodable {
+    public let operation: String
+    public var name: String?
+    public var store: String?
+    public var offset: Int
+    public var item: String?
+
+    public init(
+      operation: String,
+      name: String? = nil,
+      store: String? = nil,
+      offset: Int = 0,
+      item: String? = nil
+    ) {
+      self.operation = operation
+      self.name = name
+      self.store = store
+      self.offset = offset
+      self.item = item
+    }
   }
 
-  static func expression(_ request: Request, origin: String, document: Double?) throws -> String {
+  public static func expression(_ request: Request, origin: String, document: Double?) throws
+    -> String
+  {
     let encoder = JSONEncoder()
     let input = String(decoding: try encoder.encode(request), as: UTF8.self)
     let expected = String(decoding: try encoder.encode(origin), as: UTF8.self)

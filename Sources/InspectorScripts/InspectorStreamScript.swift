@@ -4,10 +4,11 @@
 
 import Foundation
 
-enum InspectorStreamScript {
+public enum InspectorStreamScript {
   // Both registrations share one fetch wrapper, so removing either one never restores
   // a stale wrapper over the other one or over a subsequent page-installed replacement.
-  static func bootstrap(origin: String, owner: UUID, slot: String, script: String) -> String {
+  public static func bootstrap(origin: String, owner: UUID, slot: String, script: String) -> String
+  {
     #"""
     (() => {
       if (globalThis !== top || location.origin !== \#(JavaScriptLiteral.string(origin))) return false;
@@ -57,7 +58,7 @@ enum InspectorStreamScript {
     """#
   }
 
-  static func install(origin: String, owner: UUID) -> String {
+  public static func install(origin: String, owner: UUID) -> String {
     bootstrap(origin: origin, owner: owner, slot: "stream", script: capture)
   }
 

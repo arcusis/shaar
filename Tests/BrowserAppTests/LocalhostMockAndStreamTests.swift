@@ -4,6 +4,7 @@
 
 import ChromiumBridge
 import Foundation
+import InspectorScripts
 import JavaScriptCore
 import SwiftUI
 import Testing

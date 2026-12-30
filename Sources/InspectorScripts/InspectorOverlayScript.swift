@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-enum InspectorOverlayScript {
+public enum InspectorOverlayScript {
   // The existing picker owns the closed shadow root and tears it down on stop.
-  static let install = #"""
+  public static let install = #"""
     (()=>{
       const api=globalThis.__shaarInspectorV2;
       if(!api)return false;

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import Foundation
+import InspectorScripts
 
 /// Best-effort metadata from the provider's rendered account UI. An email typed into a login
 /// form or a redirect hint alone never proves that authentication succeeded.

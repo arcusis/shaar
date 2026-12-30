@@ -4,8 +4,8 @@
 
 import Foundation
 
-enum InspectorDiagnosticsScript {
-  static let install = #"""
+public enum InspectorDiagnosticsScript {
+  public static let install = #"""
     (()=>{
       if(window!==top||!/^https?:$/.test(location.protocol))return false;
       const owner='__SHAAR_DIAGNOSTICS_OWNER__';
@@ -37,7 +37,7 @@ enum InspectorDiagnosticsScript {
       globalThis.__shaarBugReportV1=api;return true;
     })()
     """#
-  static func dispose(owner: String) -> String {
+  public static func dispose(owner: String) -> String {
     let literal = JavaScriptLiteral.string(owner)
     // Vitals can already be disabled when the panel closes. Clean up any remaining
     // observers with their collector, without touching a newly opened panel.

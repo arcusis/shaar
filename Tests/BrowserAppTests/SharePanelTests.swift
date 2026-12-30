@@ -281,6 +281,78 @@ struct SharePanelTests {
     #expect(escapeMonitor()?.isActive == false)
   }
 
+  @Test func modelFormattingIconsDarkModeAndPerformCoverAllBranches() throws {
+    // Non-web URL returns nil.
+    let blank = try #require(URL(string: "about:blank"))
+    #expect(SharePanelModel(tab: BrowserTab(url: blank)) == nil)
+
+    // Root https URL strips scheme and trailing slash; URL-as-title falls back to host.
+    let rootHTTPS = try #require(URL(string: "https://northwind.example/"))
+    let rootModel = try #require(
+      SharePanelModel(tab: BrowserTab(url: rootHTTPS, title: rootHTTPS.absoluteString)))
+    #expect(rootModel.displayURL == "northwind.example")
+    #expect(rootModel.title == "northwind.example")
+    #expect(rootModel.subject == nil)
+
+    // http:// URL strips scheme and keeps path.
+    let httpURL = try #require(URL(string: "http://northwind.example/guide?utm_source=x"))
+    let favicon = NSImage(size: NSSize(width: 16, height: 16))
+    let httpModel = try #require(
+      SharePanelModel(tab: BrowserTab(url: httpURL, title: "HTTP Guide"), favicon: favicon))
+    #expect(httpModel.displayURL == "northwind.example/guide")
+    #expect(httpModel.wasCleaned)
+
+    // Exercise all ShareQuickTarget properties and resolveService (read-only).
+    for target in ShareQuickTarget.allCases {
+      #expect(!target.serviceName.rawValue.isEmpty)
+      #expect(!target.fallbackSymbol.isEmpty)
+      _ = target.fallbackTint
+      _ = SharePanel.resolveService(for: target, items: httpModel.sharingItems)
+    }
+
+    // perform returns false when service is unavailable, and true + sets subject when available.
+    let missingResult = SharePanel.perform(.mail, model: httpModel, resolver: { _, _ in nil })
+    #expect(!missingResult)
+    var performedSubject: String?
+    var didPerform = false
+    let stub = NSSharingService(
+      title: "Mail", image: NSImage(size: .zero), alternateImage: nil
+    ) {
+      didPerform = true
+    }
+    let ok = SharePanel.perform(
+      .mail, model: httpModel,
+      resolver: { _, _ in stub })
+    performedSubject = stub.subject
+    #expect(ok)
+    #expect(didPerform)
+    #expect(performedSubject == "HTTP Guide")
+
+    // Render dark mode with favicon and zero-size service images (exercises fallback icon branch
+    // for all 4 targets including Notes) and press a target tile.
+    var clickedTarget: ShareQuickTarget?
+    let fallbackActions = SharePanelActions(
+      copyLink: {},
+      performTarget: { clickedTarget = $0 },
+      showMore: {},
+      close: {},
+      resolveService: { target, _ in
+        NSSharingService(
+          title: target.localizedTitle, image: NSImage(size: .zero), alternateImage: nil
+        ) {}
+      }
+    )
+    let darkPage = UnseenPage(
+      SharePanel(model: httpModel, actions: fallbackActions)
+        .environment(\.colorScheme, .dark),
+      size: NSSize(width: SharePanel.width, height: 320))
+    defer { darkPage.close() }
+
+    let notesTile = try #require(darkPage.element("share-panel-target-notes"))
+    darkPage.press(notesTile)
+    #expect(clickedTarget == .notes)
+  }
+
   @Test func shareButtonSitsInRightGroupBesideSiteControlsNotAddress() throws {
     let store = BrowserStore()
     store.perform(.open(try #require(URL(string: "https://example.test/article"))))

@@ -117,18 +117,33 @@ struct InspectorSimulationsView: View {
 
 struct DeveloperSimulationBadge: View {
   let engine: BrowserEngine
+  @AppStorage(DevelopmentModePreference.key) private var devModeEnabled = true
+  @State private var isHovered = false
+
   var body: some View {
-    if let target = engine.siteControlTarget, let model = engine.developerModels[target.tabID],
+    if !DevelopmentModeButton.showsForCurrentPage(engine: engine, enabled: devModeEnabled),
+      let target = engine.siteControlTarget,
+      let model = engine.developerModels[target.tabID],
       model.hasActiveSimulation
     {
       Button {
         model.set(DeveloperSimulation())
       } label: {
-        Image(systemName: "slider.horizontal.3").font(.system(size: 12, weight: .semibold))
-          .foregroundStyle(Color.accentColor).frame(width: 28, height: 28)
-          .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
-      }.buttonStyle(.plain).help(InspectorToolsL10n.string("Simulations active — reset all"))
-        .accessibilityLabel(InspectorToolsL10n.string("Reset active simulations"))
+        Image(systemName: "macbook.and.iphone")
+          .font(.system(size: 13, weight: .medium))
+          .foregroundStyle(Color.accentColor)
+          .frame(width: 28, height: 28)
+          .background(
+            Color.accentColor.opacity(isHovered ? 0.18 : 0.12),
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+          )
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .onHover { isHovered = $0 }
+      .help(InspectorToolsL10n.string("Simulations active — reset all"))
+      .accessibilityLabel(InspectorToolsL10n.string("Reset active simulations"))
+      .accessibilityIdentifier("browser.simulationBadge")
     }
   }
 }

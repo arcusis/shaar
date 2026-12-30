@@ -166,7 +166,11 @@ import Testing
     defer { close(listener) }
     let session = ShaarSession(ShaarConnection(path: path), timeout: .seconds(10))
     let value = JSONValue.string(String(repeating: "a", count: 4_000_000))
-    let peer = Task.detached {
+    async let peer: Void = AgentSocket.runBlocking(
+      timeout: .seconds(15), operation: "ShaarStartTests.retriesAnIncompleteFrameOnAFreshSocket"
+    ) {
+      var firstReady = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+      try #require(poll(&firstReady, 1, 10_000) == 1)
       let first = try #require(AgentSocket(connected: accept(listener, nil, nil)))
       var byte: UInt8 = 0
       var readable = pollfd(fd: first.descriptor, events: Int16(POLLIN), revents: 0)
@@ -187,7 +191,7 @@ import Testing
     }
     #expect(await session.answer(AgentRequest(.fill, ["value": value])) == AgentResponse("done"))
     await session.close()
-    try await peer.value
+    try await peer
   }
 
   @Test func cancellationSendsTheSocketIDAndDiscardsALateReply() async throws {
@@ -197,7 +201,12 @@ import Testing
     defer { close(listener) }
     let session = ShaarSession(ShaarConnection(path: path), timeout: .seconds(5))
     let (started, news) = AsyncStream<Void>.makeStream()
-    let peer = Task.detached {
+    async let peer: Void = AgentSocket.runBlocking(
+      timeout: .seconds(15),
+      operation: "ShaarStartTests.cancellationSendsTheSocketIDAndDiscardsALateReply"
+    ) {
+      var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+      try #require(poll(&ready, 1, 10_000) == 1)
       let socket = try #require(AgentSocket(connected: accept(listener, nil, nil)))
       defer { socket.close() }
       let decoder = JSONDecoder()
@@ -222,7 +231,7 @@ import Testing
     #expect(await first.value.error?.code == .notRunning)
     #expect(await session.answer(AgentRequest(.status)) == AgentResponse("fresh"))
     await session.close()
-    try await peer.value
+    try await peer
   }
 
   @Test(.timeLimit(.minutes(1)))

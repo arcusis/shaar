@@ -191,6 +191,89 @@ import XCTest
     XCTAssertEqual((window.firstResponder as? NSTextView)?.string, "Be")
   }
 
+  func testOrderedListPlacesSharedBeforeProfileSpecific() {
+    let items = [
+      InstalledExtension(
+        id: ExtensionEngine.id(0), name: "Local A", version: "1.0", isInAllProfiles: false,
+        places: []),
+      InstalledExtension(
+        id: ExtensionEngine.id(1), name: "Shared B", version: "1.0", isInAllProfiles: true,
+        places: []),
+      InstalledExtension(
+        id: ExtensionEngine.id(2), name: "Local C", version: "1.0", isInAllProfiles: false,
+        places: []),
+      InstalledExtension(
+        id: ExtensionEngine.id(3), name: "Shared D", version: "1.0", isInAllProfiles: true,
+        places: []),
+    ]
+    XCTAssertEqual(
+      ExtensionListSelection.ordered(items, showsGroups: false).map(\.name),
+      ["Local A", "Shared B", "Local C", "Shared D"])
+    XCTAssertEqual(
+      ExtensionListSelection.ordered(items, showsGroups: true).map(\.name),
+      ["Shared B", "Shared D", "Local A", "Local C"])
+  }
+
+  func testSearchEmptyStateAndClearButtonRestoreList() async throws {
+    let page = try await Page(profiles: 1, extensions: 2, shared: 0, size: Self.usual)
+    defer { page.close() }
+
+    page.view.type("NoSuchExtension")
+    let empty = await page.settles {
+      page.view.element("settings.extensions.remove") == nil
+    }
+    XCTAssertTrue(empty)
+
+    let clear = try XCTUnwrap(page.view.button(Self.text("Clear search")))
+    page.view.press(clear) { page.view.element("settings.extensions.remove") != nil }
+    let restored = await page.settles { page.view.listRows.count == 2 }
+    XCTAssertTrue(restored)
+  }
+
+  func testPinningAndOneProfileRemovalUpdateModelAndFocus() async throws {
+    let window = NSWindow(
+      contentRect: NSRect(origin: .zero, size: Self.usual), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    let page = try await Page(
+      profiles: 2, extensions: 3, shared: 1, size: Self.usual, ownWindow: window)
+    defer { page.close() }
+    let model = try XCTUnwrap(page.state.installedExtensions)
+
+    // Pin shared extension, then unshared extension, covering both isPinned/setPinned paths.
+    let sharedPin = try XCTUnwrap(page.view.element("settings.extensions.showInToolbar"))
+    XCTAssertFalse(sharedPin.isOn)
+    page.view.press(sharedPin) {
+      model.extensions.first.map(model.isPinned) == true
+    }
+    XCTAssertTrue(try XCTUnwrap(model.extensions.first).isInAllProfiles)
+
+    page.view.selectListRow("settings.extensions.row.\(ExtensionEngine.id(1))")
+    let selectedLocal = await page.settles {
+      page.placeSwitch("Example 2", in: "Profile 1") != nil
+    }
+    XCTAssertTrue(selectedLocal)
+    let localPin = try XCTUnwrap(page.view.element("settings.extensions.showInToolbar"))
+    page.view.press(localPin) {
+      model.extensions.first { $0.name == "Example 2" }.map(model.isPinned) == true
+    }
+
+    // In one-profile scope, removing from that profile removes it from the list and focuses list.
+    page.state.selectProfile(page.engine.profileIDs[0])
+    page.state.navigation.showExtensionsOfProfile()
+    page.view.settle()
+    let second = try XCTUnwrap(model.extensions.first { $0.name == "Example 2" })
+    model.remove(second, from: page.engine.profileIDs[0])
+    let movedToNext = await page.settles {
+      page.placeSwitch("Example 3", in: "Profile 1") != nil
+    }
+    XCTAssertTrue(movedToNext)
+    let focusedList = await page.settles { window.firstResponder is NSTableView }
+    XCTAssertTrue(
+      focusedList,
+      "Expected list focus after removal, got \(String(describing: window.firstResponder))"
+    )
+  }
+
   func testSearchFilterSelectsNextOrPreviousWhenCurrentIsFilteredOut() async throws {
     // Names stay in this exact alphabetical order so both assertions distinguish next/previous from
     // always falling back to the first matching item ("Alpha Keep").

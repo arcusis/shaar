@@ -109,6 +109,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("signed_update", ("signed_update",)),
     ("public_update", ("public_update",)),
     ("website_pictures", ("website_pictures",)),
+    ("extensions_settings_pictures", ("extensions_settings_pictures",)),
 )
 
 # About how many minutes the slower build of a shard takes, from full runs in December 2026. GitHub runs 50 macOS
@@ -133,9 +134,9 @@ MINUTES = {
 NEEDS_ENGINE: dict[str, int] = {}
 # These repeat something many times, take pictures, or need public servers that others run, the files of a draft
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
-ONLY_BY_NAME = {"drag_rounds", "early_keys_rounds", "panel_click_rounds", "profile_start", "public_update",
-                "signed_update", "signin_popup_rounds", "webkit_protected_video", "webkit_public_sites", "webkit_public_music",
-                "website_pictures", "window_endings", "window_reopening"}
+ONLY_BY_NAME = {"drag_rounds", "early_keys_rounds", "extensions_settings_pictures", "panel_click_rounds",
+                "profile_start", "public_update", "signed_update", "signin_popup_rounds", "webkit_protected_video",
+                "webkit_public_sites", "webkit_public_music", "website_pictures", "window_endings", "window_reopening"}
 
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:

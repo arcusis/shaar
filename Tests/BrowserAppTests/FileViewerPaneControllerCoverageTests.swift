@@ -19,7 +19,8 @@ struct FileViewerPaneControllerCoverageTests {
     return dir.resolvingSymlinksInPath().standardizedFileURL
   }
 
-  private func makeFile(in dir: URL, name: String, data: Data = Data("fixture".utf8)) throws -> URL {
+  private func makeFile(in dir: URL, name: String, data: Data = Data("fixture".utf8)) throws -> URL
+  {
     let file = dir.appending(path: name)
     try data.write(to: file)
     return file.resolvingSymlinksInPath().standardizedFileURL
@@ -172,7 +173,8 @@ struct FileViewerPaneControllerCoverageTests {
 
     // Missing files (office vs non-office).
     let missingPDF = dir.appending(path: "missing.pdf")
-    let missingPDFRes = await FileViewerKind.resolve(missingPDF, defaultAppNameProvider: { _ in nil })
+    let missingPDFRes = await FileViewerKind.resolve(
+      missingPDF, defaultAppNameProvider: { _ in nil })
     #expect(missingPDFRes.engine == .message(.missing))
     #expect(!missingPDFRes.isOfficeOrIWork)
 
@@ -429,10 +431,11 @@ struct FileViewerPaneControllerCoverageTests {
 
     // Multi-item navigation with step(-1) and step(+1).
     pane.open(itemA, in: [itemA, itemB, itemC])
-    #expect(await waitUntil {
-      if case .chromium(let current, _, _) = pane.state { return current == itemA }
-      return false
-    })
+    #expect(
+      await waitUntil {
+        if case .chromium(let current, _, _) = pane.state { return current == itemA }
+        return false
+      })
     #expect(!pane.canGoPrevious)
     #expect(pane.canGoNext)
     #expect(!pane.step(-1))
@@ -444,12 +447,13 @@ struct FileViewerPaneControllerCoverageTests {
 
     #expect(pane.step(1))
     #expect(pane.currentItem == itemC)
-    #expect(await waitUntil {
-      if case .plainText(let current, let text, _) = pane.state {
-        return current == itemC && text == "<c/>"
-      }
-      return false
-    })
+    #expect(
+      await waitUntil {
+        if case .plainText(let current, let text, _) = pane.state {
+          return current == itemC && text == "<c/>"
+        }
+        return false
+      })
     #expect(!pane.canGoNext)
     #expect(!pane.step(1))
 
@@ -482,10 +486,11 @@ struct FileViewerPaneControllerCoverageTests {
       Issue.record("Expected crashed state")
     }
     pane.retryCurrentFile()
-    #expect(await waitUntil {
-      if case .chromium = pane.state { return true }
-      return false
-    })
+    #expect(
+      await waitUntil {
+        if case .chromium = pane.state { return true }
+        return false
+      })
   }
 
   @Test func narrowWindowSingleClickRoutesTabDefaultAppAndFinderSafely() async throws {
@@ -556,10 +561,11 @@ struct FileViewerPaneControllerCoverageTests {
     }
     let vanishedItem = FileViewerItem(id: "vanished", url: vanishedXML, profileID: profileID)
     pane.open(vanishedItem, in: [vanishedItem])
-    #expect(await waitUntil {
-      if case .message(_, let res) = pane.state { return res.engine == .message(.unreadable) }
-      return false
-    })
+    #expect(
+      await waitUntil {
+        if case .message(_, let res) = pane.state { return res.engine == .message(.unreadable) }
+        return false
+      })
 
     // Chromium openFileTabID throwing -> transitions to .message(.unreadable) and cleans up router.
     let txtFile = try makeFile(in: dir, name: "note.txt", data: Data("hello".utf8))
@@ -571,10 +577,11 @@ struct FileViewerPaneControllerCoverageTests {
     runtime.openFileTabError = NSError(domain: "test", code: 42)
     let txtItem = FileViewerItem(id: "txt", url: txtFile, profileID: profileID)
     pane.open(txtItem, in: [txtItem])
-    #expect(await waitUntil {
-      if case .message(_, let res) = pane.state { return res.engine == .message(.unreadable) }
-      return false
-    })
+    #expect(
+      await waitUntil {
+        if case .message(_, let res) = pane.state { return res.engine == .message(.unreadable) }
+        return false
+      })
     #expect(pane.activePreviewTabID == nil)
 
     // Succeeding Chromium open exposes runtime view via chromiumPreviewView(for:).
@@ -676,7 +683,8 @@ struct FileViewerPaneControllerCoverageTests {
     }
     let pane = engine.fileViewerPane
     let profileID = store.session.selectedSpace.profileID
-    _ = store.openTab(URL(string: "https://example.com")!, in: store.session.selectedSpaceID, isSelected: true)
+    _ = store.openTab(
+      URL(string: "https://example.com")!, in: store.session.selectedSpaceID, isSelected: true)
     let normalTab = try #require(store.session.selectedPage?.tab)
     engine.liveTabs.insert(normalTab.id)
     runtime.tabOwners[normalTab.id.uuidString] = (engine.windowID, profileID.uuidString)
@@ -727,7 +735,9 @@ struct FileViewerPaneControllerCoverageTests {
     ])
     #expect(runtime.resolvedDialogs["js-1"] != nil)
 
-    runtime.onWebsiteMediaRequest?(["id": "wm-1", "tabID": previewIDStr, "windowID": engine.windowID])
+    runtime.onWebsiteMediaRequest?([
+      "id": "wm-1", "tabID": previewIDStr, "windowID": engine.windowID,
+    ])
     #expect(runtime.resolvedMediaDecisions["wm-1"] == WebsitePermissionDecision.dismiss.rawValue)
 
     runtime.onSavePromptRequest?(["id": "sp-1", "tabID": previewIDStr])
@@ -883,7 +893,9 @@ struct FileViewerPaneControllerCoverageTests {
     #expect(!pane.isOpen)
 
     // HTML fullscreen closes pane.
-    let tabID = try #require(store.openTab(URL(string: "https://example.com")!, in: store.session.selectedSpaceID, isSelected: true))
+    let tabID = try #require(
+      store.openTab(
+        URL(string: "https://example.com")!, in: store.session.selectedSpaceID, isSelected: true))
     pane.open(pdfItem, in: [pdfItem])
     #expect(pane.isOpen)
     store.receiveHTMLFullscreen(tabID, active: true)
@@ -893,34 +905,38 @@ struct FileViewerPaneControllerCoverageTests {
     // canOpenCurrentAsTab across all resolution engines.
     let docxItem = FileViewerItem(id: "docx", url: docx, profileID: profileID)
     pane.open(docxItem, in: [docxItem])
-    #expect(await waitUntil {
-      if case .quickLook = pane.state { return true }
-      return false
-    })
+    #expect(
+      await waitUntil {
+        if case .quickLook = pane.state { return true }
+        return false
+      })
     #expect(!pane.canOpenCurrentAsTab)
 
     let missingItem = FileViewerItem(id: "miss", url: missing, profileID: profileID)
     pane.open(missingItem, in: [missingItem])
-    #expect(await waitUntil {
-      if case .message(_, let r) = pane.state { return r.engine == .message(.missing) }
-      return false
-    })
+    #expect(
+      await waitUntil {
+        if case .message(_, let r) = pane.state { return r.engine == .message(.missing) }
+        return false
+      })
     #expect(!pane.canOpenCurrentAsTab)
 
     let zipItem = FileViewerItem(id: "zip", url: zip, profileID: profileID)
     pane.open(zipItem, in: [zipItem])
-    #expect(await waitUntil {
-      if case .message(_, let r) = pane.state { return r.engine == .message(.unsupported) }
-      return false
-    })
+    #expect(
+      await waitUntil {
+        if case .message(_, let r) = pane.state { return r.engine == .message(.unsupported) }
+        return false
+      })
     #expect(!pane.canOpenCurrentAsTab)
 
     let htmlItem = FileViewerItem(id: "html", url: html, profileID: profileID)
     pane.open(htmlItem, in: [htmlItem])
-    #expect(await waitUntil {
-      if case .message(_, let r) = pane.state { return r.engine == .message(.activeWebDocument) }
-      return false
-    })
+    #expect(
+      await waitUntil {
+        if case .message(_, let r) = pane.state { return r.engine == .message(.activeWebDocument) }
+        return false
+      })
     #expect(pane.canOpenCurrentAsTab)
     let openedTab = pane.openCurrentAsTab()
     #expect(openedTab != nil)
@@ -986,7 +1002,8 @@ private final class FileViewerCoverageSpyRuntime: PageRuntimeStandIn {
     }
   }
 
-  override func exitFullscreen(forTabID tabID: String, windowID: String, profileID: String) -> Bool {
+  override func exitFullscreen(forTabID tabID: String, windowID: String, profileID: String) -> Bool
+  {
     exitedFullscreenTabIDs.append(tabID)
     return true
   }

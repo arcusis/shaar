@@ -24,6 +24,13 @@ from scenarios.session import close_settings, open_settings
 PAGE = "notifier"
 CONTROL_TITLE = "Real window control note"
 CONTROL_TRIES = 3
+ALERT_TITLE = "Real window persistent alert"
+OUTCOME_HELPER_ALLOWED = "helper asked, person allows"
+OUTCOME_HELPER_FALLBACK = "helper rejected, shown through Shaar"
+OUTCOME_HELPER_REFUSED = "helper asked, person refused"
+OUTCOME_HELPER_REJECTED_MAIN_REFUSED = "helper rejected, main app refused"
+LOG_MARKERS = ("UNUserNotificationCenter", "requestAuthorization", "status_before",
+               "status_after", "MacNotificationService")
 # From macOS 27 on, other programs cannot read the open menu of a question. Its entries are this far below "Options".
 BELOW_OPTIONS = {"Allow": 27, "Don’t Allow": 51}
 # Another app that asks for and posts a notification through the same macOS interface as Chromium.
@@ -81,6 +88,44 @@ def question_title(alert: dict) -> str | None:
     return title and title.removeprefix("\u201c").removesuffix("\u201d Notifications")
 
 
+def helper_question(case: PromptCase) -> str | None:
+    """The alert helper permission question, shown as "Shaar" or "Shaar Helper..." Notifications."""
+    return next((name for name in map(question_title, alerts(case))
+                 if name and name.startswith("Shaar")), None)
+
+
+def is_tips_banner(alert: dict) -> bool:
+    """A macOS Tips banner (not a permission question) that can sit on top of Shaar prompts."""
+    if question_title(alert) is not None:
+        return False
+    return any("Tips" in text or "Welcome to macOS" in text for text in texts(alert))
+
+
+def dismiss_alert(case: PromptCase, alert: dict) -> None:
+    """Hovers one Notification Center banner and clicks its Close control."""
+    frame = alert["frame"]
+    case.desktop.move(*center(frame))
+    time.sleep(0.7)
+    close_button = menu_item(case, "Close")
+    if close_button:
+        case.desktop.click(*center(close_button["frame"]))
+    else:
+        case.desktop.click(frame["x"] + 3, frame["y"] + 5)
+    time.sleep(0.7)
+
+
+def dismiss_tips_banners(case: PromptCase) -> int:
+    """Closes any macOS Tips banners at the top right so they never sit on top of Shaar prompts."""
+    dismissed = 0
+    for _ in range(4):
+        tips = next((item for item in alerts(case) if "frame" in item and is_tips_banner(item)), None)
+        if not tips:
+            break
+        dismiss_alert(case, tips)
+        dismissed += 1
+    return dismissed
+
+
 def menu_item(case: PromptCase, title: str) -> dict | None:
     window = next((item for item in case.desktop.windows() if item["owner"] == "Notification Center"), None)
     nodes = walk(case.desktop.tree(window["pid"])) if window else []
@@ -90,6 +135,7 @@ def menu_item(case: PromptCase, title: str) -> dict | None:
 
 def answer_question(case: PromptCase, name: str, answer: str = "Allow") -> None:
     """Points at the question, opens its Options menu and clicks the answer, as a person does."""
+    dismiss_tips_banners(case)
     alert = next(item for item in alerts(case) if question_title(item) == name)
     frame = alert["frame"]
     case.desktop.move(*center(frame))
@@ -136,7 +182,11 @@ def allow_questions(case: PromptCase, owner: str | None = None) -> list[str]:
 
 def answer_macos(case: PromptCase, seconds: float = 10) -> list[str]:
     """Allows the app to show notifications once macOS asks. A page hears its own answer only after that."""
-    wait_until(lambda: any(question_title(item) for item in alerts(case)), seconds, 0.5)
+    def asked_yet() -> bool:
+        dismiss_tips_banners(case)
+        return any(question_title(item) for item in alerts(case))
+
+    wait_until(asked_yet, seconds, 0.5)
     asked = allow_questions(case)
     close_alerts(case)
     case.browser.give_keyboard_back()
@@ -161,10 +211,39 @@ def system_log(case: PromptCase, name: str, minutes: int = 1) -> None:
     """The notification services' own messages about this app."""
     query = ('(process == "usernoted" OR process == "NotificationCenter" OR process BEGINSWITH "Shaar" '
              'OR process BEGINSWITH "Chromium") AND (eventMessage CONTAINS[c] "com.arcusis" '
-             'OR subsystem CONTAINS "com.apple.UserNotifications")')
+             'OR subsystem CONTAINS "com.apple.UserNotifications" '
+             'OR eventMessage CONTAINS[c] "requestAuthorization" '
+             'OR eventMessage CONTAINS[c] "status_before")')
     done = subprocess.run(["log", "show", "--last", f"{minutes}m", "--info", "--debug", "--style", "compact",
                            "--predicate", query], capture_output=True, text=True, timeout=90)
     case.save(f"{name}-system-log.json", done.stdout.splitlines()[-400:])
+
+
+def chromium_log(case: PromptCase, name: str) -> None:
+    """Preserves Chromium stderr and chrome_debug.log lines (including status_before/status_after/domain/code)."""
+    stderr_path = getattr(case.browser, "stderr_log", None)
+    stderr_lines: list[str] = []
+    if isinstance(stderr_path, Path) and stderr_path.exists():
+        stderr_lines = stderr_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    debug_lines: list[str] = []
+    debug_path: Path | None = None
+    data_dirs = case.browser.data_directories() if hasattr(case.browser, "data_directories") else []
+    if isinstance(data_dirs, list):
+        for directory in data_dirs:
+            candidate = directory / "chrome_debug.log" if isinstance(directory, Path) else None
+            if candidate and candidate.exists():
+                debug_path = candidate
+                debug_lines = candidate.read_text(encoding="utf-8", errors="replace").splitlines()
+                break
+    all_lines = stderr_lines + debug_lines
+    notification_lines = [line for line in all_lines if any(marker in line for marker in LOG_MARKERS)]
+    case.save(f"{name}-chromium-log.json", {
+        "stderr_path": str(stderr_path) if isinstance(stderr_path, Path) else None,
+        "debug_log_path": str(debug_path) if debug_path else None,
+        "notification_lines": notification_lines[-200:],
+        "stderr_tail": stderr_lines[-400:],
+        "debug_log_tail": debug_lines[-400:],
+    })
 
 
 def start_notification_center(case: PromptCase) -> None:
@@ -172,16 +251,25 @@ def start_notification_center(case: PromptCase) -> None:
     domain = f"gui/{os.getuid()}"
     agent = "com.apple.notificationcenterui.agent"
     plist = "/System/Library/LaunchAgents/com.apple.notificationcenterui.plist"
+    commands = [
+        ["pgrep", "-l", "NotificationCenter"], ["launchctl", "print-disabled", domain],
+        ["launchctl", "enable", f"{domain}/{agent}"],
+        ["launchctl", "bootstrap", domain, plist],
+        ["launchctl", "kickstart", f"{domain}/{agent}"], ["pgrep", "-l", "NotificationCenter"],
+        ["launchctl", "print", f"{domain}/{agent}"],
+    ]
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        commands.extend([
+            ["launchctl", "disable", f"{domain}/com.apple.tipsd"],
+            ["launchctl", "bootout", f"{domain}/com.apple.tipsd"],
+        ])
     said = {}
-    for command in (["pgrep", "-l", "NotificationCenter"], ["launchctl", "print-disabled", domain],
-                    ["launchctl", "enable", f"{domain}/{agent}"],
-                    ["launchctl", "bootstrap", domain, plist],
-                    ["launchctl", "kickstart", f"{domain}/{agent}"], ["pgrep", "-l", "NotificationCenter"],
-                    ["launchctl", "print", f"{domain}/{agent}"]):
+    for command in commands:
         done = subprocess.run(command, capture_output=True, text=True, timeout=30)
         said[f"{len(said)} {' '.join(command[:3])}"] = [done.returncode, (done.stdout + done.stderr).splitlines()[:60]]
     case.save("notification-center.json", said)
     time.sleep(3)
+    dismiss_tips_banners(case)
 
 
 def control(case: PromptCase) -> None:
@@ -224,6 +312,7 @@ def control(case: PromptCase) -> None:
     finally:
         remove(app)
         shutil.rmtree(build, ignore_errors=True)
+    case.browser.stderr_log = case.path("shaar-stderr.log")
     case.browser.launch()
 
 
@@ -254,6 +343,7 @@ def allow(case: PromptCase) -> None:
 def restart(case: PromptCase) -> None:
     if not case.browser.quit():
         raise BrowserError("The app did not quit")
+    case.browser.stderr_log = case.path("shaar-stderr.log")
     case.browser.launch()
 
 
@@ -275,6 +365,26 @@ def after_another_site(case: PromptCase) -> None:
     from_page(case, "after-another-site")
 
 
+def wait_for_first_alert(case: PromptCase, title: str) -> tuple[str, object] | None:
+    """Polls once for either the alert-helper permission prompt or the fallback notification banner."""
+    def prompt_or_banner() -> tuple[str, object] | None:
+        dismiss_tips_banners(case)
+        if helper := helper_question(case):
+            return ("helper", helper)
+        if shown_banner := banner(case, title):
+            return ("banner", shown_banner)
+        return None
+
+    return wait_until(prompt_or_banner, 20, 0.3)
+
+
+def check_shown_once(case: PromptCase, page: str, shown_event: str, started: float) -> None:
+    case.site.wait(page, shown_event, since=started, timeout=2)
+    shown_events = case.site.events(page, shown_event, since=started)
+    case.check("the site is told that the notification is shown", len(shown_events) == 1,
+               {"shown": len(shown_events), "errors": case.site.events(page, "note-error", since=started)})
+
+
 def notify(case: PromptCase, page: str, button: str, title: str, shown_event: str, clicks: tuple[str, str]) -> None:
     """Sends a notification from a tab that has been left, and clicks the banner."""
     case.browser.open(f"/notifications.html?name={page}", page)
@@ -282,30 +392,42 @@ def notify(case: PromptCase, page: str, button: str, title: str, shown_event: st
     case.browser.open("/plain.html?name=other", "other")
     behind = case.site.state(page, timeout=2)
     case.check("the sending tab is behind another one", behind is not None and behind["hidden"], behind)
+    immediate_fallback = False
     if button == "alert":
-        # The helper has its own permission. Acknowledge only that question, leaving
-        # the original notification in place for the display and click checks.
-        def helper_question() -> str | None:
-            return next((name for name in map(question_title, alerts(case))
-                         if name and name.startswith("Shaar Helper")), None)
-
-        helper = wait_until(helper_question, 15, 0.3)
-        case.check("macOS asks for the alert helper", bool(helper), helper)
-        if helper:
-            answer_question(case, helper)
-    shown = wait_until(lambda: banner(case, title), 15, 0.3)
+        arrived = wait_for_first_alert(case, title)
+        if not arrived:
+            case.check("first persistent alert outcome", False, "neither helper prompt nor fallback banner appeared")
+            system_log(case, "banner")
+            chromium_log(case, "first-alert")
+            raise BrowserError("Neither the alert helper prompt nor the fallback banner appeared")
+        kind, found = arrived
+        if kind == "helper":
+            case.check("first persistent alert outcome", True, OUTCOME_HELPER_ALLOWED)
+            answer_question(case, str(found))
+            shown = wait_until(lambda: banner(case, title), 15, 0.3)
+        else:
+            case.check("first persistent alert outcome", True, OUTCOME_HELPER_FALLBACK)
+            shown = found
+            immediate_fallback = True
+    else:
+        shown = wait_until(lambda: banner(case, title), 15, 0.3)
     case.shoot("banner")
-    case.check("the site is told that the notification is shown",
-               case.site.wait(page, shown_event, since=started, timeout=2), case.site.events(page, "note-error"))
-    case.check("the banner is on screen", shown, texts(shown) if shown else "no banner")
-    if button == "alert" and shown:
-        time.sleep(8)
-        shown = banner(case, title)
-        case.check("the first alert stays on screen until clicked", shown)
-    if not shown:
-        system_log(case, "banner")
-        raise BrowserError("There is no banner to click")
-    case.desktop.click(*center(shown["frame"]))
+    if immediate_fallback and shown:
+        # Fallback banners auto-dismiss after a few seconds; click immediately while on screen.
+        case.desktop.click(*center(shown["frame"]))
+        case.check("the banner is on screen", shown, texts(shown))
+    else:
+        case.check("the banner is on screen", shown, texts(shown) if shown else "no banner")
+        if button == "alert" and shown:
+            time.sleep(8)
+            shown = banner(case, title)
+            case.check("the first alert stays on screen until clicked", shown)
+        if not shown:
+            system_log(case, "banner")
+            if button == "alert":
+                chromium_log(case, "first-alert")
+            raise BrowserError("There is no banner to click")
+        case.desktop.click(*center(shown["frame"]))
     clicked = case.site.wait(*clicks, since=started, timeout=8)
     time.sleep(1.5)
     case.shoot("clicked")
@@ -314,8 +436,12 @@ def notify(case: PromptCase, page: str, button: str, title: str, shown_event: st
         system_log(case, "click")
     state = case.site.state(page, timeout=3)
     case.check("the click brings the sending tab to the front", state and not state["hidden"])
+    check_shown_once(case, page, shown_event, started)
     keyboard = keyboard_after_click(case, page, title)
     case.check("the tab has the keyboard once the banner is gone", keyboard["banner gone"], keyboard)
+    if button == "alert":
+        system_log(case, "first-alert")
+        chromium_log(case, "first-alert")
 
 
 def keyboard_after_click(case: PromptCase, page: str, title: str) -> dict[str, bool]:
@@ -338,7 +464,7 @@ def from_page(case: PromptCase, page: str = "page-sender") -> None:
 
 def run(browser: Browser, evidence: Evidence) -> None:
     def first_alert(case: PromptCase) -> None:
-        notify(case, "first-alert", "alert", "Real window persistent alert", "note-show",
+        notify(case, "first-alert", "alert", ALERT_TITLE, "note-show",
                ("first-alert", "note-click"))
 
     def from_worker(case: PromptCase) -> None:

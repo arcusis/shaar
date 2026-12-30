@@ -46,5 +46,143 @@ class NotificationControlTests(unittest.TestCase):
                 self.assertEqual(case.save.call_args.args[1]["sent"], sent)
 
 
+
+class FirstPersistentAlertTests(unittest.TestCase):
+    def make_case(self, shown_events=None):
+        case = mock.Mock()
+        case.click_page.return_value = 10.0
+        case.site.state.side_effect = [{"hidden": True}, {"hidden": False}]
+        case.site.wait.return_value = {"event": "note-click"}
+        shown = [{"event": "note-show"}] if shown_events is None else shown_events
+        case.site.events.side_effect = lambda page, event, since=0: shown if event == "note-show" else []
+        return case
+
+    def test_helper_asked_person_allows(self):
+        case = self.make_case()
+        banner_node = {"frame": {"x": 1000, "y": 40, "width": 320, "height": 80}, "title": notifications.ALERT_TITLE}
+        sleep_calls = []
+        fakes = {
+            "wait_for_first_alert": lambda *_: ("helper", "Shaar"),
+            "answer_question": mock.Mock(),
+            "banner": lambda *_: banner_node,
+            "wait_until": lambda condition, *_: condition(),
+            "keyboard_after_click": lambda *_: {"banner gone": True},
+            "system_log": mock.Mock(),
+            "chromium_log": mock.Mock(),
+        }
+        with mock.patch.multiple(notifications, **fakes), mock.patch.object(notifications.time, "sleep", sleep_calls.append):
+            notifications.notify(case, "first-alert", "alert", notifications.ALERT_TITLE,
+                                 "note-show", ("first-alert", "note-click"))
+        fakes["answer_question"].assert_called_once_with(case, "Shaar")
+        self.assertIn(8, sleep_calls)
+        case.check.assert_any_call("first persistent alert outcome", True, notifications.OUTCOME_HELPER_ALLOWED)
+        case.check.assert_any_call("the site is told that the notification is shown", True, {"shown": 1, "errors": []})
+        fakes["chromium_log"].assert_called_once_with(case, "first-alert")
+
+    def test_helper_rejected_fallback_clicks_immediately_without_sleep(self):
+        case = self.make_case()
+        banner_node = {"frame": {"x": 1000, "y": 40, "width": 320, "height": 80}, "title": notifications.ALERT_TITLE}
+        sleep_calls = []
+        fakes = {
+            "wait_for_first_alert": lambda *_: ("banner", banner_node),
+            "answer_question": mock.Mock(),
+            "keyboard_after_click": lambda *_: {"banner gone": True},
+            "system_log": mock.Mock(),
+            "chromium_log": mock.Mock(),
+        }
+        with mock.patch.multiple(notifications, **fakes), mock.patch.object(notifications.time, "sleep", sleep_calls.append):
+            notifications.notify(case, "first-alert", "alert", notifications.ALERT_TITLE,
+                                 "note-show", ("first-alert", "note-click"))
+        fakes["answer_question"].assert_not_called()
+        self.assertNotIn(8, sleep_calls)
+        case.desktop.click.assert_called_once_with(1160.0, 80.0)
+        case.check.assert_any_call("first persistent alert outcome", True, notifications.OUTCOME_HELPER_FALLBACK)
+        case.check.assert_any_call("the site is told that the notification is shown", True, {"shown": 1, "errors": []})
+        fakes["chromium_log"].assert_called_once_with(case, "first-alert")
+
+    def test_neither_helper_nor_banner_fails(self):
+        case = self.make_case()
+        fakes = {
+            "wait_for_first_alert": lambda *_: None,
+            "system_log": mock.Mock(),
+            "chromium_log": mock.Mock(),
+        }
+        with mock.patch.multiple(notifications, **fakes), self.assertRaises(notifications.BrowserError):
+            notifications.notify(case, "first-alert", "alert", notifications.ALERT_TITLE,
+                                 "note-show", ("first-alert", "note-click"))
+        case.check.assert_any_call("first persistent alert outcome", False,
+                                   "neither helper prompt nor fallback banner appeared")
+        fakes["chromium_log"].assert_called_once_with(case, "first-alert")
+
+    def test_double_shown_event_fails(self):
+        case = self.make_case(shown_events=[{"event": "note-show"}, {"event": "note-show"}])
+        banner_node = {"frame": {"x": 1000, "y": 40, "width": 320, "height": 80}, "title": notifications.ALERT_TITLE}
+        fakes = {
+            "wait_for_first_alert": lambda *_: ("banner", banner_node),
+            "keyboard_after_click": lambda *_: {"banner gone": True},
+            "system_log": mock.Mock(),
+            "chromium_log": mock.Mock(),
+        }
+        with mock.patch.multiple(notifications, **fakes), mock.patch.object(notifications.time, "sleep"):
+            notifications.notify(case, "first-alert", "alert", notifications.ALERT_TITLE,
+                                 "note-show", ("first-alert", "note-click"))
+        case.check.assert_any_call("the site is told that the notification is shown", False,
+                                   {"shown": 2, "errors": []})
+
+
+class TipsAndLogCaptureTests(unittest.TestCase):
+    def test_dismiss_tips_banners_closes_tips_and_keeps_shaar_prompt(self):
+        tips = {"frame": {"x": 1000, "y": 30, "width": 340, "height": 70}, "title": "Tips", "label": "Welcome to macOS"}
+        shaar = {"frame": {"x": 1000, "y": 110, "width": 340, "height": 70}, "title": "“Shaar” Notifications"}
+        case = mock.Mock()
+        with mock.patch.object(notifications, "alerts", side_effect=[[tips, shaar], [shaar]]),                 mock.patch.object(notifications, "menu_item", return_value=None),                 mock.patch.object(notifications.time, "sleep"):
+            dismissed = notifications.dismiss_tips_banners(case)
+        self.assertEqual(dismissed, 1)
+        case.desktop.click.assert_called_once_with(1003, 35)
+
+    def test_chromium_log_extracts_status_before_and_after(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stderr_file = folder / "shaar-stderr.log"
+        line = ("WARNING:mac_notification_service_un.mm(895)] "
+                "UNUserNotificationCenter requestAuthorization failed: "
+                "status_before=0 status_after=0 domain=UNErrorDomain code=1")
+        stderr_file.write_text(f"startup ok\n{line}\n", encoding="utf-8")
+        case = mock.Mock()
+        case.browser.stderr_log = stderr_file
+        case.browser.data_directories.return_value = [folder]
+        notifications.chromium_log(case, "first-alert")
+        saved_name, payload = case.save.call_args.args
+        self.assertEqual(saved_name, "first-alert-chromium-log.json")
+        self.assertEqual(payload["notification_lines"], [line])
+        self.assertEqual(payload["stderr_tail"], ["startup ok", line])
+
+    def test_refused_alert_helper_clicks_dont_allow_and_second_alert_is_silent(self):
+        from scenarios import notifications_refused as refused
+        case = mock.Mock()
+        case.site.origin = "http://127.0.0.1:8000"
+        case.click_page.side_effect = [10.0, 30.0]
+        case.site.events.return_value = []
+        case.desktop.windows.return_value = []
+        fakes = {
+            "wait_for_unwanted_alert_activity": mock.Mock(side_effect=[("helper", "Shaar"), None, None]),
+            "answer_question": mock.Mock(),
+            "close_alerts": mock.Mock(),
+            "banner": mock.Mock(return_value=None),
+            "helper_question": mock.Mock(return_value=None),
+            "system_log": mock.Mock(),
+            "chromium_log": mock.Mock(),
+        }
+        with mock.patch.multiple(refused, **fakes):
+            refused.refused_alerts_open_no_settings(case)
+        fakes["answer_question"].assert_called_once_with(case, "Shaar", "Don’t Allow")
+        case.check.assert_any_call("first refused alert outcome", True, notifications.OUTCOME_HELPER_REFUSED)
+        case.check.assert_any_call("first refused alert shows no banner", True)
+        case.check.assert_any_call("first refused alert does not tell the site it was shown", True, [])
+        case.check.assert_any_call("second refused alert asks macOS no more", True, None)
+        case.check.assert_any_call("second refused alert shows no banner", True)
+        case.check.assert_any_call("second refused alert does not tell the site it was shown", True, [])
+        case.check.assert_any_call("System Settings stays closed when a refused site sends alerts twice", True)
+        fakes["chromium_log"].assert_called_once_with(case, "refused-alerts")
+
 if __name__ == "__main__":
     unittest.main()

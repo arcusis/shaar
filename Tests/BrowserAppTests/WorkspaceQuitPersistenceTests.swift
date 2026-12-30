@@ -819,7 +819,7 @@ struct WorkspaceQuitPersistenceTests {
     fixture.host.perform(.newWindow)
     let restoredViaCmdN = try #require(
       fixture.host.contexts.values.first { $0.id != popupWindow.id })
-    let cmdNURLs = restoredViaCmdN.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    let cmdNURLs = restoredViaCmdN.store.session.spaces.flatMap(\.tabs).map(\.url.absoluteString)
     #expect(cmdNURLs.contains("https://example.com/main-49"))
 
     // Close the regular window again, then close the popup, then reopen via Dock.
@@ -829,7 +829,7 @@ struct WorkspaceQuitPersistenceTests {
 
     _ = fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
     let restoredViaDock = try #require(fixture.host.contexts.values.first)
-    let dockURLs = restoredViaDock.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    let dockURLs = restoredViaDock.store.session.spaces.flatMap(\.tabs).map(\.url.absoluteString)
     #expect(dockURLs.contains("https://example.com/main-1"))
     #expect(dockURLs.contains("https://example.com/main-49"))
     #expect(!dockURLs.contains("https://accounts.example.com/signin"))

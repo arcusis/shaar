@@ -327,19 +327,18 @@
       dialog.answer(isAccepted, input)
     }
   }
-#endif
-
-extension AgentRequest {
-  /// Whether this command sends input or executes script in the page (as opposed to read-only
-  /// commands like snapshot, text, screenshot, wait, console, or network).
-  var isPageInput: Bool {
-    switch method {
-    case .click, .fill, .type, .press, .choose, .drag, .hover, .scroll, .upload, .eval, .dialog:
-      return true
-    case .text:
-      return text("webmcp") == "call"
-    default:
-      return false
+  extension AgentRequest {
+    /// Whether this command sends input or executes script in the page (as opposed to read-only
+    /// commands like snapshot, text, screenshot, wait, console, or network).
+    var isPageInput: Bool {
+      switch method {
+      case .click, .fill, .type, .press, .choose, .drag, .hover, .scroll, .upload, .eval, .dialog:
+        return true
+      case .text:
+        return text("webmcp") == "call"
+      default:
+        return false
+      }
     }
   }
-}
+#endif

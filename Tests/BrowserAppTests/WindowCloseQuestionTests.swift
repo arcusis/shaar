@@ -849,17 +849,17 @@ struct WindowCloseQuestionTests {
     #expect(fixture.window.isShown)
   }
 
-  /// A window that nobody sees must not get what the user opens next.
-  @Test func theDockOpensANewWindowWhileTheLastOneCloses() async throws {
+  /// Clicking the Dock while the last regular window is closing off-screen brings it back with all
+  /// its tabs instead of opening an empty window (#4638).
+  @Test func theDockBringsBackTheLastWindowWhileItCloses() async throws {
     let fixture = try await Fixture(pages: 2)
     defer { fixture.cleanUp() }
     await fixture.closeWithSlowPagesBehind([fixture.tabs[0]])
     #expect(!fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false))
-    #expect(fixture.host.contexts.count == 2)
-    #expect(!fixture.window.isShown)
-    let other = try #require(
-      fixture.host.contexts.values.first { $0.id != fixture.context.id }?.window as? UnseenWindow)
-    #expect(other.isShown)
+    #expect(fixture.host.contexts.count == 1)
+    #expect(fixture.window.isShown)
+    #expect(Set(fixture.tabs).isSubset(of: fixture.sessionTabs))
+    #expect(!fixture.runtime.closedWindows.contains(fixture.context.nativeID))
   }
 
   @Test func aMiniWindowBringsBackTheWindowItsPageMovesTo() async throws {

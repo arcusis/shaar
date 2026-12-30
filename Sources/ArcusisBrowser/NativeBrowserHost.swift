@@ -170,6 +170,9 @@ final class NativeBrowserHost:
   private var appClosingWindows: Set<UUID> = []
   /// Windows opened by AI agents; they must not consume or overwrite the user's closed windows.
   private var agentOpenedWindows: Set<UUID> = []
+  /// Closing windows whose tabs were already restored synchronously because `canComeBack` was
+  /// already false when the user reopened Shaar.
+  private var alreadyRestoredClosingWindows: Set<UUID> = []
   private(set) var menu: NSMenu?
   private lazy var aboutWindow = AboutWindow()
 
@@ -395,6 +398,18 @@ final class NativeBrowserHost:
     guard let last = leaving.max(by: { $0.since < $1.since }) else { return nil }
     if let closed = workspace.lastClosedAt, closed > last.since { return nil }
     return last.context
+  }
+
+  /// A non-agent regular window that has already left the screen and whose last page is finishing
+  /// close (`canComeBack == false`), so it cannot come back live but still holds its tabs in the
+  /// workspace until `closed(_:quitting:)` runs.
+  private var finishingClosingContext: NativeBrowserContext? {
+    let finishing = contexts.values.filter {
+      $0.engine.hasLeftScreen && !$0.engine.canComeBack && !agentOpenedWindows.contains($0.id)
+    }.compactMap { context in
+      context.engine.offScreen.since.map { (context: context, since: $0) }
+    }
+    return finishing.max(by: { $0.since < $1.since })?.context
   }
 
   private var canReopenWindow: Bool { leavingContext != nil || lastClosedWindowSnapshot != nil }
@@ -1131,9 +1146,19 @@ final class NativeBrowserHost:
   /// using crash-safe ordering: flush workspace.json -> pop last-closed-window -> clean archive.
   @discardableResult
   private func restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: Bool) throws -> UUID? {
-    if !onlyIfWasLastRegularWindow, let leavingContext {
+    if let leavingContext {
       leavingContext.engine.bringWindowBack()
       return leavingContext.id
+    }
+    if let closing = finishingClosingContext,
+      let snapshot = workspace.workspace.window(closing.id)?.withoutTemporaryTabs(),
+      !snapshot.tabsOfItsOwn.isEmpty
+    {
+      try workspace.removeWindow(closing.id)
+      alreadyRestoredClosingWindows.insert(closing.id)
+      let id = try restoreWindow(snapshot, removeFromArchive: false)
+      workspace.persistSnapshot()
+      return id
     }
     let candidate =
       onlyIfWasLastRegularWindow
@@ -2351,13 +2376,14 @@ final class NativeBrowserHost:
     guard let context = contexts.removeValue(forKey: id) else { return }
     appClosingWindows.remove(id)
     let wasAgentWindow = agentOpenedWindows.remove(id) != nil
+    let wasAlreadyRestored = alreadyRestoredClosingWindows.remove(id) != nil
     let wasEngineRequested = engineRequestedWindows.remove(context.nativeID) != nil
     let wasAuthoredPopup = authoredPopupWindows.remove(context.nativeID) != nil
     stopObserving(context)
     saveGeometry(context)
     // For the user a window that left the screen is closed, also when the app quits before its last
     // page has ended.
-    if !quitting || context.engine.hasLeftScreen {
+    if !wasAlreadyRestored, !quitting || context.engine.hasLeftScreen {
       context.store.save()
       let snapshot = workspace.workspace.window(id)?.withoutTemporaryTabs()
       if let snapshot, !wasAgentWindow,

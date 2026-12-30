@@ -288,10 +288,48 @@ def restart_and_crash_recovery(steps: Steps) -> None:
                     has_all_pages(restored, ("crash-a", "crash-b", "crash-c")), restored)
 
 
+def close_slow_window_and_reopen_fast(steps: Steps) -> None:
+    """Close last window while a page ends slowly (~400ms), then click Dock and open a link within 200ms."""
+    browser = steps.browser
+    ensure_work_tabs(steps)
+    browser.open("/leave.html?name=slow-dock&wait=400", "slow-dock")
+    steps.click_page("slow-dock", "draft")
+    time.sleep(0.5)
+
+    # Close and click Dock within 200ms while the closing page is still ending off-screen.
+    steps.desktop.key("w", "cmd+shift")
+    time.sleep(0.15)
+    click_own_dock_icon(steps)
+    wait_for_regular_window(steps)
+    steps.shoot("after-fast-dock-reopen")
+    shown_dock = tabs(browser)
+    steps.check("fast Dock reopen within 200ms keeps all tabs of the closing window",
+                has_all_pages(shown_dock, ("work-a", "work-b")), shown_dock)
+
+    # Repeat with an external link from another app within 200ms of closing the last window.
+    ensure_work_tabs(steps)
+    browser.open("/leave.html?name=slow-link&wait=400", "slow-link")
+    steps.click_page("slow-link", "draft")
+    time.sleep(0.5)
+    steps.desktop.key("w", "cmd+shift")
+    time.sleep(0.15)
+    started = open_link(steps, "fast-external")
+    loaded = bool(browser.site.wait("fast-external", "load", since=started, timeout=20))
+    time.sleep(2)
+    close_mini_windows(steps)
+    wait_for_regular_window(steps)
+    steps.shoot("after-fast-external-link")
+    shown_link = tabs(browser)
+    steps.check("fast external link loads while last window was closing", loaded)
+    steps.check("fast external link within 200ms keeps all tabs of the closing window",
+                has_all_pages(shown_link, ("work-a", "work-b")), shown_link)
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     steps = Steps(browser, evidence, "last window tabs")
     with typing_again(steps):
         reopen_via_dock(Steps(browser, evidence, "reopen via Dock"))
+        close_slow_window_and_reopen_fast(Steps(browser, evidence, "fast reopen while closing"))
         quit_and_start_after_close(Steps(browser, evidence, "quit and start"))
         external_link_after_close(Steps(browser, evidence, "external link"))
         empty_window_does_not_wipe_saved(Steps(browser, evidence, "empty window guard"))

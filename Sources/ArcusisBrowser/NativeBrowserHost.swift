@@ -377,9 +377,13 @@ final class NativeBrowserHost:
     contexts.values.filter { !$0.engine.hasLeftScreen }
   }
 
-  /// Regular windows opened by the user (excluding background agent windows).
+  /// Regular windows opened by the user (excluding background agent windows and popups).
   private var humanOpenContexts: [NativeBrowserContext] {
-    openContexts.filter { !agentOpenedWindows.contains($0.id) }
+    openContexts.filter {
+      !agentOpenedWindows.contains($0.id)
+        && !engineRequestedWindows.contains($0.nativeID)
+        && !authoredPopupWindows.contains($0.nativeID)
+    }
   }
 
   /// The window in use, or the one used last.
@@ -1908,7 +1912,9 @@ final class NativeBrowserHost:
   /// Private and Mini windows live outside contexts. Never use the key window as a fallback.
   private func regularWindowForOpen() -> NativeBrowserContext? {
     if let existing = activeContext, !existing.engine.isClosed,
-      !agentOpenedWindows.contains(existing.id)
+      !agentOpenedWindows.contains(existing.id),
+      !engineRequestedWindows.contains(existing.nativeID),
+      !authoredPopupWindows.contains(existing.nativeID)
     {
       return existing
     }

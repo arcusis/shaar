@@ -770,7 +770,7 @@ struct WorkspaceQuitPersistenceTests {
     let closing = try #require(fixture.host.contexts.values.first)
     closing.store.perform(.open(URL(string: "https://example.com/must-not-lose")!))
 
-    // Put the window in finishingClosingContext state (hasLeftScreen == true, canComeBack == false).
+    // Put the window in finishingClosingContext state (hasLeftScreen, !canComeBack).
     closing.engine.offScreen.since = .now
     closing.engine.liveTabs.removeAll()
     #expect(closing.engine.hasLeftScreen && !closing.engine.canComeBack)
@@ -794,6 +794,45 @@ struct WorkspaceQuitPersistenceTests {
     // When the original closing window finishes teardown, the preserved record stays intact.
     fixture.runtime.onWindowClosed?(closing.nativeID, false)
     #expect(fixture.workspace.lastClosedRegularWindowForAutoRestore != nil)
+  }
+
+  @Test func mainWindowClosedWhilePopupStaysOpenRestoresOnNewWindowAndDockAfterPopupCloses()
+    throws
+  {
+    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    defer { fixture.cleanUp() }
+    let ordered = Array(fixture.host.contexts.values)
+    let mainWindow = ordered[0]
+    let popupWindow = ordered[1]
+
+    for index in 1...49 {
+      mainWindow.store.perform(.open(URL(string: "https://example.com/main-\(index)")!))
+    }
+    popupWindow.store.perform(.open(URL(string: "https://accounts.example.com/signin")!))
+    fixture.host.engineRequestedWindows.insert(popupWindow.nativeID)
+
+    // Close the 49-tab main window while the sign-in popup is still open.
+    fixture.runtime.onWindowClosed?(mainWindow.nativeID, false)
+    #expect(fixture.workspace.lastClosedRegularWindowForAutoRestore != nil)
+
+    // Command-N while only the popup is open must restore the 49-tab regular window.
+    fixture.host.perform(.newWindow)
+    let restoredViaCmdN = try #require(
+      fixture.host.contexts.values.first { $0.id != popupWindow.id })
+    let cmdNURLs = restoredViaCmdN.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    #expect(cmdNURLs.contains("https://example.com/main-49"))
+
+    // Close the regular window again, then close the popup, then reopen via Dock.
+    fixture.runtime.onWindowClosed?(restoredViaCmdN.nativeID, false)
+    fixture.runtime.onWindowClosed?(popupWindow.nativeID, false)
+    #expect(fixture.host.contexts.isEmpty)
+
+    _ = fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+    let restoredViaDock = try #require(fixture.host.contexts.values.first)
+    let dockURLs = restoredViaDock.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    #expect(dockURLs.contains("https://example.com/main-1"))
+    #expect(dockURLs.contains("https://example.com/main-49"))
+    #expect(!dockURLs.contains("https://accounts.example.com/signin"))
   }
 }
 

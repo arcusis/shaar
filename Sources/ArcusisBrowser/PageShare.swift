@@ -39,6 +39,20 @@ struct PageShare {
     let y = content.isFlipped ? bounds.minY : bounds.maxY - 1
     return (content, NSRect(x: bounds.midX, y: y, width: 1, height: 1))
   }
+
+  /// True when "Share Page…" should open the Share popover on the toolbar button instead of the
+  /// Apple sharing menu: the tab is the selected one and the toolbar Share button is on screen.
+  @MainActor
+  static func shouldOpenSharePanel(
+    tabID: UUID?, selectedTabID: UUID?, control: NSView?, menuWindow: NSWindow?
+  ) -> Bool {
+    guard tabID == nil || tabID == selectedTabID else { return false }
+    guard let control, let window = control.window,
+      menuWindow == nil || window === menuWindow,
+      !control.isHiddenOrHasHiddenAncestor
+    else { return false }
+    return !control.bounds.intersection(control.visibleRect).isEmpty
+  }
 }
 
 extension BrowserStore {
@@ -55,6 +69,24 @@ extension BrowserStore {
 
   func sharePage(tabID: UUID? = nil, from source: WebShareAnchor? = nil, in owner: NSWindow? = nil)
   {
+    guard pageShare(tabID: tabID) != nil else { return }
+    if PageShare.shouldOpenSharePanel(
+      tabID: tabID, selectedTabID: session.selectedPage?.tab.id,
+      control: pageShareAnchor.view, menuWindow: owner),
+      let window = pageShareAnchor.view?.window,
+      window.isVisible, !window.isMiniaturized, window.attachedSheet == nil,
+      let openPanel = pageShareAnchor.openPanel
+    {
+      pageShareAnchor.cancel()
+      openPanel()
+      return
+    }
+    sharePageWithSystemPicker(tabID: tabID, from: source, in: owner)
+  }
+
+  func sharePageWithSystemPicker(
+    tabID: UUID? = nil, from source: WebShareAnchor? = nil, in owner: NSWindow? = nil
+  ) {
     let anchor = source ?? pageShareAnchor
     guard let page = pageShare(tabID: tabID),
       let placement = PageShare.placement(at: anchor.view, menuWindow: owner),

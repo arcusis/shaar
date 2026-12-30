@@ -15,7 +15,8 @@ struct SharePanelTests {
     let tracked = try #require(
       URL(string: "https://northwind.example/handbook/typography?utm_source=feed&fbclid=abc&page=2")
     )
-    let trackedModel = SharePanelModel(rawURL: tracked, title: "Typography Guide")
+    let trackedModel = try #require(
+      SharePanelModel(tab: BrowserTab(url: tracked, title: "Typography Guide")))
     #expect(trackedModel.wasCleaned)
     #expect(
       trackedModel.cleanedURL.absoluteString
@@ -23,7 +24,8 @@ struct SharePanelTests {
     #expect(trackedModel.displayURL == "northwind.example/handbook/typography?page=2")
 
     let clean = try #require(URL(string: "https://northwind.example/handbook/typography?page=2"))
-    let cleanModel = SharePanelModel(rawURL: clean, title: "Typography Guide")
+    let cleanModel = try #require(
+      SharePanelModel(tab: BrowserTab(url: clean, title: "Typography Guide")))
     #expect(!cleanModel.wasCleaned)
     #expect(cleanModel.cleanedURL == clean)
     #expect(cleanModel.displayURL == "northwind.example/handbook/typography?page=2")
@@ -52,7 +54,7 @@ struct SharePanelTests {
     let pasteboard = NSPasteboard.withUniqueName()
     defer { pasteboard.releaseGlobally() }
 
-    let model = SharePanelModel(rawURL: raw, title: "Example Post")
+    let model = try #require(SharePanelModel(tab: BrowserTab(url: raw, title: "Example Post")))
     var copied = false
     let actions = SharePanelActions(
       copyLink: {
@@ -78,14 +80,14 @@ struct SharePanelTests {
     #expect(ShareQuickTarget.allCases == [.airDrop, .mail, .messages, .notes])
 
     let url = try #require(URL(string: "https://northwind.example/guide?utm_source=x"))
-    let model = SharePanelModel(rawURL: url, title: "מדריך")
+    let model = try #require(SharePanelModel(tab: BrowserTab(url: url, title: "מדריך")))
     var moreTriggered = false
     let actions = SharePanelActions(
       copyLink: {},
       performTarget: { _ in },
       showMore: { moreTriggered = true },
       close: {},
-      resolveService: { _, _ in nil }
+      resolveService: { target, _ in Self.stubService(for: target) }
     )
 
     let ltrPage = UnseenPage(
@@ -124,6 +126,161 @@ struct SharePanelTests {
     }
   }
 
+  @Test func unavailableQuickTargetsAreOmittedCleanly() throws {
+    let url = try #require(URL(string: "https://northwind.example/guide"))
+    let model = try #require(SharePanelModel(tab: BrowserTab(url: url, title: "Guide")))
+
+    let partialActions = SharePanelActions(
+      copyLink: {},
+      performTarget: { _ in },
+      showMore: {},
+      close: {},
+      resolveService: { target, _ in
+        (target == .mail || target == .messages) ? Self.stubService(for: target) : nil
+      }
+    )
+    let partialPage = UnseenPage(
+      SharePanel(model: model, actions: partialActions),
+      size: NSSize(width: SharePanel.width, height: 320))
+    defer { partialPage.close() }
+
+    #expect(partialPage.element("share-panel-target-airdrop") == nil)
+    #expect(partialPage.element("share-panel-target-mail") != nil)
+    #expect(partialPage.element("share-panel-target-messages") != nil)
+    #expect(partialPage.element("share-panel-target-notes") == nil)
+    #expect(partialPage.element("share-panel-more") != nil)
+
+    let emptyPage = UnseenPage(
+      SharePanel(model: model, actions: noopActions()),
+      size: NSSize(width: SharePanel.width, height: 320))
+    defer { emptyPage.close() }
+
+    for target in ShareQuickTarget.allCases {
+      #expect(emptyPage.element(target.accessibilityIdentifier) == nil)
+    }
+    #expect(emptyPage.element("share-panel-copy-link") != nil)
+    #expect(emptyPage.element("share-panel-more") != nil)
+  }
+
+  @Test func sharePageMenuRoutesToSharePanelOnlyForSelectedTabWithVisibleButton() throws {
+    let store = BrowserStore()
+    let firstURL = try #require(URL(string: "https://first.example/page"))
+    let secondURL = try #require(URL(string: "https://second.example/page"))
+    store.perform(.open(firstURL))
+    let firstID = try #require(store.session.selectedPage?.tab.id)
+    store.perform(.open(secondURL))
+    let secondID = try #require(store.session.selectedPage?.tab.id)
+
+    let window = VisibleShareTestWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 240),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+
+    let buttonView = NSView(frame: NSRect(x: 20, y: 20, width: 28, height: 28))
+    window.contentView?.addSubview(buttonView)
+    store.pageShareAnchor.view = buttonView
+
+    // Selected tab + visible Share button in this window -> routes to Share panel.
+    #expect(
+      PageShare.shouldOpenSharePanel(
+        tabID: nil, selectedTabID: secondID, control: buttonView, menuWindow: window))
+    #expect(
+      PageShare.shouldOpenSharePanel(
+        tabID: secondID, selectedTabID: secondID, control: buttonView, menuWindow: window))
+
+    // Another tab (sidebar / non-selected split pane) -> keeps Apple menu.
+    #expect(
+      !PageShare.shouldOpenSharePanel(
+        tabID: firstID, selectedTabID: secondID, control: buttonView, menuWindow: window))
+
+    // Compact window (no Share button mounted) or hidden Share button -> keeps Apple menu.
+    #expect(
+      !PageShare.shouldOpenSharePanel(
+        tabID: nil, selectedTabID: secondID, control: nil, menuWindow: window))
+    buttonView.isHidden = true
+    #expect(
+      !PageShare.shouldOpenSharePanel(
+        tabID: nil, selectedTabID: secondID, control: buttonView, menuWindow: window))
+    buttonView.isHidden = false
+
+    // Different window -> keeps Apple menu.
+    let otherWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
+      styleMask: .borderless, backing: .buffered, defer: true)
+    otherWindow.isReleasedWhenClosed = false
+    defer { otherWindow.close() }
+    #expect(
+      !PageShare.shouldOpenSharePanel(
+        tabID: nil, selectedTabID: secondID, control: buttonView, menuWindow: otherWindow))
+
+    // End-to-end: store.sharePage(in:) invokes openPanel instead of system picker.
+    var openedPanelCount = 0
+    store.pageShareAnchor.openPanel = { openedPanelCount += 1 }
+    store.sharePage(in: window)
+    #expect(openedPanelCount == 1)
+    #expect(store.pageShareAnchor.picker == nil)
+  }
+
+  @Test func sharePanelClosesOnNavigationTabCloseAndHistory() throws {
+    let store = BrowserStore()
+    let firstURL = try #require(URL(string: "https://example.test/one"))
+    let secondURL = try #require(URL(string: "https://example.test/two"))
+    let thirdURL = try #require(URL(string: "https://example.test/three"))
+    store.perform(.open(firstURL))
+    store.perform(.open(secondURL))
+    let secondID = try #require(store.session.selectedPage?.tab.id)
+
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: PageWindowRuntime()), windowID: "window",
+      store: store, presentsNativePanels: false)
+    let page = UnseenPage(
+      ShareToolbarButton(store: store, engine: engine),
+      size: NSSize(width: 120, height: BrowserChromeLayout.toolbarRowHeight))
+    defer {
+      page.close()
+      engine.suspensionTask?.cancel()
+      engine.memoryPressureSource?.cancel()
+    }
+
+    func escapeMonitor() -> EscapeMonitorView? {
+      Self.findEscapeMonitor(in: page.host)
+    }
+
+    func openSharePanel() throws {
+      let button = try #require(page.element("browser.chrome.share"))
+      page.press(button) { escapeMonitor()?.isActive == true }
+      #expect(escapeMonitor()?.isActive == true)
+    }
+
+    // 1. Navigating the current tab to another URL closes the Share panel.
+    try openSharePanel()
+    _ = store.session.updateTab(secondID, url: thirdURL, title: "Three")
+    page.settle()
+    #expect(escapeMonitor()?.isActive == false)
+
+    // 2. Closing the current tab (switching to the remaining tab) closes the Share panel.
+    try openSharePanel()
+    store.closeTab(secondID)
+    page.settle()
+    #expect(escapeMonitor()?.isActive == false)
+
+    // 3. Opening History closes the Share panel.
+    try openSharePanel()
+    store.showsHistoryPage = true
+    page.settle()
+    #expect(escapeMonitor()?.isActive == false)
+
+    // 4. Closing the last tab closes the Share panel.
+    store.showsHistoryPage = false
+    page.settle()
+    let remainingID = try #require(store.session.selectedPage?.tab.id)
+    try openSharePanel()
+    store.closeTab(remainingID)
+    page.settle()
+    #expect(escapeMonitor()?.isActive == false)
+  }
+
   @Test func shareButtonSitsInRightGroupBesideSiteControlsNotAddress() throws {
     let store = BrowserStore()
     store.perform(.open(try #require(URL(string: "https://example.test/article"))))
@@ -160,4 +317,20 @@ struct SharePanelTests {
       resolveService: { _, _ in nil }
     )
   }
+
+  private static func stubService(for target: ShareQuickTarget) -> NSSharingService {
+    NSSharingService(
+      title: target.localizedTitle,
+      image: NSImage(size: NSSize(width: 16, height: 16)),
+      alternateImage: nil
+    ) {}
+  }
+
+  private static func findEscapeMonitor(in view: NSView) -> EscapeMonitorView? {
+    view as? EscapeMonitorView ?? view.subviews.lazy.compactMap(findEscapeMonitor(in:)).first
+  }
+}
+
+private final class VisibleShareTestWindow: NSWindow {
+  override var isVisible: Bool { true }
 }

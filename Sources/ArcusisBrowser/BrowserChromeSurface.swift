@@ -148,7 +148,7 @@ struct BrowserChromeSurface: View {
           // A long development URL can fill the address button. Keep both margins draggable
           // even when the text truncates, in either layout direction.
           .padding(.horizontal, titlebar == nil ? 0 : Self.edgePadding)
-          .frame(maxWidth: 460, maxHeight: .infinity)
+          .frame(maxWidth: 480, maxHeight: .infinity)
           .background { WindowDragRegion() }
           .layoutPriority(1)
         WindowDragRegion()

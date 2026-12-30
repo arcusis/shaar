@@ -6,12 +6,6 @@ import AppKit
 import BrowserCore
 import SwiftUI
 
-/// Layout variants for the Share popover. Kept lightweight so layout iteration stays cheap.
-enum SharePanelVariant: Equatable {
-  /// Variant B: Page preview, full-width Copy Link bar, 4-up quick targets, and More row.
-  case quickTargets
-}
-
 /// The 4 quick sharing targets shown in the Share panel.
 enum ShareQuickTarget: String, CaseIterable, Identifiable, Equatable {
   case airDrop = "airdrop"
@@ -84,21 +78,6 @@ struct SharePanelModel: Identifiable {
     self.wasCleaned = pageShare.url.absoluteString != tab.url.absoluteString
     self.subject = pageShare.title
     self.title = pageShare.title ?? Self.fallbackTitle(for: pageShare.url)
-    self.favicon = favicon
-  }
-
-  init(rawURL: URL, title: String?, favicon: NSImage? = nil) {
-    let cleaned = CleanLink.clean(rawURL)
-    let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let safeTitle =
-      trimmed.isEmpty || trimmed == rawURL.absoluteString || trimmed.utf8.count > 2048
-        || trimmed.rangeOfCharacter(from: .controlCharacters.union(.newlines)) != nil
-      ? nil : trimmed
-    self.rawURL = rawURL
-    self.cleanedURL = cleaned
-    self.wasCleaned = cleaned.absoluteString != rawURL.absoluteString
-    self.subject = safeTitle
-    self.title = safeTitle ?? Self.fallbackTitle(for: cleaned)
     self.favicon = favicon
   }
 
@@ -189,7 +168,7 @@ struct ShareToolbarButton: View {
           showMore: {
             self.opened = nil
             Task { @MainActor in
-              store.sharePage()
+              store.sharePageWithSystemPicker()
             }
           },
           close: {
@@ -200,7 +179,10 @@ struct ShareToolbarButton: View {
       )
       .shellLocalization()
     }
+    .onAppear { store.pageShareAnchor.openPanel = { open() } }
+    .onDisappear { store.pageShareAnchor.openPanel = nil }
     .closesSiteControls(of: store, isOpen: opened != nil) { opened = nil }
+    .onChange(of: store.pageShare() == nil) { if $1 { opened = nil } }
   }
 
   private func open() {
@@ -226,27 +208,36 @@ struct ShareToolbarButton: View {
   }
 }
 
-/// Variant B Share popover: page preview, Copy Link bar with conditional Clean badge,
-/// 4-up quick targets (AirDrop, Mail, Messages, Notes), and More… system sharing picker.
+/// Share popover: page preview, Copy Link bar with conditional Clean badge,
+/// available quick targets (AirDrop, Mail, Messages, Notes), and More… system sharing picker.
 struct SharePanel: View {
   static let width: CGFloat = 320
   static let copyLinkShortcut = "⇧⌘C"
 
   let model: SharePanelModel
   let actions: SharePanelActions
-  var variant: SharePanelVariant = .quickTargets
   var maxHeight: CGFloat = .infinity
 
   @Environment(\.colorScheme) private var colorScheme
   @State private var copyHovered = false
 
+  private var availableTargets: [(target: ShareQuickTarget, service: NSSharingService)] {
+    ShareQuickTarget.allCases.compactMap { target in
+      guard let service = actions.resolveService(target, model.sharingItems) else { return nil }
+      return (target, service)
+    }
+  }
+
   var body: some View {
+    let targets = availableTargets
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         header
         copyLinkBar
-        Divider()
-        quickTargetsSection
+        if !targets.isEmpty {
+          Divider()
+          quickTargetsSection(targets)
+        }
         Divider()
         moreRow
       }
@@ -367,21 +358,21 @@ struct SharePanel: View {
     )
   }
 
-  private var quickTargetsSection: some View {
+  private func quickTargetsSection(
+    _ targets: [(target: ShareQuickTarget, service: NSSharingService)]
+  ) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       ShellL10n.text("Share via")
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
         .accessibilityAddTraits(.isHeader)
       HStack(spacing: 6) {
-        ForEach(ShareQuickTarget.allCases) { target in
-          let service = actions.resolveService(target, model.sharingItems)
+        ForEach(targets, id: \.target) { entry in
           ShareQuickTargetTile(
-            target: target,
-            serviceImage: service?.image,
-            isAvailable: service != nil
+            target: entry.target,
+            serviceImage: entry.service.image
           ) {
-            actions.performTarget(target)
+            actions.performTarget(entry.target)
           }
         }
       }
@@ -422,19 +413,10 @@ struct SharePanel: View {
 
   @MainActor
   static func resolveService(for target: ShareQuickTarget, items: [Any]) -> NSSharingService? {
-    let candidates: [NSSharingService.Name] =
-      target == .notes
-      ? [
-        target.serviceName,
-        NSSharingService.Name(rawValue: "com.apple.notes.SharingExtension"),
-      ]
-      : [target.serviceName]
-    for name in candidates {
-      if let service = NSSharingService(named: name), service.canPerform(withItems: items) {
-        return service
-      }
-    }
-    return nil
+    guard let service = NSSharingService(named: target.serviceName),
+      service.canPerform(withItems: items)
+    else { return nil }
+    return service
   }
 
   @MainActor
@@ -456,7 +438,6 @@ struct SharePanel: View {
 private struct ShareQuickTargetTile: View {
   let target: ShareQuickTarget
   let serviceImage: NSImage?
-  let isAvailable: Bool
   let action: () -> Void
   @State private var isHovered = false
 
@@ -475,20 +456,18 @@ private struct ShareQuickTargetTile: View {
       .padding(.horizontal, 4)
       .background(
         RoundedRectangle(cornerRadius: 10, style: .continuous)
-          .fill(Color.primary.opacity(isHovered && isAvailable ? 0.08 : 0))
+          .fill(Color.primary.opacity(isHovered ? 0.08 : 0))
       )
       .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
     .buttonStyle(.plain)
-    .disabled(!isAvailable)
-    .opacity(isAvailable ? 1 : 0.45)
     .onHover { isHovered = $0 }
     .accessibilityLabel(target.localizedTitle)
     .accessibilityIdentifier(target.accessibilityIdentifier)
   }
 
   @ViewBuilder private var icon: some View {
-    if let serviceImage {
+    if let serviceImage, serviceImage.size.width > 0, serviceImage.size.height > 0 {
       Image(nsImage: serviceImage)
         .resizable()
         .interpolation(.high)

@@ -76,6 +76,9 @@ on:
       max_parallel:
         type: number
         default: 256
+      check_coverage:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -162,7 +165,7 @@ jobs:
         if: always() && steps.withhold.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: real-window-${{ matrix.build }}-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: real-window-${{ matrix.build }}-${{ matrix.shard.name }}-${{ needs.select.outputs.runner }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/real-window/
           if-no-files-found: error
           retention-days: 30
@@ -182,7 +185,7 @@ jobs:
       - name: Download shard artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: real-window-*
+          pattern: real-window-*-${{ needs.select.outputs.runner }}-${{ github.run_id }}-*
           path: build/real-window-artifacts
       - name: Verify merged shard results and known failures
         env:
@@ -192,6 +195,7 @@ jobs:
           TEST_JOBS: ${{ needs.test.result }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           RELEASE: ${{ inputs.release }}
+          RUNNER: ${{ needs.select.outputs.runner }}
         run: >
           python3 scripts/real_window/verify_shards.py
           --artifacts build/real-window-artifacts
@@ -201,12 +205,18 @@ jobs:
           --test-jobs "$TEST_JOBS"
           --candidate-run "$CANDIDATE_RUN"
           --release "$RELEASE"
+          --runner "$RUNNER"
           --output build/real-window-result.json
+      - name: Check coverage of untested checks
+        if: ${{ !cancelled() && inputs.check_coverage && needs.select.outputs.full_run == 'true' }}
+        env:
+          RUNNER: ${{ needs.select.outputs.runner }}
+        run: python3 scripts/real_window/release_gate.py coverage --result build/real-window-result.json --runner "$RUNNER"
       - name: Upload the result for the release
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: verified-real-window-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ inputs.check_coverage && format('verified-real-window-{0}-{1}-{2}', needs.select.outputs.runner, github.run_id, github.run_attempt) || format('verified-real-window-{0}-{1}', github.run_id, github.run_attempt) }}
           path: build/real-window-result.json
           if-no-files-found: error
           retention-days: 30

@@ -47,6 +47,70 @@ struct TabSuspensionTests {
     #expect(store.sleepingTabIDs == [performance.id, local.id])
   }
 
+  @Test func developmentModePreferenceControlsWhetherLocalPagesStayAwake() throws {
+    let active = BrowserTab(url: URL(string: "https://active.example")!)
+    let local = BrowserTab(url: URL(string: "http://localhost:5173/app")!)
+    let frontend = BrowserTab(url: URL(string: "devtools://devtools/bundled/node_app.html")!)
+
+    let enabled = SleepingTabScheduler.Debugging(
+      inspector: false, tools: false, agent: false, developmentModeEnabled: true)
+    let disabled = SleepingTabScheduler.Debugging(
+      inspector: false, tools: false, agent: false, developmentModeEnabled: false)
+    #expect(enabled.keepsAwake(local))
+    #expect(!disabled.keepsAwake(local))
+    #expect(disabled.keepsAwake(frontend))
+    #expect(
+      SleepingTabScheduler.Debugging(
+        inspector: true, tools: false, agent: false, developmentModeEnabled: false
+      ).keepsAwake(local))
+
+    let profile = BrowserProfile(name: "Development mode sleep test")
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Test", symbol: "globe", tint: .ocean,
+      tabs: [active, local, frontend], selectedTabID: active.id)
+    let store = BrowserStore(
+      session: try BrowserSession(
+        profiles: [profile], spaces: [space], selectedSpaceID: space.id))
+    let liveTabs: Set<UUID> = [active.id, local.id, frontend.id]
+
+    func runSleep(developmentModeEnabled: Bool) -> [UUID] {
+      let candidates = SleepingTabScheduler.candidates(
+        in: store, liveTabs: liveTabs, isPlaying: { _ in false }, isCapturing: { _ in false },
+        debugging: { _ in
+          .init(
+            inspector: false, tools: false, agent: false,
+            developmentModeEnabled: developmentModeEnabled)
+        },
+        profileIsDownloading: { _ in false })
+      let scheduler = SleepingTabScheduler()
+      scheduler.capability = .capable
+      scheduler.policy = {
+        SleepingTabsPolicy(enabled: true, timeout: 5 * 60, neverSleepHosts: [])
+      }
+      var slept: [UUID] = []
+      let start = Date(timeIntervalSince1970: 1_800_000_000)
+      let probe: @MainActor (UUID, @MainActor (Bool) -> Void) -> Void = { _, done in done(true) }
+      let evaluate: @MainActor (UUID, @MainActor (String?) -> Void) -> Void = { _, done in
+        done("{\"edited\":false}")
+      }
+      let sleep: @MainActor (UUID, String, @MainActor (Bool) -> Void) -> Void = { id, _, done in
+        slept.append(id)
+        done(true)
+      }
+      let fresh: @MainActor () -> [SleepingTabScheduler.Candidate] = { candidates }
+      scheduler.consider(
+        candidates, now: start, sleeping: [], urgent: false, probe: probe, evaluate: evaluate,
+        sleep: sleep, fresh: fresh, onSlept: { _ in })
+      scheduler.consider(
+        candidates, now: start.addingTimeInterval(5 * 60 + 1), sleeping: [], urgent: false,
+        probe: probe, evaluate: evaluate, sleep: sleep, fresh: fresh, onSlept: { _ in })
+      return slept
+    }
+
+    #expect(runSleep(developmentModeEnabled: true).isEmpty)
+    #expect(runSleep(developmentModeEnabled: false) == [local.id])
+  }
+
   @Test func devToolsOpeningDuringDiscardWakesThePageEvenOnALateLifecycleEvent() throws {
     let active = BrowserTab(url: URL(string: "https://active.example")!)
     let background = BrowserTab(url: URL(string: "https://background.example")!)

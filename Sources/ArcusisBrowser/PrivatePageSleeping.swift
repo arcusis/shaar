@@ -79,7 +79,9 @@ extension PrivatePageSession {
   }
 
   private func debugging(_ id: UUID) -> SleepingTabScheduler.Debugging {
-    .init(inspector: inspectors[id] != nil, tools: privateDeveloperTools.contains(id), agent: false)
+    .init(
+      inspector: inspectors[id] != nil, tools: privateDeveloperTools.contains(id), agent: false,
+      developmentModeEnabled: DevelopmentModePreference.isEnabled)
   }
 
   /// The downloads of the ordinary windows are not known here, and do not matter.

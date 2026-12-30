@@ -65,8 +65,10 @@ extension BrowserEngine {
     #if SHAAR_APPSTORE
       return store?.requestJavaScriptDialog(request) == true
     #else
-      let isShown =
-        !leavingIsForAgent(request) && store?.requestJavaScriptDialog(request) == true
+      let isHiddenForAgent =
+        !request.isUpdateRelaunch
+        && (leavingIsForAgent(request) || dialogIsForAgentBehind(request))
+      let isShown = !isHiddenForAgent && store?.requestJavaScriptDialog(request) == true
       // The question whether to quit for an update is for the user alone.
       guard !request.isUpdateRelaunch else { return isShown }
       return AgentTabUse.shared.keep(request, isShown: isShown) { [weak self] isAccepted, input in
@@ -194,6 +196,18 @@ extension BrowserEngine {
       guard request.kind == .beforeUnload, isUsedBehind(tab), !runtime.isQuitting else {
         return false
       }
+      let isClosing =
+        store?.requestedTabCloses.contains(tab) == true || windowClose.leaving.contains(tab)
+        || isLeaving(tab)
+      return !isClosing || AgentTabUse.shared.closing.contains(tab)
+    }
+
+    /// A sheet on a non-key window brings that window in front of the one the person is typing in.
+    private func dialogIsForAgentBehind(_ request: JavaScriptDialogRequest) -> Bool {
+      guard !runtime.isQuitting, isUsedByAgent(request.tabID), hostWindow?.isKeyWindow == false
+      else { return false }
+      guard request.kind == .beforeUnload else { return true }
+      let tab = request.tabID
       let isClosing =
         store?.requestedTabCloses.contains(tab) == true || windowClose.leaving.contains(tab)
         || isLeaving(tab)

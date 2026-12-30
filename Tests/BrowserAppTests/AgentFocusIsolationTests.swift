@@ -237,6 +237,37 @@
       #expect(store.session.selectedPage?.tab.id == second)
     }
 
+    @Test func dialogInNonKeyWindowUsedByAgentStaysHiddenInsteadOfStealingFrontWindow() async throws
+    {
+      let (store, tab, runtime, engine) = try await makeFixture()
+      defer {
+        engine.suspensionTask?.cancel()
+        AgentTabUse.shared.endAll()
+      }
+      let backgroundWindow = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+        styleMask: [.titled], backing: .buffered, defer: false)
+      #expect(!backgroundWindow.isKeyWindow)
+      runtime.hostWindows[engine.windowID] = backgroundWindow
+
+      AgentTabUse.shared.mark(tab.id, by: "agent-0")
+      let alert = try #require(
+        JavaScriptDialogRequest(payload: [
+          "id": "bg-alert-1",
+          "profileID": store.session.selectedSpace.profileID.uuidString,
+          "tabID": tab.id.uuidString,
+          "pageURL": "https://example.com/start",
+          "origin": "https://example.com",
+          "dialogType": "alert",
+          "message": "Background agent alert",
+          "defaultPrompt": "",
+        ]))
+      #expect(engine.offerDialog(alert))
+      #expect(store.sheet == nil)
+      #expect(AgentTabUse.shared.hiddenDialog(in: tab.id)?.id == "bg-alert-1")
+      #expect(AgentTabUse.shared.answerDialog(in: tab.id, accepting: true, text: nil) != nil)
+    }
+
     private func makeStore() throws -> (BrowserStore, BrowserTab) {
       let profile = BrowserProfile(name: "Personal")
       let opener = BrowserTab(url: URL(string: "https://example.com/start")!)
@@ -253,6 +284,9 @@
 
   private final class AgentFocusTestRuntime: ARCChromiumRuntime, @unchecked Sendable {
     nonisolated(unsafe) var owners: [String: String] = [:]
+    nonisolated(unsafe) var hostWindows: [String: NSWindow] = [:]
+
+    override func window(forID windowID: String) -> NSWindow? { hostWindows[windowID] }
 
     override func isWindowOpenID(_ windowID: String) -> Bool { true }
 

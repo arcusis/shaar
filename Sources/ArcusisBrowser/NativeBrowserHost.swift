@@ -2227,6 +2227,11 @@ final class NativeBrowserHost:
           context.mayTakeKeyboard = true
           context.staysBehind = false
           context.waitsForFullscreen = false
+          #if !SHAAR_APPSTORE
+            if let selected = context.store.session.selectedPage?.tab.id {
+              context.engine.showHiddenDialog(in: selected)
+            }
+          #endif
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
         }
       })

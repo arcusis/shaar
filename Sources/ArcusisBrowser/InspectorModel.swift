@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import Foundation
+import InspectorScripts
 import Observation
 
 @MainActor @Observable

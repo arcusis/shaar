@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '../..');
 require('./playwright-browsers.cjs');
 const { chromium } = require('playwright');
 const source = fs.readFileSync(
-  path.join(root, 'Sources/ArcusisBrowser/InspectorInactiveCSSRules.swift'), 'utf8');
+  path.join(root, 'Sources/InspectorScripts/InspectorInactiveCSSRules.swift'), 'utf8');
 const template = source.match(/private static let template = #"""([\s\S]*?)"""#/)[1];
 
 const fixtures = [

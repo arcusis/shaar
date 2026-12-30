@@ -5,6 +5,7 @@
 import AppKit
 import BrowserTestSupport
 import ChromiumBridge
+import InspectorScripts
 import JavaScriptCore
 import SwiftUI
 import Testing

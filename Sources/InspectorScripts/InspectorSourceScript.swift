@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /// Source hints are page-owned development metadata. A missing or ambiguous hint stays unavailable.
-enum InspectorSourceScript {
-  static let install = #"""
+public enum InspectorSourceScript {
+  public static let install = #"""
     (()=>{
       const inspect=globalThis.__shaarInspectorV2;
       if(!inspect)return false;

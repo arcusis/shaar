@@ -13,7 +13,7 @@ import sys
 
 
 SOURCES = Path(__file__).resolve().parents[1] / "Sources"
-MODULES = ("BrowserCore", "ArcusisBrowser", "ChromiumBridge", "Shaar", "ShaarVerification")
+MODULES = ("BrowserCore", "InspectorScripts", "ArcusisBrowser", "ChromiumBridge", "Shaar", "ShaarVerification")
 # This native-window driver is measured by engine simulation CI, not the Swift unit-test run used
 # for this comparison. Keep it out of the unit-test coverage denominator so new smoke assertions
 # are checked by their owning engine job rather than appearing as unexecuted unit-test code.

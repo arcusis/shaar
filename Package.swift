@@ -47,7 +47,8 @@ if appStoreDistribution {
 }
 
 let appDependencies: [Target.Dependency] =
-  ["BrowserCore", "ChromiumBridge", "ShaarEngineABI"] + sparkleProducts + agentControlProducts
+  ["BrowserCore", "ChromiumBridge", "InspectorScripts", "ShaarEngineABI"] + sparkleProducts
+  + agentControlProducts
 
 let verificationBuild =
   ProcessInfo.processInfo.environment["SHAAR_PACKAGE_VERIFICATION_BUILD"] == "1"
@@ -84,6 +85,7 @@ let package = Package(
       cxxSettings: chromiumBridgeCxxSettings,
       linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("Security")]
     ),
+    .target(name: "InspectorScripts"),
     .target(name: "ShaarAgentProtocol"),
     .target(name: "ShaarEngineABI"),
     .target(name: "ShaarEngineC", publicHeadersPath: "include"),
@@ -121,7 +123,7 @@ let package = Package(
       name: "BrowserAppTests",
       dependencies: [
         "ArcusisBrowser", "BrowserCore", "BrowserTestSupport", "ChromiumBridge",
-        "ChromiumBridgeVerification", "ShaarEngineABI", "ShaarEngineC",
+        "ChromiumBridgeVerification", "InspectorScripts", "ShaarEngineABI", "ShaarEngineC",
       ] + agentControlTestProducts,
       resources: [.copy("Snapshots/InspectorAI")],
       swiftSettings: distributionSwiftSettings),

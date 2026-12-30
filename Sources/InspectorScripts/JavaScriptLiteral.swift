@@ -5,10 +5,10 @@
 import Foundation
 
 /// Embeds Swift values in generated JavaScript source.
-enum JavaScriptLiteral {
+public enum JavaScriptLiteral {
   /// Encodes a string as a JavaScript string literal. A string always encodes; the empty
   /// literal is only a defensive fallback so callers never need to force-unwrap.
-  static func string(_ value: String) -> String {
+  public static func string(_ value: String) -> String {
     guard let data = try? JSONEncoder().encode(value),
       let literal = String(data: data, encoding: .utf8)
     else { return "\"\"" }

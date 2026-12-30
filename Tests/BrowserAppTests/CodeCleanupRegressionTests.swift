@@ -7,6 +7,7 @@ import BrowserCore
 import BrowserTestSupport
 import ChromiumBridge
 import Foundation
+import InspectorScripts
 import Testing
 
 @testable import ArcusisBrowser

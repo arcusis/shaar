@@ -4,7 +4,7 @@
 
 import Foundation
 
-enum InspectorInactiveCSSRules {
+public enum InspectorInactiveCSSRules {
   private static let template = #"""
     ((properties)=>{
       const element=globalThis.__shaarInspectorV2?.element();
@@ -111,7 +111,7 @@ enum InspectorInactiveCSSRules {
     })(__SHAAR_PROPERTIES__)
     """#
 
-  static func expression(properties: [String]) -> String {
+  public static func expression(properties: [String]) -> String {
     let data = (try? JSONSerialization.data(withJSONObject: properties)) ?? Data("[]".utf8)
     let encoded = String(data: data, encoding: .utf8) ?? "[]"
     return template.replacingOccurrences(of: "__SHAAR_PROPERTIES__", with: encoded)

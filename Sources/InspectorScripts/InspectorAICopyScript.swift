@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-enum InspectorAICopyScript {
-  static let install = #"""
+public enum InspectorAICopyScript {
+  public static let install = #"""
     (()=>{
       const inspector=globalThis.__shaarInspectorV2;
       if(!inspector)throw Error('Inspector is not available.');

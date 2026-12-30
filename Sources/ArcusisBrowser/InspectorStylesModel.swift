@@ -4,6 +4,7 @@
 
 import AppKit
 import Foundation
+import InspectorScripts
 import Observation
 import UniformTypeIdentifiers
 

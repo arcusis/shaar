@@ -4,6 +4,7 @@
 
 import BrowserCore
 import Foundation
+import InspectorScripts
 import Observation
 
 @MainActor @Observable

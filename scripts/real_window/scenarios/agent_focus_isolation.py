@@ -106,8 +106,8 @@ def run_agent_worker(
     box_ref = snapshot_ref(tool, tab, f"Agent input {index}")
     barrier.wait(timeout=30)
 
-    tool.ask("fill", "--tab", tab, box_ref, f"seed-{index}")
-    tool.ask("type", "--tab", tab, box_ref, f"-typed-{index}")
+    tool.ask("fill", "--tab", tab, "--ref", box_ref, f"seed-{index}")
+    tool.ask("type", "--tab", tab, "--ref", box_ref, f"-typed-{index}")
     tool.ask("press", "--tab", tab, "Enter")
     click_by_id(tool, tab, "act")
     # Open a new window (including from the visible tab index 0) and a target=_blank tab.
@@ -324,24 +324,46 @@ def address_field_typing(case: Case) -> None:
 
 
 def explicit_focus_and_user_click(case: Case) -> None:
-    """Explicit window focus and a real user click on window.open still bring windows forward."""
+    """Explicit window focus, tab select, and a real user click on window.open still bring windows forward."""
     case.browser.open("/popup-opener.html?name=user-click", "user-click", "l")
     tool = AgentTool(case.browser, "focus-agent")
-    window_id = tool.ask("window", "list")[0]["id"]
+    first_window_id = tool.ask("window", "list")[0]["id"]
+    first_cg_window = case.browser.window()["id"]
 
-    with case.desktop.other_app("side") as other:
-        field = wait_until(lambda: case.desktop.find(other.pid, identifier="other-app-field"), 8)
-        if not field or "frame" not in field:
-            raise BrowserError("The other app text field did not appear")
-        case.desktop.click(*center(field["frame"]))
-        if not wait_until(lambda: case.desktop.session()["frontmostPID"] == other.pid, 5):
-            raise BrowserError("The other app did not become frontmost")
-        tool.ask("window", "focus", window_id)
-        came_forward = bool(wait_until(lambda: case.desktop.session()["frontmostPID"] == case.browser.pid, 5))
-        case.check("explicit window focus brings Shaar forward", came_forward,
-                   {"frontmostPID": case.desktop.session()["frontmostPID"], "browserPID": case.browser.pid})
+    # Open a second window behind, then explicitly focus it with window focus.
+    second_window = tool.ask("window", "open", "--url", titled_url(case, "second-win"))
+    second_window_id = second_window["id"]
+    if not wait_until(lambda: len(case.browser.large_windows()) >= 2, 8):
+        raise BrowserError("window open did not create a second window")
+    tool.ask("window", "focus", second_window_id)
+    second_in_front = bool(wait_until(
+        lambda: (windows := case.browser.large_windows()) and windows[0]["id"] != first_cg_window,
+        5,
+    ))
+    case.check("explicit window focus brings the target window forward", second_in_front,
+               {"firstWindow": first_cg_window, "windows": [w["id"] for w in case.browser.large_windows()]})
 
-    case.browser.activate()
+    # Explicitly focus the first window back and close the second window.
+    tool.ask("window", "focus", first_window_id)
+    first_back = bool(wait_until(
+        lambda: (windows := case.browser.large_windows()) and windows[0]["id"] == first_cg_window,
+        5,
+    ))
+    case.check("explicit window focus returns to the first window", first_back,
+               {"firstWindow": first_cg_window, "windows": [w["id"] for w in case.browser.large_windows()]})
+    tool.ask("window", "close", second_window_id)
+    wait_until(lambda: len(case.browser.large_windows()) == 1, 8)
+
+    # Verify tab select explicitly selects a background tab, then switch back to user-click.
+    user_tab = tool.tab("user-click")
+    bg_tab = tool.ask("tab", "open", titled_url(case, "bg-select"))["id"]
+    tool.ask("tab", "select", bg_tab)
+    selected_bg = next(item for item in tool.ask("tab", "list") if item["id"] == bg_tab)["isSelected"]
+    case.check("explicit tab select activates the requested tab", selected_bg)
+    tool.ask("tab", "select", user_tab)
+
+    # Verify a real user click on window.open still opens the popup window in front.
+    case.browser.bring_to_front()
     before_window = case.browser.window()["id"]
     case.browser.click_page("user-click", "open")
     popup_in_front = bool(wait_until(

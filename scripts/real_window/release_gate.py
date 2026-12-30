@@ -8,6 +8,8 @@
 release.sh calls this three times. `check` runs before the build. It reads the result file that the run's
 verify job wrote, not the green mark, because GitHub accepts a skipped job as well. `compare` runs
 before anything is signed and compares the bundle that was just built with the one that was tested.
+`coverage` checks a local result file against Tests/RealWindowTests/not_tested.json (used by the
+nightly workflow on macOS 26 and macOS 27 so an unallowlisted `not tested` check fails the run).
 
 A check that was not tested, or that the last release has and the candidate has not, stops the
 release unless Tests/RealWindowTests/not_tested.json names it. So does an entry that is past its
@@ -136,12 +138,15 @@ def coverage_problems(result: dict, allowed: list[dict], today: datetime.date) -
     listed = {check for entry in allowed for check in entry.get("checks") or []}
     needed = {check for entry in allowed if not entry.keys() & {"public_site", "needed"}
               for check in entry.get("checks") or []}
+    # A candidate-only run (such as nightly) has no baseline to populate missing_from_candidate,
+    # so baseline-only allowlist entries (e.g. update checks) cannot be judged as no longer needed.
+    unneeded = sorted(needed - set(left_out)) if "baseline" in result["builds"] else []
     return [*(problem for entry in allowed
               for problem in [*entry_problems(entry, today), *site_problems(entry), *sometimes_problems(entry)]),
             *proof_problems(result["builds"]["candidate"]["proven_sites"]),
             *missed_rounds_problems(missed),
             *(f"{key}: {why}" for key, why in left_out.items() if key not in listed and key not in missed),
-            *(f"not_tested.json, {key}: no longer needed, remove it" for key in sorted(needed - set(left_out)))]
+            *(f"not_tested.json, {key}: no longer needed, remove it" for key in unneeded)]
 
 
 def differences(tested: dict, built: dict) -> list[str]:
@@ -197,11 +202,12 @@ def summary(result: dict) -> str:
                       f"Cases with rounds that missed the moment and say nothing: {len(missed) or 'none'}", *missed])
 
 
-def report(problems: list[str], success: str) -> int:
+def report(problems: list[str], success: str,
+           heading: str = "error: the real-window tests do not allow this release:") -> int:
     if not problems:
         print(success)
         return 0
-    print("error: the real-window tests do not allow this release:", file=sys.stderr)
+    print(heading, file=sys.stderr)
     print(*(f"  - {problem}" for problem in problems), sep="\n", file=sys.stderr)
     return 1
 
@@ -214,6 +220,8 @@ def argument_parser() -> argparse.ArgumentParser:
     before.add_argument("--commit", required=True)
     before.add_argument("--run", type=int, required=True)
     before.add_argument("--save", type=Path, help="keep the result file here for compare")
+    cov = commands.add_parser("coverage", help="whether a result file left out any check that is not on the list")
+    cov.add_argument("--result", type=Path, required=True)
     last = commands.add_parser("summary", help="what the saved result of check says, for the person who publishes")
     last.add_argument("--result", type=Path, required=True)
     after = commands.add_parser("compare", help="whether a bundle was built like the tested one")
@@ -223,6 +231,13 @@ def argument_parser() -> argparse.ArgumentParser:
 
 
 def run_command(options: argparse.Namespace) -> int:
+    if options.command == "coverage":
+        result = json.loads(options.result.read_text(encoding="utf-8"))
+        allowed = json.loads(NOT_TESTED.read_text(encoding="utf-8"))
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        return report(coverage_problems(result, allowed, today),
+                      "Every untested check is listed in Tests/RealWindowTests/not_tested.json.",
+                      heading="error: the real-window coverage check failed:")
     if options.command == "summary":
         return report([], summary(json.loads(options.result.read_text(encoding="utf-8"))))
     if options.command == "compare":

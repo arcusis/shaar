@@ -319,6 +319,68 @@ class GateTests(unittest.TestCase):
             self.assertEqual(len(names), 6)
 
 
+class CoverageCommandTests(unittest.TestCase):
+    """The coverage subcommand that nightly runs on its merged result file."""
+
+    def setUp(self):
+        self.result = copy.deepcopy(RESULT)
+        del self.result["builds"]["baseline"]
+        self.result["release"] = False
+        self.candidate = self.result["builds"]["candidate"]
+        self.allowed = [
+            copy.deepcopy(ENTRY),
+            {**ENTRY, "checks": ["update the installed build / About shows the new version"]},
+        ]
+
+    def run_coverage(self, today=TODAY):
+        out, errors = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            result_path = Path(directory) / "real-window-result.json"
+            result_path.write_text(json.dumps(self.result), encoding="utf-8")
+            listed = Path(directory) / "not_tested.json"
+            listed.write_text(json.dumps(self.allowed), encoding="utf-8")
+            clock = mock.Mock(wraps=datetime.datetime)
+            clock.now.return_value = datetime.datetime.combine(today, datetime.time())
+            with mock.patch.object(gate, "NOT_TESTED", listed), \
+                    mock.patch.object(gate.datetime, "datetime", clock), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(errors):
+                status = gate.main(["coverage", "--result", str(result_path)])
+        return status, out.getvalue() + errors.getvalue()
+
+    def test_allowlisted_not_tested_passes_for_candidate_only_run(self):
+        """Baseline-only entries in not_tested.json do not falsely fail a candidate-only nightly run."""
+        status, output = self.run_coverage()
+        self.assertEqual(status, 0, output)
+        self.assertIn("Every untested check is listed", output)
+
+    def test_unallowlisted_not_tested_fails_nightly_coverage(self):
+        self.candidate["not_tested"][DISPLAY] = "one display"
+        status, output = self.run_coverage()
+        self.assertEqual(status, 1, output)
+        self.assertIn("coverage check failed", output)
+        self.assertIn(f"{DISPLAY}: not tested (one display)", output)
+
+    def test_expired_allowlist_entry_fails_nightly_coverage(self):
+        self.allowed[0]["until"] = "2027-01-09"
+        status, output = self.run_coverage()
+        self.assertEqual(status, 1, output)
+        self.assertIn("allowed until 2027-01-09 only; ask the maintainer (#1)", output)
+
+    def test_fewer_than_three_proven_sites_fails_nightly_coverage(self):
+        self.candidate["proven_sites"] = ["TED", "Vimeo"]
+        status, output = self.run_coverage()
+        self.assertEqual(status, 1, output)
+        self.assertIn("fullscreen held on 2 public sites", output)
+
+    def test_both_builds_still_flags_baseline_only_gaps_and_unneeded_entries(self):
+        self.result["builds"]["baseline"] = copy.deepcopy(RESULT["builds"]["baseline"])
+        self.result["missing_from_candidate"] = [DISPLAY]
+        status, output = self.run_coverage()
+        self.assertEqual(status, 1, output)
+        self.assertIn(f"{DISPLAY}: checked for the last release, not for the candidate", output)
+        self.assertIn("update the installed build / About shows the new version: no longer needed", output)
+
+
 class CompareTests(unittest.TestCase):
     def compare(self, built, tested=TOOLCHAIN):
         errors = io.StringIO()

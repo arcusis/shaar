@@ -74,7 +74,7 @@ class NightlyReportTests(unittest.TestCase):
     def test_a_red_night_opens_the_issue_once(self):
         ((method, path, payload),) = self.sync({"nightly.yml": "failure"}, None)
         self.assertEqual((method, path), ("POST", "repos/o/r/issues"))
-        self.assertIn("Window tests on macOS 27: failure", payload["body"])
+        self.assertIn("Window tests on macOS 26 and 27: failure", payload["body"])
         self.assertEqual(payload["assignees"], ["somebody"])
         self.assertEqual(self.sync({"nightly.yml": "failure"}, {"number": 3, "body": payload["body"]}), [])
 
@@ -100,15 +100,36 @@ class NightlyWorkflowTests(unittest.TestCase):
             names.append(re.search(r"^name: (.+)$", text, re.MULTILINE).group(1))
         self.assertEqual(sorted(watched), sorted(names))
 
-    def test_the_night_takes_macos_27_and_leaves_macs_for_the_queue(self):
+    def test_the_night_takes_macos_26_and_27_with_coverage_and_leaves_macs_for_the_queue(self):
         nightly = (WORKFLOWS / "nightly.yml").read_text()
-        for line in ("uses: ./.github/workflows/real-window.yml", "runner: xcode-27", "build: candidate",
-                     "max_parallel: 12"):
-            self.assertIn(line, nightly)
+        window_26 = nightly.split("\n  window_26:\n", 1)[1].split("\n  window:\n", 1)[0]
+        window_27 = nightly.split("\n  window:\n", 1)[1].split("\n  passed:\n", 1)[0]
+        for job, runner in ((window_26, "macos-26"), (window_27, "xcode-27")):
+            for line in ("uses: ./.github/workflows/real-window.yml", f"runner: {runner}", "build: candidate",
+                         "check_coverage: true", "max_parallel: 6"):
+                self.assertIn(line, job)
+
+    def test_real_window_runs_release_gate_coverage_and_isolates_runner_artifacts(self):
+        workflow = (WORKFLOWS / "real-window.yml").read_text()
+        test_job = workflow.split("\n  test:\n", 1)[1].split("\n  verify:\n", 1)[0]
+        verify_job = workflow.split("\n  verify:\n", 1)[1].split("\n  signed:\n", 1)[0]
+        self.assertIn("check_coverage:\n        type: boolean", workflow)
+        self.assertIn("real-window-${{ matrix.build }}-${{ matrix.shard.name }}-${{ needs.select.outputs.runner }}-",
+                      test_job)
+        self.assertIn("pattern: real-window-*-${{ needs.select.outputs.runner }}-${{ github.run_id }}-*",
+                      verify_job)
+        self.assertIn("inputs.check_coverage && needs.select.outputs.full_run == 'true'", verify_job)
+        self.assertIn("python3 scripts/real_window/release_gate.py coverage --result build/real-window-result.json",
+                      verify_job)
+        self.assertIn("format('verified-real-window-{0}-{1}-{2}', needs.select.outputs.runner,", verify_job)
 
     def test_a_green_night_is_remembered_although_the_signed_job_was_skipped(self):
         passed = (WORKFLOWS / "nightly.yml").read_text().split("\n  passed:\n", 1)[1]
-        self.assertIn("if: ${{ !cancelled() && needs.window.result == 'success' }}", passed)
+        self.assertIn("needs: [plan, window_26, window]", passed)
+        self.assertIn(
+            "if: ${{ !cancelled() && needs.window_26.result == 'success' && needs.window.result == 'success' }}",
+            passed,
+        )
 
     def test_only_the_skipped_signed_job_of_the_window_tests_may_write(self):
         jobs = (WORKFLOWS / "real-window.yml").read_text().split("\njobs:\n", 1)[1]

@@ -165,14 +165,14 @@ struct HTMLFullscreenWindowState {
     }
   }
 
-  /// The page window is already off the active Space, so a pending floating video must open or
-  /// present on the destination Space before closing the page window triggers Space teardown.
+  /// The page window is already off the active Space before an exit animation has started, so a
+  /// pending floating video must open or present on the destination Space before closing the page
+  /// window triggers Space teardown. Once `.leaving` or `.returning` is in flight, AppKit briefly
+  /// reports both windows off-Space during a normal exit animation, so we must let the exit finish.
   func canFloatBeforeReturn(_ surroundings: Surroundings) -> Bool {
     switch phase {
     case .shown(native: true), .deciding, .left:
       !surroundings.pageWindowIsOnActiveSpace
-    case .leaving, .returning:
-      !surroundings.pageWindowIsOnActiveSpace && !surroundings.browserIsOnActiveSpace
     default:
       false
     }
@@ -259,13 +259,9 @@ struct HTMLFullscreenWindowState {
     case .shown, .deciding, .left:
       return isRequested ? follow(surroundings, now: now) : leave(surroundings, now: now)
     case .leaving(let since):
-      let leftBothSpaces =
-        !surroundings.pageWindowIsOnActiveSpace && !surroundings.browserIsOnActiveSpace
-      return leftBothSpaces || now - since >= Self.animationLimit ? comeBack() : nil
+      return now - since >= Self.animationLimit ? comeBack() : nil
     case .returning(let since):
-      let isReady =
-        (surroundings.browserIsDrawn && surroundings.browserIsOnActiveSpace)
-        || (!surroundings.pageWindowIsOnActiveSpace && !surroundings.browserIsOnActiveSpace)
+      let isReady = surroundings.browserIsDrawn && surroundings.browserIsOnActiveSpace
       return isReady || now - since >= Self.returnLimit ? comeBack() : nil
     }
   }

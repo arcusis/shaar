@@ -335,7 +335,10 @@ extension AutoPictureInPicture.Engine {
         }
         let reply: @Sendable (Bool) -> Void = { finish($0, nil) }
         guard let controller = store?.separateFullscreen, controller.pageWindowTabID == page
-        else { return runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply) }
+        else {
+          store?.separateFullscreen?.cancelPictureInPicture(for: page, keepingAlreadyOpen: true)
+          return runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply)
+        }
         guard controller.pageWindow?.isOnActiveSpace == true else {
           controller.cancelPictureInPicture(for: page)
           controller.holdPageWindowForFloatingVideo(for: page)

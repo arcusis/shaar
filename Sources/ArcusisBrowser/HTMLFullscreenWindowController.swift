@@ -234,8 +234,10 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     if dismiss { onDismiss?() }
   }
 
-  func cancelPictureInPicture(for tab: UUID? = nil) {
-    if tab == nil || pendingVideo?.tab == tab { finishVideoRequest(false) }
+  func cancelPictureInPicture(for tab: UUID? = nil, keepingAlreadyOpen: Bool = false) {
+    guard tab == nil || pendingVideo?.tab == tab else { return }
+    if keepingAlreadyOpen && pendingVideo?.alreadyOpen == true { return }
+    finishVideoRequest(false)
   }
 
   private func finishVideoRequest(_ ready: Bool) {

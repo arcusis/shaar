@@ -595,6 +595,30 @@ struct HTMLFullscreenWindowControllerTests {
     engine.handOffPictureInPicture()
     await scene.turn()
 
+    if alreadyLeaving {
+      // Exit animation is already in flight: must not close pageWindow mid-animation.
+      #expect(scene.closed == 0)
+      #expect(runtime.floated.isEmpty)
+      scene.own.finishExit()
+      await scene.turn()
+      #expect(scene.closed == 0)
+      await scene.pass(HTMLFullscreenWindowState.returnLimit)
+      await scene.turn()
+      #expect(runtime.floated == [scene.tab.uuidString])
+      #expect(runtime.pictureInPictureReplies.count == 1)
+      #expect(engine.autoPictureInPicture.visiblePages.isEmpty)
+      #expect(scene.page.superview === scene.home)
+      #expect(scene.closed == 1)
+      #expect(scene.store.pageWindowTabID == nil)
+      runtime.pictureInPictureReplies[0](requested)
+      if requested {
+        engine.receivePictureInPicture(scene.tab.uuidString, active: true)
+        #expect(engine.autoPictureInPicture.openPages.contains(scene.tab))
+        #expect(runtime.exitedPictureInPicture.isEmpty)
+      }
+      return
+    }
+
     #expect(runtime.floated == [scene.tab.uuidString])
     #expect(runtime.pictureInPictureReplies.count == 1)
     #expect(engine.autoPictureInPicture.visiblePages.isEmpty)
@@ -729,8 +753,7 @@ struct HTMLFullscreenWindowControllerTests {
       })
   }
 
-  @Test(arguments: [false, true])
-  func pageInitiatedVideoPresentsBeforeCloseAfterSpaceFlicker(alreadyLeaving: Bool) async throws {
+  @Test func pageInitiatedVideoPresentsBeforeCloseAfterSpaceFlickerBeforeLeaving() async throws {
     let scene = try Scene()
     defer { scene.end() }
     await scene.show()
@@ -749,10 +772,6 @@ struct HTMLFullscreenWindowControllerTests {
     #expect(presentations == 0)
     #expect(video.alphaValue == 0)
     #expect(video.ignoresMouseEvents)
-    if alreadyLeaving {
-      await scene.turn()
-      #expect(scene.own.toggles == 2)
-    }
 
     scene.own.elsewhere = true
     scene.own.drawn = false
@@ -769,6 +788,94 @@ struct HTMLFullscreenWindowControllerTests {
     #expect(scene.page.superview === scene.home)
     #expect(scene.closed == 1)
     #expect(scene.store.pageWindowTabID == nil)
+  }
+
+  @Test func pageInitiatedVideoWaitsForExitAndReturnsKeyboardAcrossMidExitOffSpace() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.show()
+    let video = OnScreenWindowDouble()
+    video.isReleasedWhenClosed = false
+    defer { video.close() }
+    video.key = false
+    video.alphaValue = 0.75
+    var presentations = 0
+    scene.store.presentFloatingVideo(video, for: scene.tab) { presentations += 1 }
+    await scene.turn()
+    #expect(scene.own.toggles == 2)
+    #expect(presentations == 0)
+
+    // Mid-exit-animation, macOS transiently reports both windows off the active Space.
+    scene.own.elsewhere = true
+    scene.own.drawn = false
+    scene.browser.elsewhere = true
+    scene.browser.drawn = false
+    scene.own.report(NSWindow.didChangeOcclusionStateNotification)
+    await scene.turn()
+    #expect(scene.closed == 0)
+    #expect(presentations == 0)
+    #expect(video.alphaValue == 0)
+
+    scene.own.finishExit()
+    await scene.turn()
+    #expect(scene.closed == 0)
+    #expect(presentations == 0)
+
+    let orderBefore = scene.browser.keyOrder
+    let focusBefore = scene.focused.count
+    scene.browser.elsewhere = false
+    scene.browser.drawn = true
+    scene.browser.report(NSWindow.didChangeOcclusionStateNotification)
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(scene.store.pageWindowTabID == nil)
+    #expect(scene.browser.keyOrder > orderBefore)
+    #expect(scene.focused.count == focusBefore + 1)
+    #expect(scene.focused.last == scene.tab)
+    #expect(presentations == 1)
+    #expect(video.alphaValue == 0.75)
+    #expect(!video.ignoresMouseEvents)
+  }
+
+  @Test func normalExitDoesNotCloseMidAnimationOrDropFocusWhenBothWindowsBrieflyOffSpace()
+    async throws
+  {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.show()
+    await scene.leave()
+    #expect(scene.own.toggles == 2)
+
+    // Mid-exit-animation (Escape / Split View / two windows), both windows report off-Space.
+    scene.own.elsewhere = true
+    scene.own.drawn = false
+    scene.browser.elsewhere = true
+    scene.browser.drawn = false
+    scene.own.report(NSWindow.didChangeOcclusionStateNotification)
+    await scene.turn()
+    #expect(scene.closed == 0)
+    #expect(scene.store.isFullscreenTransitioning)
+    #expect(scene.page.window === scene.own)
+
+    scene.own.finishExit()
+    await scene.turn()
+    #expect(scene.closed == 0)
+    #expect(scene.store.isFullscreenTransitioning)
+
+    let orderBefore = scene.browser.keyOrder
+    let focusBefore = scene.focused.count
+    scene.browser.elsewhere = false
+    scene.browser.drawn = true
+    scene.browser.report(NSWindow.didChangeOcclusionStateNotification)
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(scene.store.pageWindowTabID == nil)
+    #expect(!scene.store.isFullscreenTransitioning)
+    #expect(scene.browser.keyOrder > orderBefore)
+    #expect(scene.focused.count == focusBefore + 1)
+    #expect(scene.focused.last == scene.tab)
   }
 
   @Test func pageMovesToItsWindowAndTheBrowserWindowStays() async throws {

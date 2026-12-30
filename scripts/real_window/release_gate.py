@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from evidence import round_n
 from install_build import download_candidate, gh, sha256
 from scenarios.loop_restart import RESTARTS, ROUNDS
+from select_runs import ALLOWED_RUNNERS
 from toolchain import UNKNOWN, inspect_bundle, tested_engine
 
 
@@ -110,6 +111,27 @@ def sometimes_problems(entry: dict) -> list[str]:
             for check in entry.get("checks") or [] if (check, entry["needed"]) != (NEEDED_SOMETIMES, "sometimes")]
 
 
+def runner_problems(entry: dict) -> list[str]:
+    """An entry scoped to specific runners must name a non-empty list of known runner labels."""
+    if "runners" not in entry:
+        return []
+    runners = entry["runners"]
+    if (isinstance(runners, list) and runners
+            and all(isinstance(item, str) and item in ALLOWED_RUNNERS for item in runners)):
+        return []
+    checks = entry.get("checks") or []
+    name = f"not_tested.json, {checks[0] if checks else 'an entry without checks'}"
+    return [f"{name}: invalid runners {runners!r}; expected a non-empty list from {', '.join(ALLOWED_RUNNERS)}"]
+
+
+def entry_applies(entry: dict, runner: str | None) -> bool:
+    """Whether an allowlist entry applies to the current runner."""
+    if "runners" not in entry:
+        return True
+    runners = entry["runners"]
+    return isinstance(runners, list) and runner in runners
+
+
 def proof_problems(sites: list[str]) -> list[str]:
     """Without this, a day without network would pass as "not tested" on every site."""
     if len(set(sites)) >= PROVEN_SITES:
@@ -129,20 +151,36 @@ def missed_rounds_problems(missed: Counter[str]) -> list[str]:
             for key, count in missed.items() if count > MISSED_ROUNDS]
 
 
-def coverage_problems(result: dict, allowed: list[dict], today: datetime.date) -> list[str]:
+def coverage_problems(result: dict, allowed: list[dict], today: datetime.date,
+                      runner: str | None = None) -> list[str]:
     """Compares what the candidate run left out with the list of what it may leave out."""
+    active_runner = runner if runner is not None else result.get("runner")
+    runner_errors = ([f"unknown runner {active_runner!r}; expected one of {', '.join(ALLOWED_RUNNERS)}"]
+                     if active_runner is not None and active_runner not in ALLOWED_RUNNERS else [])
     left_out = {round_n(key): f"not tested ({reason[:200]})"
                 for key, reason in result["builds"]["candidate"]["not_tested"].items()}
     left_out |= dict.fromkeys(result["missing_from_candidate"], "checked for the last release, not for the candidate")
     missed = missed_rounds(result)
-    listed = {check for entry in allowed for check in entry.get("checks") or []}
-    needed = {check for entry in allowed if not entry.keys() & {"public_site", "needed"}
+    applicable = [entry for entry in allowed if entry_applies(entry, active_runner)]
+    listed = {check for entry in applicable for check in entry.get("checks") or []}
+    needed = {check for entry in applicable if not entry.keys() & {"public_site", "needed"}
               for check in entry.get("checks") or []}
-    # A candidate-only run (such as nightly) has no baseline to populate missing_from_candidate,
-    # so baseline-only allowlist entries (e.g. update checks) cannot be judged as no longer needed.
-    unneeded = sorted(needed - set(left_out)) if "baseline" in result["builds"] else []
-    return [*(problem for entry in allowed
-              for problem in [*entry_problems(entry, today), *site_problems(entry), *sometimes_problems(entry)]),
+    if "baseline" in result["builds"]:
+        unneeded = sorted(needed - set(left_out))
+    else:
+        # A candidate-only run (such as nightly) has no baseline to populate missing_from_candidate,
+        # so baseline-only allowlist entries (e.g. update checks) cannot be judged absent. Any check
+        # listed for the current runner that actually ran (or any runner-scoped entry no longer left
+        # out) is stale and must be removed.
+        ran = {round_n(key) for key in result["builds"]["candidate"].get("tested") or []}
+        scoped_needed = {check for entry in applicable
+                         if "runners" in entry and not entry.keys() & {"public_site", "needed"}
+                         for check in entry.get("checks") or []}
+        unneeded = sorted(((needed & ran) | scoped_needed) - set(left_out))
+    return [*runner_errors,
+            *(problem for entry in allowed
+              for problem in [*entry_problems(entry, today), *site_problems(entry),
+                              *sometimes_problems(entry), *runner_problems(entry)]),
             *proof_problems(result["builds"]["candidate"]["proven_sites"]),
             *missed_rounds_problems(missed),
             *(f"{key}: {why}" for key, why in left_out.items() if key not in listed and key not in missed),
@@ -222,6 +260,8 @@ def argument_parser() -> argparse.ArgumentParser:
     before.add_argument("--save", type=Path, help="keep the result file here for compare")
     cov = commands.add_parser("coverage", help="whether a result file left out any check that is not on the list")
     cov.add_argument("--result", type=Path, required=True)
+    cov.add_argument("--runner", choices=ALLOWED_RUNNERS, default=None,
+                     help="macOS runner label for runner-scoped entries (defaults to result metadata)")
     last = commands.add_parser("summary", help="what the saved result of check says, for the person who publishes")
     last.add_argument("--result", type=Path, required=True)
     after = commands.add_parser("compare", help="whether a bundle was built like the tested one")
@@ -235,7 +275,7 @@ def run_command(options: argparse.Namespace) -> int:
         result = json.loads(options.result.read_text(encoding="utf-8"))
         allowed = json.loads(NOT_TESTED.read_text(encoding="utf-8"))
         today = datetime.datetime.now(datetime.timezone.utc).date()
-        return report(coverage_problems(result, allowed, today),
+        return report(coverage_problems(result, allowed, today, runner=options.runner),
                       "Every untested check is listed in Tests/RealWindowTests/not_tested.json.",
                       heading="error: the real-window coverage check failed:")
     if options.command == "summary":

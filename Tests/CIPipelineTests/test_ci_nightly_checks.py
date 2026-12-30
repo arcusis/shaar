@@ -122,8 +122,11 @@ class NightlyWorkflowTests(unittest.TestCase):
             "if: ${{ !cancelled() && inputs.check_coverage && needs.select.outputs.full_run == 'true' }}",
             verify_job,
         )
-        self.assertIn("python3 scripts/real_window/release_gate.py coverage --result build/real-window-result.json",
-                      verify_job)
+        self.assertIn('--runner "$RUNNER"', verify_job)
+        self.assertIn(
+            'python3 scripts/real_window/release_gate.py coverage --result build/real-window-result.json --runner "$RUNNER"',
+            verify_job,
+        )
         self.assertIn(
             "name: ${{ inputs.check_coverage && format('verified-real-window-{0}-{1}-{2}', "
             "needs.select.outputs.runner, github.run_id, github.run_attempt) || "

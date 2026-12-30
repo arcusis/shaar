@@ -208,6 +208,7 @@ jobs:
           TEST_JOBS: ${{ needs.test.result }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           RELEASE: ${{ inputs.release }}
+          RUNNER: ${{ needs.select.outputs.runner }}
         run: >
           python3 scripts/real_window/verify_shards.py
           --artifacts build/real-window-artifacts
@@ -217,10 +218,13 @@ jobs:
           --test-jobs "$TEST_JOBS"
           --candidate-run "$CANDIDATE_RUN"
           --release "$RELEASE"
+          --runner "$RUNNER"
           --output build/real-window-result.json
       - name: Check coverage of untested checks
         if: ${{ !cancelled() && inputs.check_coverage && needs.select.outputs.full_run == 'true' }}
-        run: python3 scripts/real_window/release_gate.py coverage --result build/real-window-result.json
+        env:
+          RUNNER: ${{ needs.select.outputs.runner }}
+        run: python3 scripts/real_window/release_gate.py coverage --result build/real-window-result.json --runner "$RUNNER"
       - name: Upload the result for the release
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

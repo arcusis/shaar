@@ -458,9 +458,11 @@ struct FileViewerPaneTests {
     #expect(store.session.selectedPage?.tab.url == outsideFile)
   }
 
-  // MARK: - 8. QuickLook autostarts == false & Unified Cmd+F Routing
+  // MARK: - 8. QuickLook autostarts == false & Unified Cmd+F Routing via window.firstResponder
 
-  @Test func commandFRoutesToPaneOnlyWhenPaneIsFocusedAndNeverClosesOpenFile() async throws {
+  @Test func commandFRoutesToPaneOnlyWhenFirstResponderIsInsidePaneAndNeverClosesOpenFile()
+    async throws
+  {
     let dir = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -474,18 +476,47 @@ struct FileViewerPaneTests {
     preview.shouldCloseWithWindow = false
     #expect(preview.autostarts == false)
 
+    // Offscreen non-visible window with real NSView hierarchy:
+    // - paneHostView containing an embedded focusable viewer NSView (like Chromium PDF / QLPreviewView)
+    // - sibling searchField outside paneHostView (like Library search field)
+    // - sibling pageView outside paneHostView (like the web page)
+    let window = NSWindow(
+      contentRect: NSRect(x: -20000, y: -20000, width: 800, height: 600),
+      styleMask: [.borderless],
+      backing: .buffered,
+      defer: false)
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    let rootView = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+    let paneHostView = NSView(frame: NSRect(x: 200, y: 0, width: 300, height: 600))
+    let embeddedViewerView = FocusableTestView(frame: NSRect(x: 0, y: 0, width: 300, height: 500))
+    let librarySearchField = NSTextField(frame: NSRect(x: 10, y: 550, width: 180, height: 24))
+    let pageView = FocusableTestView(frame: NSRect(x: 500, y: 0, width: 300, height: 600))
+    paneHostView.addSubview(embeddedViewerView)
+    rootView.addSubview(librarySearchField)
+    rootView.addSubview(paneHostView)
+    rootView.addSubview(pageView)
+    window.contentView = rootView
+    defer {
+      window.contentView = nil
+      window.close()
+    }
+
     var session = BrowserSession.fresh()
     _ = session.open(try #require(URL(string: "https://example.test/")))
     let profileID = session.selectedSpace.profileID
     let (store, engine, _) = try makeFixture(session: session)
+    engine.fileViewerPane.hostView = paneHostView
     defer {
+      engine.fileViewerPane.hostView = nil
       engine.fileViewerPane.close()
       engine.suspensionTask?.cancel()
     }
 
     #expect(store.showLibraryDrawer(.downloads))
 
-    // Focused in pane: Cmd+F keeps PDF, text, xml, and docx open and shows notice (never pageFind).
+    // Real embedded NSView inside the pane as firstResponder: Cmd+F stays in pane for PDF, text,
+    // xml, and docx and never closes the open file.
     let cases: [(String, URL)] = [
       ("cmdf-pdf", pdfURL),
       ("cmdf-txt", txtURL),
@@ -504,7 +535,8 @@ struct FileViewerPaneTests {
               return true
             }()
         })
-      engine.fileViewerPane.isPaneFocused = true
+      #expect(window.makeFirstResponder(embeddedViewerView))
+      #expect(engine.fileViewerPane.hasKeyboardFocus())
       #expect(!engine.fileViewerPane.showFindUnavailableNotice)
       store.showPageFind()
       #expect(engine.fileViewerPane.isOpen, "Expected pane to stay open on Cmd+F for \(id)")
@@ -514,20 +546,22 @@ struct FileViewerPaneTests {
         "Expected find notice banner when pane is focused for \(id)")
     }
 
-    // Focus in Library search field (Library open, pane NOT focused): pane does not intercept Cmd+F.
+    // Focus in Library search field (outside paneHostView): pane does not intercept Cmd+F.
     let pdfItem = FileViewerItem(
       id: "cmdf-search-field", url: pdfURL, profileID: profileID, downloadsDirectory: dir)
     engine.fileViewerPane.open(pdfItem, in: [pdfItem])
     #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
-    engine.fileViewerPane.isPaneFocused = false
+    #expect(window.makeFirstResponder(librarySearchField))
+    #expect(!engine.fileViewerPane.hasKeyboardFocus())
     store.showPageFind()
     #expect(!engine.fileViewerPane.showFindUnavailableNotice)
     #expect(store.pageFind != nil)
 
-    // Focus in page (Library closed, pane closed): Cmd+F opens pageFind normally.
+    // Focus in page (outside paneHostView): Cmd+F opens pageFind normally.
     store.dismissPageFind()
     store.closeLibraryDrawer()
-    engine.fileViewerPane.isPaneFocused = false
+    #expect(window.makeFirstResponder(pageView))
+    #expect(!engine.fileViewerPane.hasKeyboardFocus())
     store.showPageFind()
     #expect(store.pageFind != nil)
     #expect(!engine.fileViewerPane.showFindUnavailableNotice)
@@ -775,13 +809,19 @@ struct FileViewerPaneTests {
     #expect(engine.fileViewerPane.activePreviewTabID == nil)
     #expect(runtime.tabOwners[previewID.uuidString] == nil)
 
-    // 2) While narrow (`canFitInWindow == false`), single click in Library opens tab-eligible
-    // files visibly as a tab, and opens Quick Look / unsupported files (.docx, .zip) in their
-    // default app instead of feeding them to Chromium.
+    // 2) While narrow (`canFitInWindow == false`):
+    // - tab-eligible types (.mp4) open as a tab,
+    // - Quick Look types (.docx) open in their default app,
+    // - everything else (.command, .sh, .pkg, .zip, extensionless) is revealed in Finder, NEVER
+    //   executed via openInDefaultAppHandler!
     var openedInAppURLs: [URL] = []
+    var revealedInFinderURLs: [URL] = []
     engine.fileViewerPane.openInDefaultAppHandler = { url in
       openedInAppURLs.append(url)
       return true
+    }
+    engine.fileViewerPane.revealInFinderHandler = { url in
+      revealedInFinderURLs.append(url)
     }
 
     let tabsBefore = store.session.selectedSpace.tabs.count
@@ -791,19 +831,32 @@ struct FileViewerPaneTests {
     #expect(store.session.selectedSpace.tabs.count == tabsBefore + 1)
     #expect(store.session.selectedPage?.tab.url == mp4URL)
     #expect(openedInAppURLs.isEmpty)
+    #expect(revealedInFinderURLs.isEmpty)
 
     let docxURL = try makeFile(in: dir, name: "brief.docx")
-    let zipURL = try makeFile(in: dir, name: "bundle.zip")
     let docxItem = FileViewerItem(
       id: "narrow-docx", url: docxURL, profileID: profileID, downloadsDirectory: dir)
-    let zipItem = FileViewerItem(
-      id: "narrow-zip", url: zipURL, profileID: profileID, downloadsDirectory: dir)
     let tabsAfterMP4 = store.session.selectedSpace.tabs.count
-    engine.fileViewerPane.open(docxItem, in: [docxItem, zipItem])
-    engine.fileViewerPane.open(zipItem, in: [docxItem, zipItem])
+    engine.fileViewerPane.open(docxItem, in: [docxItem])
     #expect(!engine.fileViewerPane.isOpen)
     #expect(store.session.selectedSpace.tabs.count == tabsAfterMP4)
-    #expect(openedInAppURLs == [docxURL, zipURL])
+    #expect(openedInAppURLs == [docxURL])
+    #expect(revealedInFinderURLs.isEmpty)
+
+    openedInAppURLs.removeAll()
+    let revealNames = ["run.command", "install.sh", "setup.pkg", "bundle.zip", "README"]
+    var expectedRevealed: [URL] = []
+    for name in revealNames {
+      let url = try makeFile(in: dir, name: name)
+      expectedRevealed.append(url)
+      let revealItem = FileViewerItem(
+        id: "narrow-\(name)", url: url, profileID: profileID, downloadsDirectory: dir)
+      engine.fileViewerPane.open(revealItem, in: [revealItem])
+    }
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(store.session.selectedSpace.tabs.count == tabsAfterMP4)
+    #expect(openedInAppURLs.isEmpty)
+    #expect(revealedInFinderURLs == expectedRevealed)
 
     // 3) Re-enable wide window; entering HTML fullscreen closes the preview immediately.
     engine.fileViewerPane.updateHostVisibility(canFit: true, isVisible: true)
@@ -1045,6 +1098,57 @@ struct FileViewerPaneTests {
     #expect(engine.fileViewerPane.activePreviewTabID == nil)
     #expect(!runtime.openedFileCalls.contains { $0.url == fileB.absoluteString })
     _ = store
+  }
+
+  // MARK: - 17. Late Events From Closing Preview Tabs Never Reach Normal Handlers
+
+  @Test func lateDialogAndPermissionFromClosingPreviewTabAreIntercepted() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var session = BrowserSession.fresh()
+    let rawNormalTabID = session.open(try #require(URL(string: "https://example.test/")))
+    let normalTabID = try #require(rawNormalTabID)
+    let profileID = session.selectedSpace.profileID
+    let txtURL = try makeFile(in: dir, name: "closing.txt", data: Data("bye".utf8))
+
+    let (store, engine, runtime) = try makeFixture(session: session)
+    defer {
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    engine.reconcile()
+    #expect(await eventually { engine.liveTabs.contains(normalTabID) })
+
+    let item = FileViewerItem(
+      id: "closing-1", url: txtURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(item, in: [item])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+    let previewID = try #require(engine.fileViewerPane.activePreviewTabID)
+
+    // Keep preview tab in `closingPreviewTabIDs` while Chromium finishes closing it.
+    runtime.deferDiscardReleaseForTabID = previewID.uuidString
+    engine.fileViewerPane.close()
+    #expect(engine.fileViewerPane.closingPreviewTabIDs.contains(previewID))
+
+    // Late JS dialog and permission request from the closing preview tab must still be intercepted.
+    runtime.onJavaScriptDialogRequest?([
+      "id": "late-js-1", "windowID": engine.windowID, "tabID": previewID.uuidString,
+      "profileID": profileID.uuidString, "dialogType": "beforeUnload", "message": "",
+    ])
+    runtime.onWebsiteMediaRequest?([
+      "id": "late-perm-1", "windowID": engine.windowID, "tabID": previewID.uuidString,
+      "profileID": profileID.uuidString, "origin": "file://", "kinds": ["camera"],
+    ])
+    #expect(runtime.resolvedDialogs["late-js-1"] == true)
+    #expect(runtime.resolvedMediaDecisions["late-perm-1"] == "dismiss")
+    #expect(store.sheet == nil)
+    #expect(store.websitePermissionRequests.isEmpty)
+
+    // Once runtime finishes closing, closingPreviewTabIDs is emptied cleanly.
+    runtime.finishDeferredDiscardRelease(previewID.uuidString)
+    #expect(engine.fileViewerPane.closingPreviewTabIDs.isEmpty)
   }
 
   /// Mounts `QLPreviewView` in an offscreen, non-visible `NSWindow` (no focus stealing),
@@ -1356,4 +1460,8 @@ private final class FileViewerSpyRuntime: PageRuntimeStandIn {
   }
 
   override func stopFinding(inTabID tabID: String) {}
+}
+
+private final class FocusableTestView: NSView {
+  override var acceptsFirstResponder: Bool { true }
 }

@@ -105,11 +105,11 @@ final class FileViewerPaneController {
   private(set) var canFitInWindow = true
   private(set) var focusRequestCount: UInt64 = 0
   private(set) var closingPreviewTabIDs: Set<UUID> = []
-  var isPaneFocused = false
   var showFindUnavailableNotice = false
   var preferredWidth: CGFloat = FileViewerPaneLayout.defaultWidth
 
   @ObservationIgnored private weak var engine: BrowserEngine?
+  @ObservationIgnored weak var hostView: NSView?
   @ObservationIgnored private let bookmarking: FileBookmarking
   @ObservationIgnored private var resolutionTask: Task<Void, Never>?
   @ObservationIgnored private var generation: UInt64 = 0
@@ -124,6 +124,11 @@ final class FileViewerPaneController {
   /// Test hook: opens a file in its default macOS app. Defaults to `NSWorkspace.shared.open`.
   @ObservationIgnored var openInDefaultAppHandler: (URL) -> Bool = {
     NSWorkspace.shared.open($0)
+  }
+
+  /// Test hook: reveals a file in Finder. Defaults to `NSWorkspace.shared.activateFileViewerSelecting`.
+  @ObservationIgnored var revealInFinderHandler: (URL) -> Void = {
+    NSWorkspace.shared.activateFileViewerSelecting([$0])
   }
 
   /// Counts of handled preview events for unit tests.
@@ -185,17 +190,21 @@ final class FileViewerPaneController {
 
   /// Opens a file from Library Downloads or Media in the viewer pane.
   /// Private windows never open a pane for `file:` pages.
-  /// When the window is too narrow for the pane, a single click opens tab-eligible files as a tab
-  /// and opens Quick Look / unsupported files (e.g. `.docx`, `.zip`) in their default app instead.
+  /// When the window is too narrow for the pane, a single click opens tab-eligible files as a tab,
+  /// opens Quick Look types in their default app, and reveals everything else in Finder (never
+  /// executing downloaded scripts, packages, or archives).
   func open(_ item: FileViewerItem, in list: [FileViewerItem]) {
     guard let engine, !engine.isClosed, let store = engine.store, !store.isPrivate else { return }
     if !canFitInWindow {
       if isOpen { close() }
       guard NavigationInput.isLocalFileURL(item.url) else { return }
-      if FileViewerKind.canOpenAsTab(forExtension: item.url.pathExtension) {
+      switch FileViewerKind.narrowWindowAction(forExtension: item.url.pathExtension) {
+      case .openAsTab:
         _ = store.openTab(item.url, in: store.session.selectedSpaceID, isSelected: true)
-      } else {
+      case .openInDefaultApp:
         _ = openInDefaultAppHandler(item.url)
+      case .revealInFinder:
+        revealInFinderHandler(item.url)
       }
       return
     }
@@ -245,7 +254,6 @@ final class FileViewerPaneController {
     teardownActivePreviewTab(discardInRuntime: true)
     releaseCurrentSecurityScope()
     isOpen = false
-    isPaneFocused = false
     items = []
     currentIndex = 0
     activeProfileID = nil
@@ -276,7 +284,7 @@ final class FileViewerPaneController {
   /// Reveals the current file in Finder.
   func showCurrentInFinder() {
     guard let url = state.resolution?.url ?? currentItem?.url else { return }
-    NSWorkspace.shared.activateFileViewerSelecting([url])
+    revealInFinderHandler(url)
   }
 
   /// Opens the current file in its default macOS app.
@@ -285,11 +293,20 @@ final class FileViewerPaneController {
     _ = openInDefaultAppHandler(url)
   }
 
+  /// True when the active window's `firstResponder` lives inside the file viewer pane's host
+  /// `NSView` (including embedded Chromium PDF/text views and `QLPreviewView`).
+  func hasKeyboardFocus(responder: NSResponder? = nil) -> Bool {
+    guard isOpen, let hostView else { return false }
+    let activeResponder =
+      responder ?? hostView.window?.firstResponder ?? NSApp?.keyWindow?.firstResponder
+    return ResponderContainment.contains(activeResponder, in: hostView)
+  }
+
   /// Handles `Cmd+F` when keyboard focus is inside the file viewer pane.
   /// Keeps the pane open and displays a notice banner so the open file is never closed.
   @discardableResult
-  func handleFindShortcut() -> Bool {
-    guard isOpen, isPaneFocused else { return false }
+  func handleFindShortcut(responder: NSResponder? = nil) -> Bool {
+    guard hasKeyboardFocus(responder: responder) else { return false }
     showFindUnavailableNotice = true
     return true
   }
@@ -542,10 +559,12 @@ final class FileViewerPaneController {
   // MARK: - Explicit Runtime Event Handling for previewTabID
 
   private func matchesPreviewTab(_ payload: [String: Any]) -> Bool {
-    guard let active = activePreviewTabID, let tabID = payload["tabID"] as? String else {
+    guard let tabIDString = payload["tabID"] as? String,
+      let tabID = UUID(uuidString: tabIDString)
+    else {
       return false
     }
-    return tabID.caseInsensitiveCompare(active.uuidString) == .orderedSame
+    return isPreviewTab(tabID)
   }
 
   func isPreviewTab(_ tabID: UUID) -> Bool {
@@ -745,7 +764,6 @@ final class FileViewerPaneController {
     activeProfileID = nil
     isPreviewFullscreen = false
     isPictureInPictureActive = false
-    isPaneFocused = false
     showFindUnavailableNotice = false
     state = .idle
   }

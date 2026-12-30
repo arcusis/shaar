@@ -106,6 +106,23 @@ enum FileViewerKind {
       || plainTextExtensions.contains(ext)
   }
 
+  enum NarrowWindowOpenAction: Equatable, Sendable {
+    case openAsTab
+    case openInDefaultApp
+    case revealInFinder
+  }
+
+  /// Safe single-click action when the window is too narrow for the file viewer pane:
+  /// tab-eligible types open as a tab, Quick Look document/media types open in their default app,
+  /// and everything else (`.command`, `.sh`, `.jar`, `.pkg`, `.dmg`, `.app`, `.zip`, extensionless)
+  /// is revealed in Finder rather than executed.
+  static func narrowWindowAction(forExtension rawExtension: String) -> NarrowWindowOpenAction {
+    let ext = rawExtension.lowercased()
+    if canOpenAsTab(forExtension: ext) { return .openAsTab }
+    if quickLookExtensions.contains(ext) { return .openInDefaultApp }
+    return .revealInFinder
+  }
+
   /// Size cap in bytes for a given extension, or `nil` when no cap applies.
   static func sizeLimitBytes(forExtension rawExtension: String) -> Int64? {
     let ext = rawExtension.lowercased()

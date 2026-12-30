@@ -8,13 +8,68 @@ import Quartz
 import SwiftUI
 
 /// Minimal mount wrapper used in `BrowserWindow` between the Library drawer and the page card.
+/// Wraps `FileViewerPane` inside a dedicated AppKit container `NSView` so `controller.hostView`
+/// encloses all embedded Chromium, `QLPreviewView`, and SwiftUI responders for `firstResponder`
+/// containment checks.
 struct FileViewerPaneHost: View {
   let engine: BrowserEngine
   let width: CGFloat
 
   var body: some View {
-    FileViewerPane(controller: engine.fileViewerPane)
+    FileViewerPaneContainer(controller: engine.fileViewerPane)
       .frame(width: width)
+  }
+}
+
+private struct FileViewerPaneContainer: NSViewRepresentable {
+  let controller: FileViewerPaneController
+
+  func makeNSView(context: Context) -> FileViewerPaneHostView {
+    let container = FileViewerPaneHostView(controller: controller)
+    controller.hostView = container
+    return container
+  }
+
+  func updateNSView(_ container: FileViewerPaneHostView, context: Context) {
+    controller.hostView = container
+    container.update(controller: controller)
+  }
+
+  static func dismantleNSView(_ container: FileViewerPaneHostView, coordinator: ()) {
+    container.teardown()
+  }
+}
+
+private final class FileViewerPaneHostView: NSView {
+  private weak var controller: FileViewerPaneController?
+  private let hostingView: NSHostingView<FileViewerPane>
+
+  init(controller: FileViewerPaneController) {
+    self.controller = controller
+    self.hostingView = NSHostingView(rootView: FileViewerPane(controller: controller))
+    super.init(frame: .zero)
+    hostingView.frame = bounds
+    hostingView.autoresizingMask = [.width, .height]
+    addSubview(hostingView)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  func update(controller: FileViewerPaneController) {
+    self.controller = controller
+    hostingView.rootView = FileViewerPane(controller: controller)
+  }
+
+  func teardown() {
+    if controller?.hostView === self {
+      controller?.hostView = nil
+    }
+  }
+
+  override func layout() {
+    super.layout()
+    hostingView.frame = bounds
   }
 }
 
@@ -58,17 +113,9 @@ struct FileViewerPane: View {
     .focusEffectDisabled()
     .onAppear {
       isPaneFocused = true
-      controller.isPaneFocused = true
-    }
-    .onDisappear {
-      controller.isPaneFocused = false
-    }
-    .onChange(of: isPaneFocused) { _, focused in
-      controller.isPaneFocused = focused
     }
     .onChange(of: controller.focusRequestCount) { _, _ in
       isPaneFocused = true
-      controller.isPaneFocused = true
     }
     .onKeyPress(.upArrow) {
       controller.step(-1) ? .handled : .ignored

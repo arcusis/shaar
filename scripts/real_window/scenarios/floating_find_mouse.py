@@ -226,7 +226,7 @@ def focus_split_pane(case: Case, pane: str) -> dict:
 
 
 def floating_find_split_both_sides(case: Case) -> None:
-    open_split_view(case, file=FILE)
+    open_split_view(case, file=PAGE)
     for side, pane in (("split-left", PANES[0]), ("split-right", PANES[1])):
         pane_frame = focus_split_pane(case, pane)
         exercise_counted_find_clicks(case, side, watch_pages=PANES, pane_frame=pane_frame)
@@ -287,7 +287,7 @@ def floating_find_hebrew(case: Case) -> None:
     if not wait_until(lambda: case.browser.element(QUERY_FIELD), 6, 0.3):
         raise BrowserError("Command-F did not open the Find bar in Hebrew")
     case.desktop.type(TERM)
-    initial = wait_until(lambda: case.browser.element("1 / 3"), 6, 0.3)
+    initial = wait_until(lambda: case.browser.element("1 מתוך 3") or case.browser.element("1 / 3"), 6, 0.3)
     time.sleep(0.4)
     case.look("hebrew-rtl")
     case.check("hebrew: Command-F shows 1 / 3 in RTL floating capsule", bool(initial), initial)

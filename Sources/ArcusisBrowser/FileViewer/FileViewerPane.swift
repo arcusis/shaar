@@ -10,29 +10,56 @@ import SwiftUI
 /// Minimal mount wrapper used in `BrowserWindow` between the Library drawer and the page card.
 /// Wraps `FileViewerPane` inside a dedicated AppKit container `NSView` so `controller.hostView`
 /// encloses all embedded Chromium, `QLPreviewView`, and SwiftUI responders for `firstResponder`
-/// containment checks.
+/// containment checks, while forwarding SwiftUI environment values (`layoutDirection`, `locale`,
+/// `colorScheme`, and Space tint).
 struct FileViewerPaneHost: View {
   let engine: BrowserEngine
   let width: CGFloat
+  @Environment(\.layoutDirection) private var layoutDirection
+  @Environment(\.locale) private var locale
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
-    FileViewerPaneContainer(controller: engine.fileViewerPane)
-      .frame(width: width)
+    let spaceTint = engine.store?.session.selectedSpace.themeColor
+    FileViewerPaneContainer(
+      controller: engine.fileViewerPane,
+      layoutDirection: layoutDirection,
+      locale: locale,
+      colorScheme: colorScheme,
+      tintColor: spaceTint
+    )
+    .frame(width: width)
   }
 }
 
 private struct FileViewerPaneContainer: NSViewRepresentable {
   let controller: FileViewerPaneController
+  let layoutDirection: LayoutDirection
+  let locale: Locale
+  let colorScheme: ColorScheme
+  let tintColor: Color?
 
   func makeNSView(context: Context) -> FileViewerPaneHostView {
-    let container = FileViewerPaneHostView(controller: controller)
+    let container = FileViewerPaneHostView(
+      controller: controller,
+      layoutDirection: layoutDirection,
+      locale: locale,
+      colorScheme: colorScheme,
+      tintColor: tintColor
+    )
     controller.hostView = container
     return container
   }
 
   func updateNSView(_ container: FileViewerPaneHostView, context: Context) {
     controller.hostView = container
-    container.update(controller: controller)
+    container.update(
+      controller: controller,
+      layoutDirection: layoutDirection,
+      locale: locale,
+      colorScheme: colorScheme,
+      tintColor: tintColor
+    )
   }
 
   static func dismantleNSView(_ container: FileViewerPaneHostView, coordinator: ()) {
@@ -42,12 +69,27 @@ private struct FileViewerPaneContainer: NSViewRepresentable {
 
 private final class FileViewerPaneHostView: NSView {
   private weak var controller: FileViewerPaneController?
-  private let hostingView: NSHostingView<FileViewerPane>
+  private let hostingView: NSHostingView<AnyView>
 
-  init(controller: FileViewerPaneController) {
+  init(
+    controller: FileViewerPaneController,
+    layoutDirection: LayoutDirection,
+    locale: Locale,
+    colorScheme: ColorScheme,
+    tintColor: Color?
+  ) {
     self.controller = controller
-    self.hostingView = NSHostingView(rootView: FileViewerPane(controller: controller))
+    self.hostingView = NSHostingView(
+      rootView: Self.makeRootView(
+        controller: controller,
+        layoutDirection: layoutDirection,
+        locale: locale,
+        colorScheme: colorScheme,
+        tintColor: tintColor
+      )
+    )
     super.init(frame: .zero)
+    applyLayoutDirection(layoutDirection)
     hostingView.frame = bounds
     hostingView.autoresizingMask = [.width, .height]
     addSubview(hostingView)
@@ -56,9 +98,50 @@ private final class FileViewerPaneHostView: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  func update(controller: FileViewerPaneController) {
+  func update(
+    controller: FileViewerPaneController,
+    layoutDirection: LayoutDirection,
+    locale: Locale,
+    colorScheme: ColorScheme,
+    tintColor: Color?
+  ) {
     self.controller = controller
-    hostingView.rootView = FileViewerPane(controller: controller)
+    applyLayoutDirection(layoutDirection)
+    hostingView.rootView = Self.makeRootView(
+      controller: controller,
+      layoutDirection: layoutDirection,
+      locale: locale,
+      colorScheme: colorScheme,
+      tintColor: tintColor
+    )
+  }
+
+  private func applyLayoutDirection(_ direction: LayoutDirection) {
+    let appKitDirection: NSUserInterfaceLayoutDirection =
+      direction == .rightToLeft ? .rightToLeft : .leftToRight
+    if userInterfaceLayoutDirection != appKitDirection {
+      userInterfaceLayoutDirection = appKitDirection
+    }
+    if hostingView.userInterfaceLayoutDirection != appKitDirection {
+      hostingView.userInterfaceLayoutDirection = appKitDirection
+    }
+  }
+
+  private static func makeRootView(
+    controller: FileViewerPaneController,
+    layoutDirection: LayoutDirection,
+    locale: Locale,
+    colorScheme: ColorScheme,
+    tintColor: Color?
+  ) -> AnyView {
+    let base = FileViewerPane(controller: controller)
+      .environment(\.layoutDirection, layoutDirection)
+      .environment(\.locale, locale)
+      .environment(\.colorScheme, colorScheme)
+    if let tintColor {
+      return AnyView(base.tint(tintColor))
+    }
+    return AnyView(base)
   }
 
   func teardown() {

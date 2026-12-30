@@ -118,10 +118,14 @@ def person_password_field_transitions(case: Case) -> None:
     case.browser.open("/agent.html?name=other-tab", "other-tab", "t")
     check_released(case, "secure input clears when switching to another tab", shaar_pid)
 
-    # 3. Navigate away from password field.
+    # 3. Navigate away from password field, then switch to another app and back.
     focus_password_as_person(case, "person-nav", shaar_pid, shortcut="l")
     case.browser.open("/agent.html?name=away", "away", "l")
     check_released(case, "secure input clears when navigating away from password page", shaar_pid)
+    with another_app_active(case, "corner"):
+        check_released(case, "secure input stays clear in another app after navigating away", shaar_pid)
+    case.browser.bring_to_front()
+    check_released(case, "secure input stays clear after returning to Shaar on non-password page", shaar_pid)
 
     # 4. Close the password tab.
     focus_password_as_person(case, "person-close-tab", shaar_pid, shortcut="t")

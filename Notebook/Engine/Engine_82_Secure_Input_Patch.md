@@ -3,6 +3,8 @@
 Prepared against pinned Chromium 159 (`d5259508ce2741a8a95a777bc5322901f84ffbf2`).
 Do **not** apply to Engine 81; stage into `ThirdParty/ChromiumEngine/patches/` when cutting Engine 82.
 
+> **Note on scope:** Agent hidden-tab and visible-tab click+fill both passed on `52842997221` (macOS 26) and `52843003155` (macOS 27). The `SetTextInputActive` gate (limit 1 below) is a defensive safety net with no failing hidden-tab repro yet.
+
 ## Design Limits
 1. Gate `RenderWidgetHostViewMac::SetTextInputActive` on `!IsHeadless() && is_window_key_ && [NSApp isActive]`, and re-evaluate when the window becomes key again (`OnWindowIsKeyChanged(true)` -> `SetActive(true)` -> `SetTextInputActive(true)`) so password protection is never missing when a person returns to type a password.
 2. Call `[[self inputContext] deactivate]` in `RenderWidgetHostViewCocoa -resignFirstResponder` when `self.inputContext` is the active `NSTextInputContext`.

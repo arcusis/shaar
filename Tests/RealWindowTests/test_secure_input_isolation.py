@@ -101,6 +101,8 @@ class SecureInputIsolationTests(unittest.TestCase):
             state(False, None),  # switched to another tab
             state(True, 4242),   # person-nav focused
             state(False, None),  # navigated away
+            state(False, None),  # switched to other app after navigating away
+            state(False, None),  # switched back to Shaar on non-password page
             state(True, 4242),   # person-close-tab focused
             state(False, None),  # closed tab
             state(True, 4242),   # person-close-win focused
@@ -124,6 +126,8 @@ class SecureInputIsolationTests(unittest.TestCase):
             state(False, None),  # switched to another tab
             state(True, 4242),   # person-nav focused
             state(False, None),  # navigated away
+            state(False, None),  # switched to other app after navigating away
+            state(False, None),  # switched back to Shaar on non-password page
             state(True, 4242),   # person-close-tab focused
             state(False, None),  # closed tab
             state(True, 4242),   # person-close-win focused

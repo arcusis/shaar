@@ -31,3 +31,12 @@ import Testing
     #expect(normalized.contains("Vite:5173"), "\(direction): \(visibleText)")
   }
 }
+
+@Test @MainActor func compactDevelopmentLabelMatchesToolbarIconMetrics() throws {
+  let page = DevelopmentPage.detect(url: URL(string: "http://localhost:3000/")!)
+  for active in [false, true] {
+    let view = DevelopmentModeLabel(page: page, compact: true, active: active)
+    let size = NSHostingView(rootView: view).fittingSize
+    #expect(size.width == 28 && size.height == 28)
+  }
+}

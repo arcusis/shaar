@@ -100,15 +100,15 @@ struct PageAddressField: View {
     }
     .contextMenu {
       let _ = pasteboardChangeCount
-      Button(ShellL10n.string("Copy URL")) {
+      Button(ShellL10n.string("Copy URL"), icon: .copyURL) {
         if let url { _ = store.copyURL(url) }
       }
       .disabled(!BrowserStore.canCopyURL(url))
-      Button(ShellL10n.string("Share Page…")) {
+      Button(ShellL10n.string("Share Page…"), icon: .share) {
         store.sharePage(tabID: tabID, from: shareAnchor)
       }
       .disabled(store.pageShare(tabID: tabID) == nil)
-      Button(ShellL10n.string("Paste and Go")) {
+      Button(ShellL10n.string("Paste and Go"), icon: .pasteAndGo) {
         _ = Self.pasteAndGo(in: store, tabID: tabID)
       }
       .disabled(!Self.canPasteAndGo(in: store, tabID: tabID))

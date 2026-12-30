@@ -114,7 +114,7 @@ struct DownloadsPanel: View {
           quickLookURL = previewURL(for: item)
           if quickLookURL == nil { engine.downloads.fileActionFailed(profileID: profileID) }
         } label: {
-          Image(systemName: "eye")
+          Image(systemName: MenuActionIcon.quickLook.symbol)
         }
         .disabled(previewURL(for: item) == nil)
         .help(PanelsL10n.string("Quick Look"))
@@ -122,14 +122,14 @@ struct DownloadsPanel: View {
         Button {
           engine.revealDownload(item.id, profileID: profileID, open: true)
         } label: {
-          Image(systemName: "arrow.up.forward.square")
+          Image(systemName: MenuActionIcon.open.symbol)
         }
         .help(PanelsL10n.string("Open file"))
         .accessibilityLabel(PanelsL10n.format("Open %@", .string(item.filename)))
         Button {
           engine.revealDownload(item.id, profileID: profileID, open: false)
         } label: {
-          Image(systemName: "folder")
+          Image(systemName: MenuActionIcon.showInFinder.symbol)
         }
         .help(PanelsL10n.string("Show in Finder"))
         .accessibilityLabel(PanelsL10n.format("Show %@ in Finder", .string(item.filename)))
@@ -140,7 +140,7 @@ struct DownloadsPanel: View {
             action, id: item.id, profileID: profileID,
             selectedProfileID: store.session.selectedSpace.profileID)
         } label: {
-          Image(systemName: symbol(action))
+          Image(systemName: MenuActionIcon.downloadAction(action).symbol)
         }
         .help(LibraryDownloadQuery.actionLabel(action))
         .accessibilityLabel(
@@ -150,14 +150,5 @@ struct DownloadsPanel: View {
     }
     .buttonStyle(.borderless)
     .controlSize(.small)
-  }
-
-  private func symbol(_ action: DownloadAction) -> String {
-    switch action {
-    case .pause: "pause.fill"
-    case .resume: "play.fill"
-    case .cancel: "xmark"
-    case .remove: "minus.circle"
-    }
   }
 }

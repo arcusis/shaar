@@ -234,7 +234,10 @@ struct LibraryDownloadsView: View {
           downloads?.isFolderItem(item, profileID: profileID) == true ? [] : item.actions,
           id: \.rawValue
         ) { action in
-          Button(LibraryDownloadQuery.actionLabel(action)) {
+          Button(
+            LibraryDownloadQuery.actionLabel(action),
+            icon: MenuActionIcon.downloadAction(action)
+          ) {
             guard canUseDownloadActions, let downloads else { return }
             downloads.perform(
               action, id: item.id, profileID: profileID, selectedProfileID: currentProfileID)
@@ -283,14 +286,22 @@ struct LibraryDownloadsView: View {
   }
 
   @ViewBuilder
-  private func fileActions(_ item: BrowserDownload) -> some View {
+  private func fileActions(_ item: BrowserDownload, showIcons: Bool = true) -> some View {
     if item.canOpen {
-      Button(PanelsL10n.string("Quick Look")) { preview(item) }
-        .disabled(!canUseFileActions)
-      Button(PanelsL10n.string("Show in Finder")) { open(item, inFinder: true) }
-        .disabled(!canUseFileActions)
-      Button(PanelsL10n.string("Open")) { open(item, inFinder: false) }
-        .disabled(!canUseFileActions)
+      MenuActionButton(PanelsL10n.string("Quick Look"), icon: .quickLook, showIcon: showIcons) {
+        preview(item)
+      }
+      .disabled(!canUseFileActions)
+      MenuActionButton(
+        PanelsL10n.string("Show in Finder"), icon: .showInFinder, showIcon: showIcons
+      ) {
+        open(item, inFinder: true)
+      }
+      .disabled(!canUseFileActions)
+      MenuActionButton(PanelsL10n.string("Open"), icon: .open, showIcon: showIcons) {
+        open(item, inFinder: false)
+      }
+      .disabled(!canUseFileActions)
     }
   }
 
@@ -438,7 +449,7 @@ struct LibraryDownloadsView: View {
     .accessibilityLabel(item.filename)
     .accessibilityAddTraits(.isButton)
     .accessibilityAction { open(item, inFinder: false) }
-    .accessibilityActions { fileActions(item) }
+    .accessibilityActions { fileActions(item, showIcons: false) }
     .task(id: thumbnailTaskID(item, media: media)) {
       await thumbnails.load(
         item, media: media, profileID: profileID, store: store, downloads: downloads)

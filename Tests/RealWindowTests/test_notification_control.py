@@ -129,6 +129,45 @@ class FirstPersistentAlertTests(unittest.TestCase):
         case.check.assert_any_call("the site is told that the notification is shown", False,
                                    {"shown": 2, "errors": []})
 
+    def test_second_persistent_alert_checks_stays_on_screen_after_allow(self):
+        case = self.make_case()
+        banner_node = {"frame": {"x": 1000, "y": 40, "width": 320, "height": 80},
+                       "subrole": "AXNotificationCenterAlert", "title": notifications.ALERT_TITLE}
+        sleep_calls = []
+        fakes = {
+            "dismiss_tips_banners": mock.Mock(return_value=0),
+            "banner": lambda *_: banner_node,
+            "wait_until": lambda condition, *_: condition(),
+            "keyboard_after_click": lambda *_: {"banner gone": True},
+            "system_log": mock.Mock(),
+            "chromium_log": mock.Mock(),
+        }
+        with mock.patch.multiple(notifications, **fakes), mock.patch.object(notifications.time, "sleep", sleep_calls.append):
+            notifications.second_persistent_alert(case, notifications.OUTCOME_HELPER_ALLOWED)
+        self.assertIn(8, sleep_calls)
+        case.check.assert_any_call("the second alert stays on screen until clicked", banner_node,
+                                   {"subrole": "AXNotificationCenterAlert"})
+        fakes["chromium_log"].assert_called_once_with(case, "second-alert")
+
+    def test_second_persistent_alert_clicks_immediately_on_fallback(self):
+        case = self.make_case()
+        banner_node = {"frame": {"x": 1000, "y": 40, "width": 320, "height": 80},
+                       "subrole": "AXNotificationCenterBanner", "title": notifications.ALERT_TITLE}
+        sleep_calls = []
+        fakes = {
+            "dismiss_tips_banners": mock.Mock(return_value=0),
+            "banner": lambda *_: banner_node,
+            "wait_until": lambda condition, *_: condition(),
+            "keyboard_after_click": lambda *_: {"banner gone": True},
+            "system_log": mock.Mock(),
+            "chromium_log": mock.Mock(),
+        }
+        with mock.patch.multiple(notifications, **fakes), mock.patch.object(notifications.time, "sleep", sleep_calls.append):
+            notifications.second_persistent_alert(case, notifications.OUTCOME_HELPER_FALLBACK)
+        self.assertNotIn(8, sleep_calls)
+        case.desktop.click.assert_called_once_with(1160.0, 80.0)
+        fakes["chromium_log"].assert_called_once_with(case, "second-alert")
+
 
 class TipsAndLogCaptureTests(unittest.TestCase):
     def test_dismiss_tips_banners_closes_tips_and_keeps_shaar_prompt(self):

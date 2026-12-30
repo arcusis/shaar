@@ -84,15 +84,21 @@ struct BrowserWindow: View {
             windowWidth: geometry.size.width, leadingWidth: leadingWidth,
             preferredWidth: store.engine?.extensionPopupSize.width ?? 380)
           : 0
-        let fileViewerWidth: CGFloat =
+        let fileViewerAllowed =
           !store.htmlFullscreenFillsWindow && !store.isPrivate && libraryIsOpen
-            && store.libraryDrawerSection != .spaces
-            && store.engine?.fileViewerPane.isOpen == true
+          && store.libraryDrawerSection != .spaces
+        let candidateFileViewerWidth: CGFloat =
+          fileViewerAllowed
           ? FileViewerPaneLayout.paneWidth(
             windowWidth: geometry.size.width, leadingWidth: leadingWidth,
             trailingWidth: extensionDrawerWidth,
             preferredWidth: store.engine?.fileViewerPane.preferredWidth
               ?? FileViewerPaneLayout.defaultWidth)
+          : 0
+        let fileViewerCanFit = fileViewerAllowed && candidateFileViewerWidth > 0
+        let fileViewerWidth: CGFloat =
+          fileViewerCanFit && store.engine?.fileViewerPane.isOpen == true
+          ? candidateFileViewerWidth
           : 0
         let pageWidth = max(
           0,
@@ -145,7 +151,15 @@ struct BrowserWindow: View {
         )
         .animation(
           spaceReduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1),
-          value: extensionPopup?.id)
+          value: extensionPopup?.id
+        )
+        .onAppear {
+          store.engine?.fileViewerPane.updateHostVisibility(
+            canFit: fileViewerCanFit, isVisible: fileViewerCanFit)
+        }
+        .onChange(of: fileViewerCanFit) { _, canFit in
+          store.engine?.fileViewerPane.updateHostVisibility(canFit: canFit, isVisible: canFit)
+        }
       }
       .padding(.top, titlebarRowOverflow)
       if !store.htmlFullscreenFillsWindow {

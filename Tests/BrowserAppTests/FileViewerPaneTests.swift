@@ -53,15 +53,17 @@ struct FileViewerPaneTests {
     return (store, engine, runtime)
   }
 
-  // MARK: - 1. Shared Viewer Table
+  // MARK: - 1. Shared Viewer Table (Points 1 & 6)
 
-  @Test func sharedViewerTableClassifiesAllThreeViewers() async throws {
+  @Test func sharedViewerTableClassifiesAllViewersAndDropsUnsafeOrNonInlineExtensions() async throws
+  {
     let dir = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
 
     let chromiumExts = [
-      "pdf", "png", "jpg", "jpeg", "webp", "gif", "svg",
-      "html", "htm", "txt", "md", "json", "swift", "py",
+      "pdf", "png", "jpg", "jpeg", "webp", "gif",
+      "txt", "md", "markdown", "json", "js", "mjs", "css",
+      "py", "rb", "php", "pl", "pm",
       "mp4", "mp3", "webm", "mkv", "opus",
     ]
     for ext in chromiumExts {
@@ -70,6 +72,26 @@ struct FileViewerPaneTests {
       #expect(resolution.engine == .chromium, "Expected Chromium for .\(ext)")
       #expect(!resolution.isOfficeOrIWork)
     }
+
+    // Active HTML documents NEVER live-preview in Chromium -> message view with Open as tab / Open in app.
+    for ext in ["html", "htm"] {
+      let url = try makeFile(in: dir, name: "page.\(ext)", data: Data("<h1>Hi</h1>".utf8))
+      let resolution = await FileViewerKind.resolve(url, defaultAppNameProvider: { _ in "Safari" })
+      #expect(
+        resolution.engine == .message(.activeWebDocument), "Expected message view for .\(ext)")
+    }
+
+    // XML renders strictly as native plain text, NEVER as a live Chromium page.
+    let xmlURL = try makeFile(in: dir, name: "feed.xml", data: Data("<root/>".utf8))
+    let xmlRes = await FileViewerKind.resolve(xmlURL, defaultAppNameProvider: { _ in "Xcode" })
+    #expect(xmlRes.engine == .plainText)
+
+    // SVG renders via Quick Look, NEVER as a live Chromium page.
+    let svgURL = try makeFile(
+      in: dir, name: "icon.svg", data: Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8))
+    let svgRes = await FileViewerKind.resolve(svgURL, defaultAppNameProvider: { _ in "Preview" })
+    #expect(svgRes.engine == .quickLook)
+    #expect(!svgRes.isOfficeOrIWork)
 
     let quickLookOfficeExts = [
       "doc", "docx", "ppt", "pptx", "xls", "xlsx", "pages", "numbers", "key", "csv",
@@ -89,7 +111,12 @@ struct FileViewerPaneTests {
       #expect(!resolution.isOfficeOrIWork)
     }
 
-    for ext in ["zip", "dmg", "bin", "unknownext"] {
+    // Non-inline source extensions (Chromium downloads these instead of rendering inline) and
+    // unsupported archives must route to message(.unsupported), NEVER Chromium or QuickLook.
+    for ext in [
+      "ts", "tsx", "toml", "vue", "zig", "env", "yaml", "yml", "swift", "rs", "go", "sh", "sql",
+      "zip", "dmg", "bin", "unknownext",
+    ] {
       let url = try makeFile(in: dir, name: "sample.\(ext)")
       let resolution = await FileViewerKind.resolve(url, defaultAppNameProvider: { _ in "Archive" })
       #expect(resolution.engine == .message(.unsupported), "Expected message view for .\(ext)")
@@ -100,9 +127,9 @@ struct FileViewerPaneTests {
     #expect(missing.engine == .message(.missing))
   }
 
-  // MARK: - 2. UTF-8 .ts vs Binary .ts (NEVER QLPreviewView)
+  // MARK: - 2. UTF-8 .ts and Binary MPEG-TS Never Enter Chromium or QuickLook
 
-  @Test func typeScriptFileRoutesToChromiumAndBinaryTSRoutesToMessageNeverQuickLook() async throws {
+  @Test func typeScriptAndBinaryTSRouteToMessageNeverQuickLookOrChromiumDownload() async throws {
     let dir = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -110,7 +137,8 @@ struct FileViewerPaneTests {
       in: dir, name: "index.ts",
       data: Data("export const greeting: string = 'שלום';\n".utf8))
     let utf8Res = await FileViewerKind.resolve(utf8TS, defaultAppNameProvider: { _ in "Xcode" })
-    #expect(utf8Res.engine == .chromium)
+    #expect(utf8Res.engine == .message(.unsupported))
+    #expect(utf8Res.engine != .quickLook)
 
     // MPEG-2 transport stream packet (sync byte 0x47 + NUL / invalid UTF-8 bytes)
     var mpegPacket = Data([0x47, 0x40, 0x00, 0x10, 0xFF, 0xFE, 0x00, 0x80])
@@ -186,7 +214,7 @@ struct FileViewerPaneTests {
 
     var items: [FileViewerItem] = []
     for index in 0...30 {
-      let ext = index.isMultiple(of: 2) ? "html" : "txt"
+      let ext = index.isMultiple(of: 2) ? "md" : "txt"
       let file = try makeFile(in: dir, name: "doc-\(index).\(ext)")
       items.append(
         FileViewerItem(
@@ -240,7 +268,7 @@ struct FileViewerPaneTests {
     let rawNormalTabID = session.open(webURL)
     let normalTabID = try #require(rawNormalTabID)
     let profileID = session.selectedSpace.profileID
-    let htmlURL = try makeFile(in: dir, name: "preview.html", data: Data("<h1>Hi</h1>".utf8))
+    let txtURL = try makeFile(in: dir, name: "preview.txt", data: Data("Hello preview".utf8))
 
     let (store, engine, runtime) = try makeFixture(session: session)
     defer {
@@ -252,38 +280,39 @@ struct FileViewerPaneTests {
     #expect(await eventually { engine.liveTabs.contains(normalTabID) })
 
     let item = FileViewerItem(
-      id: "preview-1", url: htmlURL, profileID: profileID, downloadsDirectory: dir)
+      id: "preview-1", url: txtURL, profileID: profileID, downloadsDirectory: dir)
     engine.fileViewerPane.open(item, in: [item])
     #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
     let previewID = try #require(engine.fileViewerPane.activePreviewTabID)
 
-    // JS alert -> dismissed (accepted: false), beforeunload -> allowed (accepted: true).
+    // JS alert -> dismissed (accepted: false), beforeUnload -> allowed (accepted: true)
+    // using the real engine `dialogType` payload key.
     runtime.onJavaScriptDialogRequest?([
       "id": "js-alert-1", "windowID": engine.windowID, "tabID": previewID.uuidString,
-      "kind": "alert", "message": "hi",
+      "profileID": profileID.uuidString, "dialogType": "alert", "message": "hi",
     ])
     runtime.onJavaScriptDialogRequest?([
       "id": "js-leave-1", "windowID": engine.windowID, "tabID": previewID.uuidString,
-      "kind": "beforeunload", "message": "",
+      "profileID": profileID.uuidString, "dialogType": "beforeUnload", "message": "",
     ])
     #expect(runtime.resolvedDialogs["js-alert-1"] == false)
     #expect(runtime.resolvedDialogs["js-leave-1"] == true)
     #expect(store.sheet == nil)
 
-    // Website permission -> refused (.block), never queued on store.
+    // Website permission -> dismissed (.dismiss, never persisted .block), never queued on store.
     runtime.onWebsiteMediaRequest?([
       "id": "perm-1", "windowID": engine.windowID, "tabID": previewID.uuidString,
       "profileID": profileID.uuidString, "origin": "file://", "kinds": ["camera"],
     ])
-    #expect(runtime.resolvedMediaDecisions["perm-1"] == "block")
+    #expect(runtime.resolvedMediaDecisions["perm-1"] == "dismiss")
     #expect(store.websitePermissionRequests.isEmpty)
 
-    // Print -> accepted without hanging.
+    // Print -> refused cleanly (never auto-accepted silently).
     runtime.onPrintRequest?([
       "id": "print-1", "windowID": engine.windowID, "tabID": previewID.uuidString,
       "profileID": profileID.uuidString,
     ])
-    #expect(runtime.resolvedPrints["print-1"] == true)
+    #expect(runtime.resolvedPrints["print-1"] == false)
 
     // Fullscreen video -> tracked and exitable.
     runtime.onTabFullscreenChanged?(previewID.uuidString, true)
@@ -449,6 +478,7 @@ struct FileViewerPaneTests {
       engine.suspensionTask?.cancel()
     }
 
+    #expect(store.showLibraryDrawer(.downloads))
     let item = FileViewerItem(
       id: "docx-1", url: docxURL, profileID: profileID, downloadsDirectory: dir)
     engine.fileViewerPane.open(item, in: [item])
@@ -458,14 +488,149 @@ struct FileViewerPaneTests {
         return false
       })
     #expect(!engine.fileViewerPane.showQuickLookFindNotice)
-    #expect(engine.fileViewerPane.handleFindShortcut())
+    store.showPageFind()
+    #expect(engine.fileViewerPane.isOpen)
+    #expect(store.pageFind == nil)
     #expect(engine.fileViewerPane.showQuickLookFindNotice)
+  }
+
+  // MARK: - 9. Zero Network Requests & Zero Script Execution (.html, .svg, .xml, .md, .pdf, .docx)
+
+  @Test func previewsWithScriptsAndLoopbackLinksMakeZeroNetworkRequests() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let server = try LocalHTTPRequestCounter()
+    defer { server.stop() }
+    let baseURL = "http://127.0.0.1:\(server.port)"
+
+    let htmlURL = try makeFile(
+      in: dir, name: "active.html",
+      data: Data(
+        """
+        <!doctype html><html><body>
+        <script>fetch('\(baseURL)/html-script');</script>
+        <img src="\(baseURL)/html-img">
+        <a href="\(baseURL)/html-link">link</a>
+        </body></html>
+        """.utf8))
+
+    let svgURL = try makeFile(
+      in: dir, name: "vector.svg",
+      data: Data(
+        """
+        <svg xmlns="http://www.w3.org/2000/svg" width="120" height="80">
+          <script>fetch('\(baseURL)/svg-script');</script>
+          <image href="\(baseURL)/svg-img" width="10" height="10"/>
+          <rect width="120" height="80" fill="#336699"/>
+        </svg>
+        """.utf8))
+
+    let xmlURL = try makeFile(
+      in: dir, name: "data.xml",
+      data: Data(
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <root xmlns:h="http://www.w3.org/1999/xhtml">
+          <h:script>fetch('\(baseURL)/xml-script');</h:script>
+          <h:img src="\(baseURL)/xml-img"/>
+        </root>
+        """.utf8))
+
+    let mdURL = try makeFile(
+      in: dir, name: "notes.md",
+      data: Data(
+        """
+        # Notes
+        <script>fetch('\(baseURL)/md-script');</script>
+        ![img](\(baseURL)/md-img)
+        [link](\(baseURL)/md-link)
+        """.utf8))
+
+    let pdfURL = try makeMinimalPDFWithScriptAndLink(
+      in: dir, scriptURL: "\(baseURL)/pdf-script", linkURL: "\(baseURL)/pdf-link")
+
+    var session = BrowserSession.fresh()
+    _ = session.open(try #require(URL(string: "https://example.test/")))
+    let profileID = session.selectedSpace.profileID
+    let (store, engine, runtime) = try makeFixture(session: session)
+    defer {
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    // 1) .html -> message(.activeWebDocument), NEVER Chromium.
+    let htmlItem = FileViewerItem(
+      id: "sec-html", url: htmlURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(htmlItem, in: [htmlItem])
+    #expect(
+      await eventually {
+        if case .message(_, let res) = engine.fileViewerPane.state {
+          return res.engine == .message(.activeWebDocument)
+        }
+        return false
+      })
+    #expect(runtime.openedFileCalls.isEmpty)
+    #expect(engine.fileViewerPane.canOpenCurrentAsTab)
+
+    // 2) .svg -> QuickLook, NEVER Chromium; render offscreen in QLPreviewView until loaded.
+    let svgItem = FileViewerItem(
+      id: "sec-svg", url: svgURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(svgItem, in: [svgItem])
+    #expect(
+      await eventually {
+        if case .quickLook = engine.fileViewerPane.state { return true }
+        return false
+      })
+    #expect(runtime.openedFileCalls.isEmpty)
+    try await renderOffscreenQuickLookAndWaitUntilLoaded(url: svgURL)
+
+    // 3) .xml -> native plainText, NEVER Chromium.
+    let xmlItem = FileViewerItem(
+      id: "sec-xml", url: xmlURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(xmlItem, in: [xmlItem])
+    #expect(
+      await eventually {
+        if case .plainText(_, let text, _) = engine.fileViewerPane.state {
+          return text.contains("xml-script")
+        }
+        return false
+      })
+    #expect(runtime.openedFileCalls.isEmpty)
+
+    // 4) .md -> Chromium (served as text/plain) + offscreen QLPreviewView sanity.
+    let mdItem = FileViewerItem(
+      id: "sec-md", url: mdURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(mdItem, in: [mdItem])
+    #expect(
+      await eventually {
+        if case .chromium(let item, _, _) = engine.fileViewerPane.state {
+          return item.id == "sec-md"
+        }
+        return false
+      })
+    try await renderOffscreenQuickLookAndWaitUntilLoaded(url: mdURL)
+
+    // 5) .pdf -> Chromium (PDFium) + offscreen QLPreviewView sanity.
+    let pdfItem = FileViewerItem(
+      id: "sec-pdf", url: pdfURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(pdfItem, in: [pdfItem])
+    #expect(
+      await eventually {
+        if case .chromium(let item, _, _) = engine.fileViewerPane.state {
+          return item.id == "sec-pdf"
+        }
+        return false
+      })
+    try await renderOffscreenQuickLookAndWaitUntilLoaded(url: pdfURL)
+
+    #expect(server.requestCount == 0)
     _ = store
   }
 
-  // MARK: - 9. Zero Network Requests on .docx with Linked Remote Image
-
-  @Test func docxWithLinkedRemoteImageMakesZeroNetworkRequests() async throws {
+  @Test func docxWithLinkedRemoteImageWaitsForQuickLookLoadAndMakesZeroNetworkRequests()
+    async throws
+  {
     let dir = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -478,20 +643,413 @@ struct FileViewerPaneTests {
     #expect(resolution.engine == .quickLook)
     #expect(resolution.isOfficeOrIWork)
 
-    // Mount QLPreviewView offscreen with autostarts = false (no visible window, no focus stealing).
+    try await renderOffscreenQuickLookAndWaitUntilLoaded(url: docxURL)
+    #expect(server.requestCount == 0)
+  }
+
+  // MARK: - 10. Crash & Retry 5 Times Leaves Exact Same Tab Count (Point 2)
+
+  @Test func crashAndRetryFiveTimesNeverLeaksTabsInRuntime() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var session = BrowserSession.fresh()
+    let rawNormalTabID = session.open(try #require(URL(string: "https://example.test/main")))
+    let normalTabID = try #require(rawNormalTabID)
+    let profileID = session.selectedSpace.profileID
+    let pdfURL = try makeFile(in: dir, name: "report.pdf", data: Data("%PDF-1.4\n%%EOF\n".utf8))
+
+    let (store, engine, runtime) = try makeFixture(session: session)
+    defer {
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    engine.reconcile()
+    #expect(await eventually { engine.liveTabs.contains(normalTabID) })
+    let baselineTabCount = runtime.tabOwners.count
+    #expect(baselineTabCount == 1)
+
+    let item = FileViewerItem(
+      id: "crash-pdf", url: pdfURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(item, in: [item])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+    #expect(runtime.tabOwners.count == baselineTabCount + 1)
+
+    for _ in 0..<5 {
+      let crashedTabID = try #require(engine.fileViewerPane.activePreviewTabID)
+      runtime.onRendererGone?(crashedTabID.uuidString, profileID.uuidString, "crashed", 11)
+
+      // Crashed tab MUST be discarded immediately so it does not leak in Chromium.
+      #expect(runtime.tabOwners[crashedTabID.uuidString] == nil)
+      #expect(runtime.tabOwners.count == baselineTabCount)
+      if case .crashed = engine.fileViewerPane.state {
+        // expected
+      } else {
+        Issue.record("Expected .crashed state after renderer gone")
+      }
+
+      engine.fileViewerPane.retryCurrentFile()
+      #expect(
+        await eventually {
+          engine.fileViewerPane.activePreviewTabID != nil
+            && engine.fileViewerPane.activePreviewTabID != crashedTabID
+        })
+      #expect(runtime.tabOwners.count == baselineTabCount + 1)
+    }
+
+    engine.fileViewerPane.close()
+    #expect(runtime.tabOwners.count == baselineTabCount)
+    _ = store
+  }
+
+  // MARK: - 11. Hidden But Running & Narrow Window Opens As Tab (Point 3)
+
+  @Test func hiddenPaneClosesImmediatelyAndNarrowWindowClickOpensAsTab() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var session = BrowserSession.fresh()
+    let rawNormalTabID = session.open(try #require(URL(string: "https://example.test/video")))
+    let normalTabID = try #require(rawNormalTabID)
+    let profileID = session.selectedSpace.profileID
+    let mp4URL = try makeFile(in: dir, name: "clip.mp4")
+
+    let (store, engine, runtime) = try makeFixture(session: session)
+    defer {
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    engine.reconcile()
+    #expect(await eventually { engine.liveTabs.contains(normalTabID) })
+
+    let item = FileViewerItem(
+      id: "clip-1", url: mp4URL, profileID: profileID, downloadsDirectory: dir)
+
+    // 1) Pane open -> window narrows (paneWidth == 0) -> closes immediately so media stops.
+    engine.fileViewerPane.open(item, in: [item])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+    let previewID = try #require(engine.fileViewerPane.activePreviewTabID)
+    engine.fileViewerPane.updateHostVisibility(canFit: false, isVisible: false)
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(engine.fileViewerPane.activePreviewTabID == nil)
+    #expect(runtime.tabOwners[previewID.uuidString] == nil)
+
+    // 2) While narrow (`canFitInWindow == false`), single click in Library opens visibly as a tab.
+    let tabsBefore = store.session.selectedSpace.tabs.count
+    engine.fileViewerPane.open(item, in: [item])
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(engine.fileViewerPane.activePreviewTabID == nil)
+    #expect(store.session.selectedSpace.tabs.count == tabsBefore + 1)
+    #expect(store.session.selectedPage?.tab.url == mp4URL)
+
+    // 3) Re-enable wide window; entering HTML fullscreen closes the preview immediately.
+    engine.fileViewerPane.updateHostVisibility(canFit: true, isVisible: true)
+    store.session.selectTab(normalTabID, in: store.session.selectedSpaceID)
+    engine.fileViewerPane.open(item, in: [item])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+    store.receiveHTMLFullscreen(normalTabID, active: true)
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(engine.fileViewerPane.activePreviewTabID == nil)
+
+    // 4) Library dismissal closes the preview immediately.
+    store.receiveHTMLFullscreen(normalTabID, active: false)
+    _ = store.showLibraryDrawer(.downloads)
+    engine.fileViewerPane.open(item, in: [item])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+    store.closeLibraryDrawer()
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(engine.fileViewerPane.activePreviewTabID == nil)
+  }
+
+  // MARK: - 12. Hide "Open as tab" for Quick Look Files in #4601 (Point 4)
+
+  @Test func openAsTabIsHiddenForQuickLookFilesAndEnabledForChromiumAndHTML() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var session = BrowserSession.fresh()
+    _ = session.open(try #require(URL(string: "https://example.test/")))
+    let profileID = session.selectedSpace.profileID
+    let (store, engine, _) = try makeFixture(session: session)
+    defer {
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    for ext in ["docx", "pages", "csv", "heic", "mov", "svg"] {
+      let url = try makeFile(in: dir, name: "file.\(ext)")
+      let item = FileViewerItem(
+        id: "ql-\(ext)", url: url, profileID: profileID, downloadsDirectory: dir)
+      engine.fileViewerPane.open(item, in: [item])
+      #expect(
+        await eventually {
+          if case .quickLook = engine.fileViewerPane.state { return true }
+          return false
+        })
+      #expect(!engine.fileViewerPane.canOpenCurrentAsTab, "Expected Open as tab hidden for .\(ext)")
+      #expect(engine.fileViewerPane.openCurrentAsTab() == nil)
+      #expect(engine.fileViewerPane.isOpen)
+    }
+
+    let htmlURL = try makeFile(in: dir, name: "page.html", data: Data("<p>ok</p>".utf8))
+    let htmlItem = FileViewerItem(
+      id: "html-tab", url: htmlURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(htmlItem, in: [htmlItem])
+    #expect(
+      await eventually {
+        if case .message(_, let res) = engine.fileViewerPane.state {
+          return res.engine == .message(.activeWebDocument)
+        }
+        return false
+      })
+    #expect(engine.fileViewerPane.canOpenCurrentAsTab)
+    let tabID = engine.fileViewerPane.openCurrentAsTab()
+    #expect(tabID != nil)
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(store.session.selectedPage?.tab.url == htmlURL)
+  }
+
+  // MARK: - 13. Keyboard Focus & No Visibility/PiP Churn on Preview Open (Point 7)
+
+  @Test func openingPreviewDoesNotReactivateNormalTabOrTriggerPiPAndClaimsPaneFocus() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var session = BrowserSession.fresh()
+    let rawNormalTabID = session.open(try #require(URL(string: "https://example.test/playing")))
+    let normalTabID = try #require(rawNormalTabID)
+    let profileID = session.selectedSpace.profileID
+    let txt1 = try makeFile(in: dir, name: "one.txt", data: Data("one".utf8))
+    let txt2 = try makeFile(in: dir, name: "two.txt", data: Data("two".utf8))
+
+    let (store, engine, runtime) = try makeFixture(session: session)
+    defer {
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    engine.reconcile()
+    #expect(await eventually { engine.liveTabs.contains(normalTabID) })
+    #expect(store.showLibraryDrawer(.downloads))
+    runtime.activatedTabIDs.removeAll()
+    let initialFocusCount = engine.fileViewerPane.focusRequestCount
+
+    let items = [
+      FileViewerItem(id: "k-1", url: txt1, profileID: profileID, downloadsDirectory: dir),
+      FileViewerItem(id: "k-2", url: txt2, profileID: profileID, downloadsDirectory: dir),
+    ]
+    engine.fileViewerPane.open(items[0], in: items)
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+
+    // Opening a background preview tab must NOT call activateTabID on the user's normal tab
+    // (avoiding visibilitychange and Auto-PiP on a playing video).
+    #expect(runtime.activatedTabIDs.isEmpty)
+    #expect(runtime.enteredPiPTabIDs.isEmpty)
+    #expect(store.keyboardHolder == .libraryDrawer)
+    #expect(engine.fileViewerPane.focusRequestCount > initialFocusCount)
+
+    // Stepping with arrow keys requests focus for the pane and still never reactivates normalTabID.
+    let focusBeforeStep = engine.fileViewerPane.focusRequestCount
+    #expect(engine.fileViewerPane.step(1))
+    #expect(
+      await eventually {
+        if case .chromium(let item, _, _) = engine.fileViewerPane.state {
+          return item.id == "k-2"
+        }
+        return false
+      })
+    #expect(runtime.activatedTabIDs.isEmpty)
+    #expect(runtime.enteredPiPTabIDs.isEmpty)
+    #expect(store.keyboardHolder == .libraryDrawer)
+    #expect(engine.fileViewerPane.focusRequestCount > focusBeforeStep)
+  }
+
+  // MARK: - 14. Profile Deletion Closes Preview & Awaits Preview Tab Release
+
+  @Test func prepareForProfileDeletionClosesPreviewPaneAndAwaitsPreviewTabRelease() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var session = BrowserSession.fresh()
+    let rawNormalTabID = session.open(try #require(URL(string: "https://example.test/page")))
+    let normalTabID = try #require(rawNormalTabID)
+    let profileID = session.selectedSpace.profileID
+    let pdfURL = try makeFile(in: dir, name: "doc.pdf", data: Data("%PDF-1.4\n%%EOF\n".utf8))
+
+    let runtime = FileViewerSpyRuntime()
+    let (store, engine, _) = try makeFixture(session: session, runtime: runtime)
+    defer {
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    engine.reconcile()
+    #expect(await eventually { engine.liveTabs.contains(normalTabID) })
+
+    let item = FileViewerItem(
+      id: "del-pdf", url: pdfURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(item, in: [item])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+    let previewID = try #require(engine.fileViewerPane.activePreviewTabID)
+
+    // Delay preview tab release asynchronously to prove prepareForProfileDeletion awaits it.
+    runtime.deferDiscardReleaseForTabID = previewID.uuidString
+    let releaseTask = Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(75))
+      runtime.finishDeferredDiscardRelease(previewID.uuidString)
+    }
+    defer { releaseTask.cancel() }
+
+    await engine.prepareForProfileDeletion(profileID)
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(engine.fileViewerPane.activePreviewTabID == nil)
+    #expect(runtime.discardedTabIDs.contains(previewID.uuidString))
+    #expect(runtime.windowID(forTabID: previewID.uuidString) == nil)
+    _ = store
+  }
+
+  // MARK: - 15. Preview Navigating Away Closes Pane & Opens Normal Tab
+
+  @Test func previewNavigatingAwayFromOpenedFileClosesPaneAndOpensNormalTab() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var session = BrowserSession.fresh()
+    let rawNormalTabID = session.open(try #require(URL(string: "https://example.test/home")))
+    let normalTabID = try #require(rawNormalTabID)
+    let profileID = session.selectedSpace.profileID
+    let pdfURL = try makeFile(in: dir, name: "manual.pdf", data: Data("%PDF-1.4\n%%EOF\n".utf8))
+
+    let (store, engine, runtime) = try makeFixture(session: session)
+    defer {
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    engine.reconcile()
+    #expect(await eventually { engine.liveTabs.contains(normalTabID) })
+
+    let item = FileViewerItem(
+      id: "nav-pdf", url: pdfURL, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(item, in: [item])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+    let previewID = try #require(engine.fileViewerPane.activePreviewTabID)
+
+    // Same-file fragment jump (e.g. PDF internal page anchor) stays in preview pane.
+    runtime.onTabChanged?(
+      previewID.uuidString, pdfURL.absoluteString + "#page=3", "manual.pdf", false, false, false)
+    #expect(engine.fileViewerPane.isOpen)
+    #expect(engine.fileViewerPane.activePreviewTabID == previewID)
+
+    // Navigating away (e.g. clicking an external link in a PDF) closes pane and opens normal tab.
+    let targetURL = try #require(URL(string: "https://example.test/from-pdf-link"))
+    runtime.onTabChanged?(
+      previewID.uuidString, targetURL.absoluteString, "External", true, false, false)
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(engine.fileViewerPane.activePreviewTabID == nil)
+    #expect(runtime.tabOwners[previewID.uuidString] == nil)
+    #expect(store.session.selectedPage?.tab.url == targetURL)
+  }
+
+  // MARK: - 16. Filtering Out Open File Closes Pane Without Auto-Loading Neighbor
+
+  @Test func updateItemsClosesPaneWhenOpenFileDropsOutInsteadOfLoadingNeighbor() async throws {
+    let dir = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    var session = BrowserSession.fresh()
+    _ = session.open(try #require(URL(string: "https://example.test/")))
+    let profileID = session.selectedSpace.profileID
+    let fileA = try makeFile(in: dir, name: "alpha.txt", data: Data("A".utf8))
+    let fileB = try makeFile(in: dir, name: "beta.txt", data: Data("B".utf8))
+
+    let (store, engine, runtime) = try makeFixture(session: session)
+    defer {
+      engine.fileViewerPane.close()
+      engine.suspensionTask?.cancel()
+    }
+
+    let itemA = FileViewerItem(
+      id: "item-a", url: fileA, profileID: profileID, downloadsDirectory: dir)
+    let itemB = FileViewerItem(
+      id: "item-b", url: fileB, profileID: profileID, downloadsDirectory: dir)
+    engine.fileViewerPane.open(itemA, in: [itemA, itemB])
+    #expect(await eventually { engine.fileViewerPane.activePreviewTabID != nil })
+
+    // Simulate Library search filtering out itemA while itemB remains visible.
+    engine.fileViewerPane.updateItems([itemB])
+    #expect(!engine.fileViewerPane.isOpen)
+    #expect(engine.fileViewerPane.activePreviewTabID == nil)
+    #expect(!runtime.openedFileCalls.contains { $0.url == fileB.absoluteString })
+    _ = store
+  }
+
+  /// Mounts `QLPreviewView` in an offscreen, non-visible `NSWindow` (no focus stealing),
+  /// waits until Quick Look finishes loading/drawing subviews, and cleans up.
+  private func renderOffscreenQuickLookAndWaitUntilLoaded(url: URL) async throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: -20000, y: -20000, width: 400, height: 300),
+      styleMask: [.borderless],
+      backing: .buffered,
+      defer: false)
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+
     let preview =
       QLPreviewView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), style: .normal)
       ?? QLPreviewView()
     preview.autostarts = false
     preview.shouldCloseWithWindow = false
-    preview.previewItem = docxURL as NSURL
+    window.contentView = preview
+    preview.previewItem = url as NSURL
+    preview.layoutSubtreeIfNeeded()
+    preview.displayIfNeeded()
+
     defer {
       preview.previewItem = nil
       preview.close()
+      window.contentView = nil
+      window.close()
     }
 
-    try await Task.sleep(for: .milliseconds(400))
-    #expect(server.requestCount == 0)
+    // Wait until Quick Look actually populates its display subviews (never just a fixed sleep).
+    let loaded = await eventually(within: .seconds(5)) {
+      preview.layoutSubtreeIfNeeded()
+      preview.displayIfNeeded()
+      return !preview.subviews.isEmpty
+    }
+    #expect(loaded, "Expected QLPreviewView to load subviews for \(url.lastPathComponent)")
+    // Run one additional display pass after subviews mount to ensure any render-time fetch would fire.
+    preview.layoutSubtreeIfNeeded()
+    preview.displayIfNeeded()
+    try await Task.sleep(for: .milliseconds(150))
+  }
+
+  /// Creates a valid minimal PDF containing an external `/URI` link and `/JavaScript` open action.
+  private func makeMinimalPDFWithScriptAndLink(
+    in dir: URL, scriptURL: String, linkURL: String
+  ) throws -> URL {
+    let pdf = """
+      %PDF-1.4
+      1 0 obj << /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS (app.launchURL("\(scriptURL)")) >> >> endobj
+      2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+      3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >> endobj
+      4 0 obj << /Type /Annot /Subtype /Link /Rect [10 10 100 40] /A << /S /URI /URI (\(linkURL)) >> >> endobj
+      xref
+      0 5
+      0000000000 65535 f 
+      0000000009 00000 n 
+      0000000140 00000 n 
+      0000000197 00000 n 
+      0000000279 00000 n 
+      trailer << /Size 5 /Root 1 0 R >>
+      startxref
+      380
+      %%EOF
+      """
+    return try makeFile(in: dir, name: "check.pdf", data: Data(pdf.utf8))
   }
 
   /// Creates a valid minimal `.docx` archive referencing an external HTTP image URL.
@@ -642,7 +1200,10 @@ private final class FileViewerSpyRuntime: PageRuntimeStandIn {
   var openedTabCalls: [OpenCall] = []
   var openedFileCalls: [OpenCall] = []
   var activatedTabIDs: [String] = []
+  var discardedTabIDs: [String] = []
+  var deferDiscardReleaseForTabID: String?
   var exitedFullscreenTabIDs: [String] = []
+  var enteredPiPTabIDs: [String] = []
   var exitedPiPTabIDs: [String] = []
   var resolvedDialogs: [String: Bool] = [:]
   var resolvedMediaDecisions: [String: String] = [:]
@@ -680,6 +1241,20 @@ private final class FileViewerSpyRuntime: PageRuntimeStandIn {
   }
 
   override func discardTabID(_ tabID: String) {
+    discardedTabIDs.append(tabID)
+    if deferDiscardReleaseForTabID == tabID {
+      return
+    }
+    let owner = tabOwners.removeValue(forKey: tabID)
+    if let windowID = owner?.windowID {
+      onTabClosed?(tabID, windowID)
+    }
+  }
+
+  func finishDeferredDiscardRelease(_ tabID: String) {
+    if deferDiscardReleaseForTabID == tabID {
+      deferDiscardReleaseForTabID = nil
+    }
     let owner = tabOwners.removeValue(forKey: tabID)
     if let windowID = owner?.windowID {
       onTabClosed?(tabID, windowID)
@@ -690,6 +1265,13 @@ private final class FileViewerSpyRuntime: PageRuntimeStandIn {
   {
     exitedFullscreenTabIDs.append(tabID)
     return true
+  }
+
+  override func enterPictureInPicture(
+    inTabID tabID: String, completion: @escaping (Bool) -> Void
+  ) {
+    enteredPiPTabIDs.append(tabID)
+    completion(true)
   }
 
   override func exitPictureInPicture(inTabID tabID: String) {

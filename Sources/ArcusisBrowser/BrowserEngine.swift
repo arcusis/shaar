@@ -972,8 +972,12 @@ final class BrowserEngine: PageKeyboard {
     }
     callbacks.onTabChanged = { [weak self] identity, address, title, loading, back, forward in
       guard let self, self.runtime.windowID(forTabID: identity) == self.windowID,
-        let id = UUID(uuidString: identity),
-        let ownerProfile = self.runtime.profileID(forTabID: identity),
+        let id = UUID(uuidString: identity)
+      else { return }
+      if self.fileViewerPane.handleTabAddressChanged(tabID: id, address: address) {
+        return
+      }
+      guard let ownerProfile = self.runtime.profileID(forTabID: identity),
         let profile = self.store?.session.profileID(forTabID: id),
         ownerProfile == profile.uuidString
       else { return }
@@ -1261,6 +1265,7 @@ final class BrowserEngine: PageKeyboard {
   /// Close all live tabs owned by a profile before Chromium deletes the profile.
   func prepareForProfileDeletion(_ profileID: UUID) async {
     deletingProfiles.insert(profileID)
+    let closedPreviewTabs = fileViewerPane.closeForProfileDeletion(profileID)
     store?.leavePages(ofProfile: profileID)
     leavePagesOfAgents(inProfile: profileID)
     await webKitTabs.endProfile(profileID)
@@ -1282,7 +1287,7 @@ final class BrowserEngine: PageKeyboard {
     {
       profileTabs.insert(tabID)
     }
-    var awaitingClose: [UUID] = []
+    var awaitingClose: [UUID] = Array(closedPreviewTabs)
     for id in profileTabs {
       let wasLive = liveTabs.contains(id)
       forgetTabState(id)

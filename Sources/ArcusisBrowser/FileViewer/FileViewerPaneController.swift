@@ -44,6 +44,7 @@ enum FileViewerPaneState: Equatable {
   case loading(FileViewerItem)
   case chromium(item: FileViewerItem, tabID: UUID, resolution: FileViewerResolution)
   case quickLook(item: FileViewerItem, resolution: FileViewerResolution)
+  case plainText(item: FileViewerItem, text: String, resolution: FileViewerResolution)
   case message(item: FileViewerItem, resolution: FileViewerResolution)
   case crashed(
     item: FileViewerItem, resolution: FileViewerResolution, status: String, exitCode: Int)
@@ -54,6 +55,7 @@ enum FileViewerPaneState: Equatable {
     case .loading(let item): item
     case .chromium(let item, _, _): item
     case .quickLook(let item, _): item
+    case .plainText(let item, _, _): item
     case .message(let item, _): item
     case .crashed(let item, _, _, _): item
     }
@@ -64,6 +66,7 @@ enum FileViewerPaneState: Equatable {
     case .idle, .loading: nil
     case .chromium(_, _, let resolution): resolution
     case .quickLook(_, let resolution): resolution
+    case .plainText(_, _, let resolution): resolution
     case .message(_, let resolution): resolution
     case .crashed(_, let resolution, _, _): resolution
     }
@@ -99,6 +102,8 @@ final class FileViewerPaneController {
   private(set) var activeProfileID: UUID?
   private(set) var isPreviewFullscreen = false
   private(set) var isPictureInPictureActive = false
+  private(set) var canFitInWindow = true
+  private(set) var focusRequestCount: UInt64 = 0
   var showQuickLookFindNotice = false
   var preferredWidth: CGFloat = FileViewerPaneLayout.defaultWidth
 
@@ -144,34 +149,60 @@ final class FileViewerPaneController {
   var canGoNext: Bool { isOpen && currentIndex + 1 < items.count }
   var heldSecurityScopeCount: Int { heldSecurityScopes.count }
 
+  /// `#4601`: Hide "Open as tab" for Viewer 2 (`QLPreviewView`) until `#4602` adds native file
+  /// tabs, so clicking it never feeds Chromium a file it would download again.
+  var canOpenCurrentAsTab: Bool {
+    guard isOpen, let item = currentItem, let store = engine?.store, !store.isPrivate else {
+      return false
+    }
+    if case .quickLook = state { return false }
+    if let resolution = state.resolution {
+      if case .quickLook = resolution.engine { return false }
+      if case .message(.missing) = resolution.engine { return false }
+    }
+    return NavigationInput.isLocalFileURL(state.resolution?.url ?? item.url)
+  }
+
+  /// Called by `BrowserWindow` whenever layout, Library visibility, or fullscreen changes.
+  /// If the pane cannot be displayed, close any active preview immediately so media cannot run
+  /// unseen.
+  func updateHostVisibility(canFit: Bool, isVisible: Bool) {
+    canFitInWindow = canFit
+    if !isVisible, isOpen {
+      close()
+    }
+  }
+
   /// Opens a file from Library Downloads or Media in the viewer pane.
   /// Private windows never open a pane for `file:` pages.
+  /// When the window is too narrow for the pane, a single click opens the file as a tab instead.
   func open(_ item: FileViewerItem, in list: [FileViewerItem]) {
     guard let engine, !engine.isClosed, let store = engine.store, !store.isPrivate else { return }
+    if !canFitInWindow {
+      if isOpen { close() }
+      guard NavigationInput.isLocalFileURL(item.url) else { return }
+      _ = store.openTab(item.url, in: store.session.selectedSpaceID, isSelected: true)
+      return
+    }
     let resolvedList = list.isEmpty ? [item] : list
     let index = resolvedList.firstIndex(where: { $0.id == item.id }) ?? 0
     items = resolvedList
     currentIndex = index
     isOpen = true
     showQuickLookFindNotice = false
+    focusRequestCount &+= 1
     loadCurrentItem()
   }
 
   /// Updates the Library list while the pane is open (for example when search/filter changes).
+  /// When the open file drops out of the filtered list, close the pane rather than auto-loading
+  /// a neighbor file.
   func updateItems(_ updated: [FileViewerItem]) {
     guard isOpen else { return }
-    guard let currentID = currentItem?.id else {
+    guard let currentID = currentItem?.id,
+      let newIndex = updated.firstIndex(where: { $0.id == currentID })
+    else {
       close()
-      return
-    }
-    guard let newIndex = updated.firstIndex(where: { $0.id == currentID }) else {
-      items = updated
-      if updated.isEmpty {
-        close()
-      } else {
-        currentIndex = min(currentIndex, updated.count - 1)
-        loadCurrentItem()
-      }
       return
     }
     items = updated
@@ -186,6 +217,7 @@ final class FileViewerPaneController {
     guard items.indices.contains(target) else { return false }
     currentIndex = target
     showQuickLookFindNotice = false
+    focusRequestCount &+= 1
     loadCurrentItem()
     return true
   }
@@ -208,13 +240,14 @@ final class FileViewerPaneController {
   /// Re-opens the current file (used after a renderer crash).
   func retryCurrentFile() {
     guard isOpen, currentItem != nil else { return }
+    focusRequestCount &+= 1
     loadCurrentItem()
   }
 
   /// Opens the current file as a regular `file://` tab in the selected Space and closes the pane.
   @discardableResult
   func openCurrentAsTab() -> UUID? {
-    guard isOpen, let item = currentItem, let store = engine?.store, !store.isPrivate else {
+    guard canOpenCurrentAsTab, let item = currentItem, let store = engine?.store else {
       return nil
     }
     let url = state.resolution?.url ?? item.url
@@ -255,6 +288,29 @@ final class FileViewerPaneController {
     isPreviewFullscreen = false
     _ = engine.runtime.exitFullscreen(
       forTabID: tabID.uuidString, windowID: engine.windowID, profileID: profileID.uuidString)
+  }
+
+  /// Closes the preview pane if it belongs to a profile being deleted and returns any preview
+  /// tab IDs belonging to that profile that the caller must wait on before deleting the profile.
+  func closeForProfileDeletion(_ profileID: UUID) -> Set<UUID> {
+    var tabsToAwait = Set<UUID>()
+    if let engine {
+      for tabID in closingPreviewTabIDs
+      where engine.runtime.profileID(forTabID: tabID.uuidString)?.caseInsensitiveCompare(
+        profileID.uuidString) == .orderedSame
+      {
+        tabsToAwait.insert(tabID)
+      }
+    }
+    let ownsActivePreview =
+      activeProfileID == profileID || currentItem?.profileID == profileID
+    if ownsActivePreview {
+      if let previewID = activePreviewTabID {
+        tabsToAwait.insert(previewID)
+      }
+      close()
+    }
+    return tabsToAwait
   }
 
   /// Closes the preview pane if the last normal tab of the preview's profile has closed, so
@@ -307,12 +363,26 @@ final class FileViewerPaneController {
       guard let self, !Task.isCancelled, self.generation == requestGeneration, self.isOpen else {
         return
       }
+      var plainTextContent: String?
+      if resolution.engine == .plainText {
+        plainTextContent = await FileViewerPaneController.readPlainText(at: resolution.url)
+        guard !Task.isCancelled, self.generation == requestGeneration, self.isOpen else {
+          return
+        }
+      }
       self.resolutionTask = nil
-      self.applyResolution(resolution, for: item)
+      self.applyResolution(resolution, plainText: plainTextContent, for: item)
     }
   }
 
-  private func applyResolution(_ resolution: FileViewerResolution, for item: FileViewerItem) {
+  @concurrent private static func readPlainText(at url: URL) async -> String? {
+    guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else { return nil }
+    return String(data: data, encoding: .utf8)
+  }
+
+  private func applyResolution(
+    _ resolution: FileViewerResolution, plainText: String?, for item: FileViewerItem
+  ) {
     guard let engine, !engine.isClosed, let store = engine.store, !store.isPrivate else {
       close()
       return
@@ -323,6 +393,17 @@ final class FileViewerPaneController {
       openChromiumPreview(item: item, resolution: resolution, in: engine)
     case .quickLook:
       state = .quickLook(item: item, resolution: resolution)
+    case .plainText:
+      if let plainText {
+        state = .plainText(item: item, text: plainText, resolution: resolution)
+      } else {
+        state = .message(
+          item: item,
+          resolution: FileViewerResolution(
+            url: resolution.url, engine: .message(.unreadable), byteCount: resolution.byteCount,
+            isCSVTruncatedPreview: false, isOfficeOrIWork: false,
+            defaultAppName: resolution.defaultAppName))
+      }
     case .message:
       state = .message(item: item, resolution: resolution)
     }
@@ -352,8 +433,9 @@ final class FileViewerPaneController {
         url: resolution.url.absoluteString)
       activePreviewTabID = tabID
       state = .chromium(item: item, tabID: tabID, resolution: resolution)
-      // Ensure Chromium's selected tab remains the user's normal tab, never the preview tab.
-      restoreSelectedNormalTab(in: engine)
+      // `openFileTabID` opens with `flags = 0` (background), so the user's selected normal tab
+      // stays active without calling `activateTabID` (avoiding `visibilitychange`, Auto-PiP, and
+      // keyboard focus disruption on the user's page).
     } catch {
       engine.events.router.forgetTab(identity, windowID: engine.windowID)
       state = .message(
@@ -459,10 +541,9 @@ final class FileViewerPaneController {
     guard matchesPreviewTab(payload), let engine else { return false }
     handledPreviewEventCount += 1
     if let id = payload["id"] as? String {
-      let kind = payload["kind"] as? String
-      let isBeforeUnload = kind == "beforeunload" || kind == "beforeUnload"
       engine.events.resolveJavaScriptDialog(
-        id, windowID: engine.windowID, accepted: isBeforeUnload, input: nil)
+        id, windowID: engine.windowID,
+        accepted: JavaScriptDialogRequest.answerWhenUnseen(payload), input: nil)
     }
     return true
   }
@@ -471,8 +552,9 @@ final class FileViewerPaneController {
     guard matchesPreviewTab(payload), let engine else { return false }
     handledPreviewEventCount += 1
     if let id = payload["id"] as? String {
+      // Dismiss rather than block so Chromium does not persist a permanent denial.
       engine.events.resolveMedia(
-        id, windowID: engine.windowID, decision: .block, devices: MediaDeviceChoice())
+        id, windowID: engine.windowID, decision: .dismiss, devices: MediaDeviceChoice())
     }
     return true
   }
@@ -536,7 +618,8 @@ final class FileViewerPaneController {
     guard matchesPreviewTab(payload), let engine else { return false }
     handledPreviewEventCount += 1
     if let id = payload["id"] as? String {
-      engine.events.resolvePrint(id, windowID: engine.windowID, accepted: true)
+      // Never auto-accept print silently from an ephemeral preview tab.
+      engine.events.resolvePrint(id, windowID: engine.windowID, accepted: false)
     }
     return true
   }
@@ -560,7 +643,7 @@ final class FileViewerPaneController {
     handledPreviewEventCount += 1
     let crashedItem = state.item ?? currentItem
     let crashedResolution = state.resolution
-    teardownActivePreviewTab(discardInRuntime: false)
+    teardownActivePreviewTab(discardInRuntime: true)
     if let crashedItem, let crashedResolution {
       state = .crashed(
         item: crashedItem, resolution: crashedResolution, status: status, exitCode: exitCode)
@@ -574,6 +657,31 @@ final class FileViewerPaneController {
         status: status, exitCode: exitCode)
     }
     return true
+  }
+
+  func handleTabAddressChanged(tabID: UUID, address: String) -> Bool {
+    guard activePreviewTabID == tabID else { return false }
+    handledPreviewEventCount += 1
+    let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, let navigatedURL = URL(string: trimmed) else { return true }
+    if navigatedURL.scheme?.lowercased() == "about" { return true }
+    let openedURL = state.resolution?.url ?? currentItem?.url
+    if let openedURL, isSameOpenedFileURL(navigatedURL, as: openedURL) {
+      return true
+    }
+    let store = engine?.store
+    close()
+    if let store, !store.isPrivate {
+      _ = store.openTab(navigatedURL, in: store.session.selectedSpaceID, isSelected: true)
+    }
+    return true
+  }
+
+  private func isSameOpenedFileURL(_ candidate: URL, as openedURL: URL) -> Bool {
+    guard candidate.isFileURL, openedURL.isFileURL else { return false }
+    let candidatePath = candidate.standardizedFileURL.resolvingSymlinksInPath().path
+    let openedPath = openedURL.standardizedFileURL.resolvingSymlinksInPath().path
+    return candidatePath == openedPath
   }
 
   func handleTabClosed(tabID: UUID) -> Bool {
@@ -594,6 +702,7 @@ final class FileViewerPaneController {
     if let engine {
       restoreSelectedNormalTab(in: engine)
     }
+    focusRequestCount &+= 1
     return true
   }
 

@@ -9,10 +9,12 @@ import Foundation
 enum FileViewerEngine: Equatable, Sendable {
   case chromium
   case quickLook
+  case plainText
   case message(FileViewerMessageReason)
 }
 
 enum FileViewerMessageReason: Equatable, Sendable {
+  case activeWebDocument
   case unsupported
   case missing
   case unreadable
@@ -39,34 +41,39 @@ enum FileViewerKind {
   /// Number of leading bytes inspected to distinguish UTF-8 TypeScript from binary MPEG-TS.
   static let utf8SampleByteCount = 64 * 1024
 
-  /// Viewer 1 (Chromium): PDF, web images, HTML, plain text/code, and web media.
+  /// Viewer 1 (Chromium): PDF, raster web images, verified inline text/code, and web media.
+  /// Never includes active markup (`.html`, `.htm`, `.svg`, `.xml`) or extensions Chromium
+  /// would download instead of rendering inline.
   static let chromiumExtensions: Set<String> = chromiumMediaAndDocumentExtensions.union(
     chromiumTextExtensions)
 
   static let chromiumMediaAndDocumentExtensions: Set<String> = [
     "pdf",
-    "png", "jpg", "jpeg", "webp", "gif", "svg",
-    "html", "htm",
+    "png", "jpg", "jpeg", "webp", "gif",
     "mp4", "mp3", "webm", "mkv", "opus",
   ]
 
+  /// Extensions that Chromium + macOS UTType deterministically map to `text/*` or
+  /// `application/json` and render inline as plain text (never executing scripts or downloading).
   static let chromiumTextExtensions: Set<String> = [
-    "txt", "md", "markdown", "json", "jsonl", "ndjson",
-    "swift", "ts", "tsx", "js", "jsx", "mjs", "cjs",
-    "py", "rb", "rs", "go", "c", "h", "cc", "cpp", "cxx", "hpp", "m", "mm",
-    "java", "kt", "kts", "cs", "php", "sh", "bash", "zsh", "fish",
-    "yaml", "yml", "toml", "xml", "css", "scss", "less", "sql",
-    "graphql", "gql", "ini", "cfg", "conf", "env", "log", "diff", "patch",
-    "r", "lua", "pl", "pm", "ex", "exs", "erl", "hs", "ml", "clj", "scala",
-    "dart", "zig", "nim", "tex", "rst", "adoc", "vue", "svelte", "astro",
+    "txt", "md", "markdown", "json",
+    "js", "mjs", "css",
+    "py", "rb", "php", "pl", "pm",
   ]
 
-  /// Extensions subject to the 10 MB text/markup size cap.
-  static let textCappedExtensions: Set<String> = chromiumTextExtensions.union([
-    "html", "htm", "svg",
-  ])
+  /// Active HTML documents: never live-previewed in the pane; show a message view with
+  /// "Open as tab" and "Open in app" so the user decides.
+  static let activeWebDocumentExtensions: Set<String> = [
+    "html", "htm",
+  ]
 
-  /// Viewer 2 (`QLPreviewView` with `autostarts = false`): Office, iWork, CSV, HEIC, MOV.
+  /// Markup rendered strictly as native read-only plain text (never as a live Chromium document).
+  static let plainTextExtensions: Set<String> = ["xml"]
+
+  /// Extensions subject to the 10 MB text/markup size cap.
+  static let textCappedExtensions: Set<String> = chromiumTextExtensions.union(plainTextExtensions)
+
+  /// Viewer 2 (`QLPreviewView` with `autostarts = false`): Office, iWork, CSV, HEIC, MOV, SVG.
   static let officeAndIWorkExtensions: Set<String> = [
     "doc", "docx", "ppt", "pptx", "xls", "xlsx",
     "pages", "numbers", "key",
@@ -74,16 +81,17 @@ enum FileViewerKind {
   ]
 
   static let quickLookMediaExtensions: Set<String> = [
-    "heic", "mov",
+    "heic", "mov", "svg",
   ]
 
   static let quickLookExtensions: Set<String> = officeAndIWorkExtensions.union(
     quickLookMediaExtensions)
 
-  /// Pure extension lookup for the shared viewer table. For `.ts`, callers must still verify
-  /// UTF-8 content off the main thread so binary MPEG-TS never enters Quick Look.
+  /// Pure extension lookup for the shared viewer table.
   static func baseEngine(forExtension rawExtension: String) -> FileViewerEngine {
     let ext = rawExtension.lowercased()
+    if activeWebDocumentExtensions.contains(ext) { return .message(.activeWebDocument) }
+    if plainTextExtensions.contains(ext) { return .plainText }
     if chromiumExtensions.contains(ext) { return .chromium }
     if quickLookExtensions.contains(ext) { return .quickLook }
     return .message(.unsupported)
@@ -180,9 +188,7 @@ enum FileViewerKind {
         defaultAppName: appName)
     }
 
-    // macOS treats `.ts` as MPEG-2 transport stream. Route valid UTF-8 `.ts` to Chromium and
-    // binary `.ts` to the message view — never Quick Look.
-    if ext == "ts" {
+    if base == .plainText {
       guard let handle = try? FileHandle(forReadingFrom: standardized) else {
         return FileViewerResolution(
           url: standardized, engine: .message(.unreadable), byteCount: byteCount,
@@ -193,11 +199,11 @@ enum FileViewerKind {
       let truncated = (byteCount ?? Int64(sample.count)) > Int64(sample.count)
       guard isValidUTF8TextSample(sample, wasTruncated: truncated) else {
         return FileViewerResolution(
-          url: standardized, engine: .message(.unsupported), byteCount: byteCount,
+          url: standardized, engine: .message(.unreadable), byteCount: byteCount,
           isCSVTruncatedPreview: false, isOfficeOrIWork: false, defaultAppName: appName)
       }
       return FileViewerResolution(
-        url: standardized, engine: .chromium, byteCount: byteCount,
+        url: standardized, engine: .plainText, byteCount: byteCount,
         isCSVTruncatedPreview: false, isOfficeOrIWork: false, defaultAppName: appName)
     }
 

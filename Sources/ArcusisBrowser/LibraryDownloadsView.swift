@@ -260,8 +260,8 @@ struct LibraryDownloadsView: View {
       in: RoundedRectangle(cornerRadius: 10)
     )
     .onHover { hoveredID = $0 ? item.id : nil }
-    .onTapGesture(count: 2) { open(item, inFinder: false) }
     .onTapGesture(count: 1) { openInViewerPane(item, in: list) }
+    .simultaneousGesture(TapGesture(count: 2).onEnded { open(item, inFinder: false) })
     .onDrag { dragProvider(item) }
     .task(id: media.map { thumbnailTaskID(item, media: $0) }) {
       if let media, let downloads {
@@ -416,8 +416,8 @@ struct LibraryDownloadsView: View {
     }
     .aspectRatio(1, contentMode: .fit)
     .contentShape(Rectangle())
-    .onTapGesture(count: 2) { open(item, inFinder: false) }
     .onTapGesture(count: 1) { openInViewerPane(item, in: list) }
+    .simultaneousGesture(TapGesture(count: 2).onEnded { open(item, inFinder: false) })
     .onDrag { dragProvider(item) }
     .focusable()
     .onKeyPress(keys: [.space], phases: .down) { press in

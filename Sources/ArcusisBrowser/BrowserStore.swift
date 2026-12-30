@@ -188,6 +188,9 @@ final class BrowserStore {
     htmlFullscreenFillsWindow =
       isHTMLFullscreen && fullscreenPresentation?.fillsBrowserWindow != false
     pageWindowTabID = fullscreenPresentation?.pageWindowTabID
+    if htmlFullscreenFillsWindow || isHTMLFullscreen {
+      engine?.fileViewerPane.close()
+    }
   }
 
   func receiveHTMLFullscreen(_ id: UUID, active: Bool) {
@@ -541,6 +544,8 @@ final class BrowserStore {
     libraryDrawerProfileID = section == .spaces ? nil : session.selectedSpace.profileID
     if section != .spaces {
       library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
+    } else {
+      engine?.fileViewerPane.close()
     }
     return true
   }

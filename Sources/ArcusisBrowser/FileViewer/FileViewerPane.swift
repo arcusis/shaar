@@ -24,6 +24,7 @@ struct FileViewerPane: View {
   @Bindable var controller: FileViewerPaneController
   @Environment(\.layoutDirection) private var layoutDirection
   @Environment(\.colorScheme) private var colorScheme
+  @FocusState private var isPaneFocused: Bool
   @State private var dragStartWidth: CGFloat?
 
   var body: some View {
@@ -53,7 +54,14 @@ struct FileViewerPane: View {
       resizeHandle
     }
     .focusable()
+    .focused($isPaneFocused)
     .focusEffectDisabled()
+    .onAppear {
+      isPaneFocused = true
+    }
+    .onChange(of: controller.focusRequestCount) { _, _ in
+      isPaneFocused = true
+    }
     .onKeyPress(.upArrow) {
       controller.step(-1) ? .handled : .ignored
     }
@@ -75,10 +83,6 @@ struct FileViewerPane: View {
         controller.close()
       }
       return .handled
-    }
-    .onKeyPress(characters: CharacterSet(charactersIn: "fF"), phases: .down) { press in
-      guard press.modifiers == .command else { return .ignored }
-      return controller.handleFindShortcut() ? .handled : .ignored
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel(PanelsL10n.string("File viewer"))
@@ -115,11 +119,13 @@ struct FileViewerPane: View {
       }
 
       HStack(spacing: 4) {
-        headerIconButton(
-          symbol: "arrow.up.right.square",
-          help: PanelsL10n.string("Open as tab"),
-          action: { _ = controller.openCurrentAsTab() }
-        )
+        if controller.canOpenCurrentAsTab {
+          headerIconButton(
+            symbol: "arrow.up.right.square",
+            help: PanelsL10n.string("Open as tab"),
+            action: { _ = controller.openCurrentAsTab() }
+          )
+        }
         headerIconButton(
           symbol: "folder",
           help: PanelsL10n.string("Show in Finder"),
@@ -254,12 +260,27 @@ struct FileViewerPane: View {
       FileViewerQuickLookView(url: resolution.url)
         .id(resolution.url)
 
+    case .plainText(_, let text, _):
+      plainTextView(text)
+
     case .message(let item, let resolution):
       messageView(item: item, resolution: resolution)
 
     case .crashed(let item, let resolution, _, _):
       crashedView(item: item, resolution: resolution)
     }
+  }
+
+  private func plainTextView(_ text: String) -> some View {
+    ScrollView([.vertical, .horizontal]) {
+      Text(text)
+        .font(.system(size: 12, design: .monospaced))
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+    }
+    .scrollIndicators(.automatic)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private func messageView(item: FileViewerItem, resolution: FileViewerResolution) -> some View {
@@ -283,12 +304,22 @@ struct FileViewerPane: View {
         }
 
         HStack(spacing: 10) {
-          if case .message(.missing) = resolution.engine {
+          switch resolution.engine {
+          case .message(.missing):
             Button(PanelsL10n.string("Show in Finder")) {
               controller.showCurrentInFinder()
             }
             .buttonStyle(.borderedProminent)
-          } else {
+          case .message(.activeWebDocument):
+            Button(PanelsL10n.string("Open as tab")) {
+              _ = controller.openCurrentAsTab()
+            }
+            .buttonStyle(.borderedProminent)
+            Button(openInAppTitle(for: resolution)) {
+              controller.openCurrentInDefaultApp()
+            }
+            .buttonStyle(.bordered)
+          default:
             Button(openInAppTitle(for: resolution)) {
               controller.openCurrentInDefaultApp()
             }
@@ -468,19 +499,25 @@ struct FileViewerPane: View {
 
   private func messageTitle(for resolution: FileViewerResolution) -> String {
     switch resolution.engine {
+    case .message(.activeWebDocument):
+      return PanelsL10n.string("Open HTML file as a tab")
     case .message(.missing):
       return PanelsL10n.string("File not found")
     case .message(.unreadable):
       return PanelsL10n.string("Cannot read this file")
     case .message(.tooLarge):
       return PanelsL10n.string("File is too large to preview")
-    case .message(.unsupported), .chromium, .quickLook:
+    case .message(.unsupported), .chromium, .quickLook, .plainText:
       return PanelsL10n.string("Preview unavailable")
     }
   }
 
   private func messageDescription(for resolution: FileViewerResolution) -> String {
     switch resolution.engine {
+    case .message(.activeWebDocument):
+      return PanelsL10n.string(
+        "HTML files can run scripts and load remote content. Open it as a tab or in its own app instead."
+      )
     case .message(.missing):
       return PanelsL10n.string("This file may have been moved or deleted.")
     case .message(.unreadable):
@@ -491,7 +528,7 @@ struct FileViewerPane: View {
       return PanelsL10n.format(
         "This file is %@ (preview limit is %@). Open it in its own app instead.",
         .string(sizeText), .string(limitText))
-    case .message(.unsupported), .chromium, .quickLook:
+    case .message(.unsupported), .chromium, .quickLook, .plainText:
       return PanelsL10n.string(
         "Shaar cannot show this file type in the preview pane. Open it in its own app instead.")
     }

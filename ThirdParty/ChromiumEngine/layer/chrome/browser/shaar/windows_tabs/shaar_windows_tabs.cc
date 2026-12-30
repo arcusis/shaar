@@ -44,7 +44,7 @@ std::optional<RequestedWindowBounds> PopupBounds(
     WindowOpenDisposition disposition,
     const blink::mojom::WindowFeatures& features) {
   const gfx::Rect& bounds = features.bounds;
-  if (disposition != WindowOpenDisposition::NEW_POPUP || bounds.IsEmpty())
+  if (disposition != WindowOpenDisposition::kNewPopup || bounds.IsEmpty())
     return std::nullopt;
   // Chromium has already moved the bounds onto the screen, below the menu bar,
   // so only the page's own flags tell a position from the default.
@@ -57,7 +57,7 @@ std::optional<RequestedWindowBounds> PopupBounds(
 }
 
 bool IsTabDisposition(WindowOpenDisposition disposition) {
-  return disposition != WindowOpenDisposition::NEW_PICTURE_IN_PICTURE;
+  return disposition != WindowOpenDisposition::kNewPictureInPicture;
 }
 
 bool IsKeptOffScreen(BrowserWindowInterface::Type type) {
@@ -101,19 +101,19 @@ WindowOpenDisposition DecidePrivateNavigation(
     WindowOpenDisposition disposition) {
   // Settings, history and similar pages have no private version.
   if (!IsURLAllowedInIncognito(url))
-    return WindowOpenDisposition::IGNORE_ACTION;
-  if (disposition == WindowOpenDisposition::CURRENT_TAB)
+    return WindowOpenDisposition::kIgnoreAction;
+  if (disposition == WindowOpenDisposition::kCurrentTab)
     return disposition;
   if (!window_is_open)
-    return WindowOpenDisposition::IGNORE_ACTION;
-  if (disposition != WindowOpenDisposition::NEW_WINDOW &&
-      disposition != WindowOpenDisposition::NEW_POPUP &&
-      disposition != WindowOpenDisposition::OFF_THE_RECORD) {
+    return WindowOpenDisposition::kIgnoreAction;
+  if (disposition != WindowOpenDisposition::kNewWindow &&
+      disposition != WindowOpenDisposition::kNewPopup &&
+      disposition != WindowOpenDisposition::kOffTheRecord) {
     return disposition;
   }
   return IsAllowedPrivateAdoptionURL(url)
-             ? WindowOpenDisposition::NEW_FOREGROUND_TAB
-             : WindowOpenDisposition::IGNORE_ACTION;
+             ? WindowOpenDisposition::kNewForegroundTab
+             : WindowOpenDisposition::kIgnoreAction;
 }
 
 bool AsksForPictureInPictureOpener(bool is_private, bool has_floating_document) {
@@ -136,7 +136,7 @@ TabAdoptionAction DecidePageAdoptionAction(shaar_window_kind kind,
        !IsAllowedPrivateAdoptionURL(visible_url))) {
     return TabAdoptionAction::kCloseImmediately;
   }
-  return disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB
+  return disposition == WindowOpenDisposition::kNewBackgroundTab
              ? TabAdoptionAction::kAdoptBackground
              : TabAdoptionAction::kAdoptForeground;
 }

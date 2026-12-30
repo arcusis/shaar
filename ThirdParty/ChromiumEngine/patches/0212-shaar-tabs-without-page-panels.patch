@@ -191,9 +191,10 @@ diff --git a/content/browser/eye_dropper_chooser_impl.cc b/content/browser/eye_d
      return;
    }
 diff --git a/content/browser/webid/request_handler.cc b/content/browser/webid/request_handler.cc
+index 6e1a44ec1d..03ded477a9 100644
 --- a/content/browser/webid/request_handler.cc
 +++ b/content/browser/webid/request_handler.cc
-@@ -27,6 +27,7 @@
+@@ -28,6 +28,7 @@
  #include "base/values.h"
  #include "content/browser/bad_message.h"
  #include "content/browser/devtools/devtools_instrumentation.h"
@@ -201,7 +202,7 @@ diff --git a/content/browser/webid/request_handler.cc b/content/browser/webid/re
  #include "content/browser/renderer_host/render_frame_host_impl.h"
  #include "content/browser/web_contents/web_contents_impl.h"
  #include "content/browser/webid/fake_identity_request_dialog_controller.h"
-@@ -255,6 +256,15 @@ bool RequestHandler::RequestToken(scoped_refptr<FedCmRequestSpec> spec,
+@@ -256,6 +257,15 @@ bool RequestHandler::RequestToken(scoped_refptr<Request> req,
        (intercept && should_complete_request_immediately) ||
        api_permission_delegate()->ShouldCompleteRequestImmediately();
  
@@ -214,6 +215,6 @@ diff --git a/content/browser/webid/request_handler.cc b/content/browser/webid/re
 +    return false;
 +  }
 +
-   if (IsIdPRegistrationEnabled() && spec_->providers().empty()) {
+   if (IsIdPRegistrationEnabled() && req_->providers().empty()) {
      render_frame_host().AddMessageToConsole(
          blink::mojom::ConsoleMessageLevel::kError,

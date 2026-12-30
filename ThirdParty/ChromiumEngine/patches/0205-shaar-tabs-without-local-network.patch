@@ -1,141 +1,16 @@
-diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
---- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-+++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-@@ -18,6 +18,7 @@
- #include "chrome/browser/content_settings/page_specific_content_settings_delegate.h"
- #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
- #include "chrome/browser/devtools/devtools_window.h"
-+#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
- #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
- #include "chrome/browser/file_select_helper.h"
- #include "chrome/browser/headless/headless_mode_util.h"
-@@ -543,6 +544,9 @@ content::PreloadingEligibility
- BrowserWebContentsDelegate::IsPrerender2Supported(
-     content::WebContents& web_contents,
-     content::PreloadingTriggerType trigger_type) {
-+  if (shaar::local_network::IsRefused(&web_contents)) {
-+    return content::PreloadingEligibility::kPreloadingDisabled;
-+  }
-   Profile* profile =
-       Profile::FromBrowserContext(web_contents.GetBrowserContext());
-   return prefetch::IsSomePreloadingEnabled(*profile->GetPrefs());
-@@ -1123,6 +1127,7 @@ void BrowserWebContentsDelegate::WebContentsCreated(
-   // to track `new_contents` after it is added to its TabModel this override can
-   // be removed.
-   CreateSessionServiceTabHelper(new_contents);
-+  shaar::local_network::Inherit(source_contents, new_contents);
- }
- 
- void BrowserWebContentsDelegate::RendererUnresponsive(
-diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
---- a/chrome/browser/chrome_content_browser_client.cc
-+++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -81,6 +81,7 @@
- #include "chrome/browser/chrome_content_browser_client_parts.h"
- #include "chrome/browser/content_settings/cookie_settings_factory.h"
- #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
-+#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
- #include "chrome/browser/shaar/login/shaar_login.h"
- #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service.h"
- #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service_factory.h"
-@@ -436,6 +437,7 @@
- #include "services/network/public/cpp/self_deleting_url_loader_factory.h"
- #include "services/network/public/cpp/shared_url_loader_factory.h"
- #include "services/network/public/cpp/web_sandbox_flags.h"
-+#include "services/network/public/mojom/client_security_state.mojom.h"
- #include "services/network/public/mojom/fetch_api.mojom.h"
- #include "services/network/public/mojom/network_service.mojom.h"
- #include "services/network/public/mojom/url_loader_factory.mojom.h"
-@@ -8410,6 +8412,13 @@ ChromeContentBrowserClient::ShouldOverrideLocalNetworkAccessRequestPolicy(
-       LocalNetworkAccessRequestPolicyOverride::kDefault;
- }
- 
-+network::mojom::LocalNetworkRefusalPtr
-+ChromeContentBrowserClient::GetLocalNetworkRefusal(
-+    content::WebContents* web_contents,
-+    const std::optional<url::Origin>& requester) {
-+  return shaar::local_network::RefusalFor(web_contents, requester);
-+}
-+
- bool ChromeContentBrowserClient::IsJitDisabledForSite(
-     content::BrowserContext* browser_context,
-     const GURL& site_url) {
-diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
---- a/content/browser/web_contents/web_contents_impl.cc
-+++ b/content/browser/web_contents/web_contents_impl.cc
-@@ -108,6 +108,7 @@
- #include "content/browser/renderer_host/frame_token_message_queue.h"
- #include "content/browser/renderer_host/frame_tree_node.h"
- #include "content/browser/renderer_host/input/touch_emulator_impl.h"
-+#include "content/browser/renderer_host/local_network_access_util.h"
- #include "content/browser/renderer_host/media/media_stream_manager.h"
- #include "content/browser/renderer_host/navigation_entry_impl.h"
- #include "content/browser/renderer_host/navigation_request.h"
-@@ -11292,8 +11293,14 @@ bool WebContentsImpl::IsPrivileged() {
- }
- 
- bool WebContentsImpl::DoesWebContentsDisallowServiceWorkerControl() {
--  return privileged_params_ &&
--         privileged_params_->disallow_service_worker_control;
-+  return IsLocalNetworkRefused(this) ||
-+         (privileged_params_ &&
-+          privileged_params_->disallow_service_worker_control);
-+}
-+
-+bool WebContentsImpl::DoesWebContentsDisallowSharedWorkers() {
-+  return IsLocalNetworkRefused(this) ||
-+         (privileged_params_ && privileged_params_->disallow_shared_workers);
- }
- 
- WebContents* WebContentsImpl::GetDocumentPictureInPictureOpener() {
-diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
---- a/chrome/browser/ui/navigator/browser_navigator.cc
-+++ b/chrome/browser/ui/navigator/browser_navigator.cc
-@@ -27,6 +27,7 @@
- #include "chrome/browser/prefs/incognito_mode_prefs.h"
- #include "chrome/browser/profiles/profile.h"
- #include "chrome/browser/renderer_host/chrome_navigation_ui_data.h"
-+#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
- #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
- #include "chrome/browser/tab_contents/tab_util.h"
- #include "chrome/browser/ui/browser_init_state.h"
-@@ -680,6 +681,15 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
-   }
- #endif  // BUILDFLAG(IS_CHROMEOS)
- 
-+  // Read here, because the active tab stands in for a missing source below.
-+  WebContents* const refused_source =
-+      shaar::local_network::IsRefused(params->source_contents)
-+          ? params->source_contents.get()
-+          : nullptr;
-+  if (refused_source && !shaar::local_network::KeepInItsWindow(params)) {
-+    return nullptr;
-+  }
-+
-   // Open System Apps in their standalone window if necessary.
-   // TODO(crbug.com/40136163): Remove this code after we integrate with intent
-   // handling.
-@@ -932,6 +942,8 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
-             tabs::TabInterface::MaybeGetFromContents(params->source_contents));
-       }
-       contents_to_navigate_or_insert = tab_to_insert->GetContents();
-+      shaar::local_network::Inherit(refused_source,
-+                                    contents_to_navigate_or_insert);
- 
-       apps::SetAppIdForWebContents(params->browser->GetProfile(),
-                                    contents_to_navigate_or_insert,
 diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser/chrome_browser_interface_binders.cc
+index d2299aa..8ca71e8 100644
 --- a/chrome/browser/chrome_browser_interface_binders.cc
 +++ b/chrome/browser/chrome_browser_interface_binders.cc
-@@ -29,6 +29,7 @@
- #include "chrome/browser/profiles/profile.h"
- #include "chrome/browser/profiles/profile_manager.h"
+@@ -30,6 +30,7 @@
+ #include "chrome/browser/profiles/profile_selections.h"
  #include "chrome/browser/pwc/pwc_api_binder.h"
+ #include "chrome/browser/reader_mode/reader_mode_service_factory.h"
 +#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
  #include "chrome/browser/signin/identity_manager_factory.h"
  #include "chrome/browser/speech/on_device_speech_recognition_impl.h"
  #include "chrome/browser/ssl/chrome_security_state_util.h"
-@@ -268,11 +269,20 @@ void BindNoStatePrefetchCanceler(
+@@ -288,11 +289,20 @@ void BindNoStatePrefetchCanceler(
        std::move(receiver));
  }
  
@@ -157,7 +32,7 @@ diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser
      return;
    }
    prerender::NoStatePrefetchProcessorImpl::Create(
-@@ -281,6 +291,25 @@ void BindNoStatePrefetchProcessor(
+@@ -301,6 +311,25 @@ void BindNoStatePrefetchProcessor(
            prerender::ChromeNoStatePrefetchProcessorImplDelegate>());
  }
  
@@ -183,7 +58,7 @@ diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser
  #if BUILDFLAG(IS_ANDROID)
  template <typename Interface>
  void ForwardToJavaFrame(content::RenderFrameHost* render_frame_host,
-@@ -504,13 +533,13 @@ void PopulateChromeFrameBinders(
+@@ -563,13 +592,13 @@ void PopulateChromeFrameBinders(
    map->Add<blink::mojom::PersistentRendererPrefsService>(
        &PersistentRendererPrefsManager::BindFrameReceiver);
    if (base::FeatureList::IsEnabled(features::kWebPayments)) {
@@ -199,10 +74,45 @@ diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser
    }
  #endif
  
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 6d4fd7b..223a952 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -84,6 +84,7 @@
+ #include "chrome/browser/chrome_content_browser_client_parts.h"
+ #include "chrome/browser/content_settings/cookie_settings_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "chrome/browser/shaar/login/shaar_login.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service_factory.h"
+@@ -444,6 +445,7 @@
+ #include "services/network/public/cpp/self_deleting_url_loader_factory.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ #include "services/network/public/cpp/web_sandbox_flags.h"
++#include "services/network/public/mojom/client_security_state.mojom.h"
+ #include "services/network/public/mojom/fetch_api.mojom.h"
+ #include "services/network/public/mojom/network_service.mojom.h"
+ #include "services/network/public/mojom/url_loader_factory.mojom.h"
+@@ -8621,6 +8623,13 @@ ChromeContentBrowserClient::ShouldOverrideLocalNetworkAccessRequestPolicy(
+       LocalNetworkAccessRequestPolicyOverride::kDefault;
+ }
+ 
++network::mojom::LocalNetworkRefusalPtr
++ChromeContentBrowserClient::GetLocalNetworkRefusal(
++    content::WebContents* web_contents,
++    const std::optional<url::Origin>& requester) {
++  return shaar::local_network::RefusalFor(web_contents, requester);
++}
++
+ bool ChromeContentBrowserClient::IsJitDisabledForSite(
+     content::BrowserContext* browser_context,
+     const GURL& site_url) {
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+index d5c5ea5..81b2e5c 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
-@@ -969,6 +969,9 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+@@ -998,6 +998,9 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
    ShouldOverrideLocalNetworkAccessRequestPolicy(
        content::BrowserContext* browser_context,
        const url::Origin& origin) override;
@@ -213,6 +123,7 @@ diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chr
                              const GURL& site_url) override;
    bool AreV8OptimizationsEnabledForSite(
 diff --git a/chrome/browser/predictors/network_hints_handler_impl.cc b/chrome/browser/predictors/network_hints_handler_impl.cc
+index fd78d2d..5aa00ec 100644
 --- a/chrome/browser/predictors/network_hints_handler_impl.cc
 +++ b/chrome/browser/predictors/network_hints_handler_impl.cc
 @@ -10,10 +10,12 @@
@@ -259,10 +170,78 @@ diff --git a/chrome/browser/predictors/network_hints_handler_impl.cc b/chrome/br
      return;
  
    base::UnguessableToken network_restrictions_id =
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+index 95a84c0..76e76d0 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -19,6 +19,7 @@
+ #include "chrome/browser/content_settings/page_specific_content_settings_delegate.h"
+ #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
+ #include "chrome/browser/devtools/devtools_window.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
+ #include "chrome/browser/file_select_helper.h"
+ #include "chrome/browser/headless/headless_mode_util.h"
+@@ -616,6 +617,9 @@ content::PreloadingEligibility
+ BrowserWebContentsDelegate::IsPrerender2Supported(
+     content::WebContents& web_contents,
+     content::PreloadingTriggerType trigger_type) {
++  if (shaar::local_network::IsRefused(&web_contents)) {
++    return content::PreloadingEligibility::kPreloadingDisabled;
++  }
+   Profile* profile =
+       Profile::FromBrowserContext(web_contents.GetBrowserContext());
+   return prefetch::IsSomePreloadingEnabled(*profile->GetPrefs());
+@@ -1199,6 +1203,7 @@ void BrowserWebContentsDelegate::WebContentsCreated(
+   // to track `new_contents` after it is added to its TabModel this override can
+   // be removed.
+   CreateSessionServiceTabHelper(new_contents);
++  shaar::local_network::Inherit(source_contents, new_contents);
+ }
+ 
+ void BrowserWebContentsDelegate::RendererUnresponsive(
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+index 36f3436..99cfbda 100644
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -30,6 +30,7 @@
+ #include "chrome/browser/prefs/incognito_mode_prefs.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/renderer_host/chrome_navigation_ui_data.h"
++#include "chrome/browser/shaar/local_network/shaar_local_network_rule.h"
+ #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
+ #include "chrome/browser/tab_contents/tab_util.h"
+ #include "chrome/browser/ui/browser_init_state.h"
+@@ -772,6 +773,15 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+   }
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
++  // Read here, because the active tab stands in for a missing source below.
++  WebContents* const refused_source =
++      shaar::local_network::IsRefused(params->source_contents)
++          ? params->source_contents.get()
++          : nullptr;
++  if (refused_source && !shaar::local_network::KeepInItsWindow(params)) {
++    return nullptr;
++  }
++
+   // Open System Apps in their standalone window if necessary.
+   // TODO(crbug.com/40136163): Remove this code after we integrate with intent
+   // handling.
+@@ -1077,6 +1087,8 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+               params->source_contents));
+         }
+         contents_to_navigate_or_insert = tab_to_insert->GetContents();
++        shaar::local_network::Inherit(refused_source,
++                                      contents_to_navigate_or_insert);
+ 
+         apps::SetAppIdForWebContents(params->browser->GetProfile(),
+                                      contents_to_navigate_or_insert,
 diff --git a/chrome/browser/ui/prefs/prefs_tab_helper.cc b/chrome/browser/ui/prefs/prefs_tab_helper.cc
+index a53a335..fadda5d 100644
 --- a/chrome/browser/ui/prefs/prefs_tab_helper.cc
 +++ b/chrome/browser/ui/prefs/prefs_tab_helper.cc
-@@ -25,6 +25,7 @@
+@@ -28,6 +28,7 @@
  #include "chrome/browser/font_pref_change_notifier_factory.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/renderer_preferences_util.h"
@@ -270,7 +249,7 @@ diff --git a/chrome/browser/ui/prefs/prefs_tab_helper.cc b/chrome/browser/ui/pre
  #include "chrome/browser/ui/prefs/pref_watcher.h"
  #include "chrome/common/chrome_features.h"
  #include "chrome/common/pref_font_webkit_names.h"
-@@ -347,6 +348,8 @@ PrefsTabHelper::PrefsTabHelper(WebContents* contents)
+@@ -380,6 +381,8 @@ PrefsTabHelper::PrefsTabHelper(WebContents* contents)
    blink::RendererPreferences* render_prefs =
        GetWebContents().GetMutableRendererPrefs();
    renderer_preferences_util::UpdateFromSystemSettings(render_prefs, profile_);
@@ -279,7 +258,7 @@ diff --git a/chrome/browser/ui/prefs/prefs_tab_helper.cc b/chrome/browser/ui/pre
  
  #if BUILDFLAG(IS_POSIX) && !BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_ANDROID)
    ThemeServiceFactory::GetForProfile(profile_)->AddObserver(this);
-@@ -487,6 +490,7 @@ void PrefsTabHelper::UpdateRendererPreferences() {
+@@ -527,6 +530,7 @@ void PrefsTabHelper::UpdateRendererPreferences() {
    blink::RendererPreferences* prefs =
        GetWebContents().GetMutableRendererPrefs();
    renderer_preferences_util::UpdateFromSystemSettings(prefs, profile_);
@@ -288,6 +267,7 @@ diff --git a/chrome/browser/ui/prefs/prefs_tab_helper.cc b/chrome/browser/ui/pre
  }
  
 diff --git a/content/browser/download/download_manager_impl.cc b/content/browser/download/download_manager_impl.cc
+index 0697a86..164bae9 100644
 --- a/content/browser/download/download_manager_impl.cc
 +++ b/content/browser/download/download_manager_impl.cc
 @@ -49,6 +49,7 @@
@@ -314,7 +294,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
  #include "third_party/blink/public/common/loader/referrer_utils.h"
  #include "third_party/blink/public/common/loader/throttling_url_loader.h"
  #include "third_party/blink/public/common/storage_key/storage_key.h"
-@@ -395,9 +398,23 @@ class DownloadItemFactoryImpl : public download::DownloadItemFactory {
+@@ -397,9 +400,23 @@ class DownloadItemFactoryImpl : public download::DownloadItemFactory {
    }
  };
  
@@ -340,7 +320,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
    network::URLLoaderFactoryBuilder factory_builder;
  
    if (rfh) {
-@@ -421,9 +438,10 @@ CreatePendingSharedURLLoaderFactory(StoragePartitionImpl* storage_partition,
+@@ -423,9 +440,10 @@ CreatePendingSharedURLLoaderFactory(StoragePartitionImpl* storage_partition,
          /*is_for_network_service=*/true);
    }
  
@@ -352,7 +332,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
      auto factory =
          std::move(factory_builder)
              .Finish<mojo::PendingRemote<network::mojom::URLLoaderFactory>>(
-@@ -948,6 +966,18 @@ void DownloadManagerImpl::CreateNewDownloadItemToStart(
+@@ -950,6 +968,18 @@ void DownloadManagerImpl::CreateNewDownloadItemToStart(
      bool duplicate_file_exists) {
    DCHECK_CURRENTLY_ON(BrowserThread::UI);
  
@@ -371,7 +351,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
    download::DownloadItemImpl* download = CreateActiveItem(id, *info);
    if (delegate_ && info->save_info) {
      info->needs_obfuscation = delegate_->ShouldObfuscateDownload(download);
-@@ -1646,15 +1676,28 @@ void DownloadManagerImpl::InterceptNavigationOnChecksComplete(
+@@ -1657,15 +1687,28 @@ void DownloadManagerImpl::InterceptNavigationOnChecksComplete(
        tab_url, tab_referrer_url, std::move(url_chain), std::move(cert_status),
        std::move(response_head), std::move(response_body),
        std::move(url_loader_client_endpoints),
@@ -401,7 +381,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
      bool is_download_allowed) {
    if (!is_download_allowed) {
      DropDownload();
-@@ -1733,6 +1776,7 @@ void DownloadManagerImpl::BeginResourceDownloadOnChecksComplete(
+@@ -1752,6 +1795,7 @@ void DownloadManagerImpl::BeginResourceDownloadOnChecksComplete(
      // skip_service_worker_interception() so Range/If-Range continuation
      // isn't intercepted by a SW that would return an unrelated full body.
      if (!params->skip_service_worker_interception() &&
@@ -409,7 +389,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
          base::FeatureList::IsEnabled(
              features::kServiceWorkerInterceptDownloads) &&
          params->url().SchemeIsHTTPOrHTTPS()) {
-@@ -1761,7 +1805,9 @@ void DownloadManagerImpl::BeginResourceDownloadOnChecksComplete(
+@@ -1780,7 +1824,9 @@ void DownloadManagerImpl::BeginResourceDownloadOnChecksComplete(
            // DeferredIOThreadURLLoaderFactory.
            scoped_refptr<network::SharedURLLoaderFactory> fallback_factory =
                base::MakeRefCounted<DeferredIOThreadURLLoaderFactory>(
@@ -420,7 +400,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
            // Explicit copy: C++ does not order argument evaluation, so we
            // cannot mix copy and std::move of the same scoped_refptr in one
            // call.
-@@ -1824,8 +1870,8 @@ void DownloadManagerImpl::BeginResourceDownloadOnChecksComplete(
+@@ -1843,8 +1889,8 @@ void DownloadManagerImpl::BeginResourceDownloadOnChecksComplete(
  
      StoragePartitionImpl* storage_partition = GetStoragePartitionForConfig(
          browser_context_, storage_partition_config);
@@ -431,7 +411,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
    }
  
    in_progress_manager_->BeginDownload(
-@@ -1859,8 +1905,8 @@ void DownloadManagerImpl::ContinueResourceDownloadAfterServiceWorkerIntercept(
+@@ -1878,8 +1924,8 @@ void DownloadManagerImpl::ContinueResourceDownloadAfterServiceWorkerIntercept(
          browser_context_, storage_partition_config);
      auto* rfh = RenderFrameHost::FromID(params->render_process_host_id(),
                                          params->render_frame_host_routing_id());
@@ -442,7 +422,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
    }
  
    in_progress_manager_->BeginDownload(
-@@ -1910,6 +1956,10 @@ void DownloadManagerImpl::BeginDownloadInternal(
+@@ -1938,6 +1984,10 @@ void DownloadManagerImpl::BeginDownloadInternal(
          params->url());
    }
  
@@ -453,7 +433,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
    bool content_initiated = params->content_initiated();
    if (rfh && content_initiated) {
      // Cancel downloads from non-active documents (e.g prerendered, bfcached) or
-@@ -1934,7 +1984,7 @@ void DownloadManagerImpl::BeginDownloadInternal(
+@@ -1962,7 +2012,7 @@ void DownloadManagerImpl::BeginDownloadInternal(
                &DownloadManagerImpl::BeginResourceDownloadOnChecksComplete,
                weak_factory_.GetWeakPtr(), std::move(params),
                std::move(blob_url_loader_factory), is_new_download,
@@ -462,7 +442,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
        delegate_->CheckDownloadAllowed(
            std::move(web_contents_getter), url, method, std::move(initiator),
            false /* from_download_cross_origin_redirect */, content_initiated,
-@@ -1947,7 +1997,8 @@ void DownloadManagerImpl::BeginDownloadInternal(
+@@ -1975,7 +2025,8 @@ void DownloadManagerImpl::BeginDownloadInternal(
  
    BeginResourceDownloadOnChecksComplete(
        std::move(params), std::move(blob_url_loader_factory), is_new_download,
@@ -473,6 +453,7 @@ diff --git a/content/browser/download/download_manager_impl.cc b/content/browser
  
  bool DownloadManagerImpl::IsNextIdInitialized() const {
 diff --git a/content/browser/download/download_manager_impl.h b/content/browser/download/download_manager_impl.h
+index e4764cb..ab635ea 100644
 --- a/content/browser/download/download_manager_impl.h
 +++ b/content/browser/download/download_manager_impl.h
 @@ -34,9 +34,11 @@
@@ -496,9 +477,9 @@ diff --git a/content/browser/download/download_manager_impl.h b/content/browser/
  class CONTENT_EXPORT DownloadManagerImpl
      : public DownloadManager,
        public download::InProgressDownloadManager::Delegate,
-@@ -298,11 +302,16 @@ class CONTENT_EXPORT DownloadManagerImpl
-       mojo::ScopedDataPipeConsumerHandle response_body,
+@@ -299,11 +303,16 @@ class CONTENT_EXPORT DownloadManagerImpl
        network::mojom::URLLoaderClientEndpointsPtr url_loader_client_endpoints,
+       const StoragePartitionConfig& storage_partition_config,
        bool is_download_allowed);
 +  // How the tab of `rfh` is kept away from local addresses, or null. Remembers
 +  // the frame of such a tab, see CreateNewDownloadItemToStart().
@@ -513,7 +494,7 @@ diff --git a/content/browser/download/download_manager_impl.h b/content/browser/
        bool is_download_allowed);
  
    // Continues the download after the service worker interceptor has had a
-@@ -366,6 +375,9 @@ class CONTENT_EXPORT DownloadManagerImpl
+@@ -367,6 +376,9 @@ class CONTENT_EXPORT DownloadManagerImpl
    // DownloadItemImpl already normalizes the string GUID.
    DownloadGuidMap downloads_by_guid_;
  
@@ -524,6 +505,7 @@ diff --git a/content/browser/download/download_manager_impl.h b/content/browser/
    bool shutdown_needed_;
  
 diff --git a/content/browser/preloading/prefetch/prefetch_document_manager.cc b/content/browser/preloading/prefetch/prefetch_document_manager.cc
+index c7ab5df..6f295c5 100644
 --- a/content/browser/preloading/prefetch/prefetch_document_manager.cc
 +++ b/content/browser/preloading/prefetch/prefetch_document_manager.cc
 @@ -27,6 +27,7 @@
@@ -549,6 +531,7 @@ diff --git a/content/browser/preloading/prefetch/prefetch_document_manager.cc b/
        std::make_pair(url, PreloadPipelineInfoImpl::From(*preload_pipeline_info)
                                .planned_max_preloading_type());
 diff --git a/content/browser/renderer_host/local_network_access_util.cc b/content/browser/renderer_host/local_network_access_util.cc
+index 185fe49..2ce2162 100644
 --- a/content/browser/renderer_host/local_network_access_util.cc
 +++ b/content/browser/renderer_host/local_network_access_util.cc
 @@ -9,6 +9,7 @@
@@ -559,7 +542,7 @@ diff --git a/content/browser/renderer_host/local_network_access_util.cc b/conten
  #include "content/public/common/content_features.h"
  #include "content/public/common/content_switches.h"
  #include "content/public/common/url_constants.h"
-@@ -381,4 +382,26 @@ Policy OverrideLocalNetworkAccessPolicy(
+@@ -394,4 +395,26 @@ Policy OverrideLocalNetworkAccessPolicy(
    }
  }
  
@@ -587,6 +570,7 @@ diff --git a/content/browser/renderer_host/local_network_access_util.cc b/conten
 +
  }  // namespace content
 diff --git a/content/browser/renderer_host/local_network_access_util.h b/content/browser/renderer_host/local_network_access_util.h
+index 805a000..acc9ac2 100644
 --- a/content/browser/renderer_host/local_network_access_util.h
 +++ b/content/browser/renderer_host/local_network_access_util.h
 @@ -11,10 +11,12 @@
@@ -602,7 +586,7 @@ diff --git a/content/browser/renderer_host/local_network_access_util.h b/content
  struct PolicyContainerPolicies;
  
  enum class LocalNetworkAccessRequestContext {
-@@ -97,6 +99,15 @@ OverrideLocalNetworkAccessPolicy(
+@@ -98,6 +100,15 @@ OverrideLocalNetworkAccessPolicy(
      ContentBrowserClient::LocalNetworkAccessRequestPolicyOverride
          policy_override);
  
@@ -619,9 +603,10 @@ diff --git a/content/browser/renderer_host/local_network_access_util.h b/content
  
  #endif  // CONTENT_BROWSER_RENDERER_HOST_LOCAL_NETWORK_ACCESS_UTIL_H_
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
+index d3bfe06..9f82a8e 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
-@@ -11420,6 +11420,20 @@ NavigationRequest::TakeEarlyHintsManager() {
+@@ -11923,6 +11923,20 @@ NavigationRequest::TakeEarlyHintsManager() {
  
  network::mojom::ClientSecurityStatePtr
  NavigationRequest::BuildClientSecurityStateForNavigationFetch() {
@@ -642,7 +627,7 @@ diff --git a/content/browser/renderer_host/navigation_request.cc b/content/brows
    switch (GetNavigatingFrameType()) {
      // The client [1] of the navigation fetch request is the navigation
      // initiator, so use the initiator's policies to set the
-@@ -11521,10 +11535,12 @@ NavigationRequest::BuildClientSecurityStateForCommittedDocument() {
+@@ -12045,10 +12059,12 @@ NavigationRequest::BuildClientSecurityStateForCommittedDocument() {
    const PolicyContainerPolicies& policies =
        policy_container_builder_->FinalPolicies();
  
@@ -657,9 +642,10 @@ diff --git a/content/browser/renderer_host/navigation_request.cc b/content/brows
  
  std::string NavigationRequest::GetUserAgentOverride() {
 diff --git a/content/browser/renderer_host/navigation_request.h b/content/browser/renderer_host/navigation_request.h
+index ece2413..f19ccc4 100644
 --- a/content/browser/renderer_host/navigation_request.h
 +++ b/content/browser/renderer_host/navigation_request.h
-@@ -948,6 +948,10 @@ class CONTENT_EXPORT NavigationRequest
+@@ -981,6 +981,10 @@ class CONTENT_EXPORT NavigationRequest
    network::mojom::ClientSecurityStatePtr
    BuildClientSecurityStateForNavigationFetch();
  
@@ -671,9 +657,10 @@ diff --git a/content/browser/renderer_host/navigation_request.h b/content/browse
    // document we are navigating to.
    //
 diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+index 71d681d..c3aa7c3 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -15552,10 +15552,14 @@ RenderFrameHostImpl::BuildClientSecurityState() const {
+@@ -16283,10 +16283,14 @@ RenderFrameHostImpl::BuildClientSecurityState() const {
    }
  
    const PolicyContainerPolicies& policies = policy_container_host_->policies();
@@ -689,7 +676,96 @@ diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/b
  }
  
  network::mojom::ClientSecurityStatePtr
+diff --git a/content/browser/service_worker/service_worker_client.cc b/content/browser/service_worker/service_worker_client.cc
+index ed99d1f..f3d1859 100644
+--- a/content/browser/service_worker/service_worker_client.cc
++++ b/content/browser/service_worker/service_worker_client.cc
+@@ -527,10 +527,7 @@ ServiceWorkerClient::CommitResponse(
+       // become controlled.
+       if (WebContentsImpl* web_contents =
+               WebContentsImpl::FromRenderFrameHostImpl(rfh)) {
+-        const std::optional<WebContents::PrivilegedParams>& privileged_params =
+-            web_contents->privileged_params();
+-        if (privileged_params &&
+-            privileged_params->disallow_service_worker_control) {
++        if (web_contents->DoesWebContentsDisallowServiceWorkerControl()) {
+           SetDisallowsServiceWorkerControl();
+         }
+       }
+diff --git a/content/browser/service_worker/service_worker_container_host.cc b/content/browser/service_worker/service_worker_container_host.cc
+index b6ad1bd..74f20cc 100644
+--- a/content/browser/service_worker/service_worker_container_host.cc
++++ b/content/browser/service_worker/service_worker_container_host.cc
+@@ -816,6 +816,11 @@ bool ServiceWorkerContainerHostForClient::AllowServiceWorker(
+     return false;
+   }
+ 
++  // A worker of such a page has no frame to ask below.
++  if (service_worker_client().disallows_service_worker_control()) {
++    return false;
++  }
++
+   // A WebContents created with PrivilegedParams may forbid service worker
+   // control of the pages it hosts. Every container-host method (register,
+   // getRegistration(s), and the registration-object methods) funnels through
+@@ -826,13 +831,9 @@ bool ServiceWorkerContainerHostForClient::AllowServiceWorker(
+         service_worker_client().GetRenderFrameHostId());
+     auto* web_contents =
+         static_cast<WebContentsImpl*>(WebContents::FromRenderFrameHost(rfh));
+-    if (web_contents) {
+-      const std::optional<WebContents::PrivilegedParams>& privileged_params =
+-          web_contents->privileged_params();
+-      if (privileged_params &&
+-          privileged_params->disallow_service_worker_control) {
+-        return false;
+-      }
++    if (web_contents &&
++        web_contents->DoesWebContentsDisallowServiceWorkerControl()) {
++      return false;
+     }
+   }
+ 
+diff --git a/content/browser/service_worker/service_worker_main_resource_handle.cc b/content/browser/service_worker/service_worker_main_resource_handle.cc
+index 74c1c02..5d574f7 100644
+--- a/content/browser/service_worker/service_worker_main_resource_handle.cc
++++ b/content/browser/service_worker/service_worker_main_resource_handle.cc
+@@ -47,6 +47,9 @@ void ServiceWorkerMainResourceHandle::set_service_worker_client(
+   isolation_info_ = isolation_info;
+ 
+   CHECK(service_worker_client());
++  if (disallows_service_worker_control_) {
++    service_worker_client()->SetDisallowsServiceWorkerControl();
++  }
+ }
+ 
+ void ServiceWorkerMainResourceHandle::ResetServiceWorkerClient() {
+diff --git a/content/browser/service_worker/service_worker_main_resource_handle.h b/content/browser/service_worker/service_worker_main_resource_handle.h
+index 7139320..f2eaf2d 100644
+--- a/content/browser/service_worker/service_worker_main_resource_handle.h
++++ b/content/browser/service_worker/service_worker_main_resource_handle.h
+@@ -71,6 +71,11 @@ class CONTENT_EXPORT ServiceWorkerMainResourceHandle {
+ 
+   base::WeakPtr<ServiceWorkerClient> service_worker_client();
+ 
++  // Keeps the client that is set later away from every service worker.
++  void DisallowServiceWorkerControl() {
++    disallows_service_worker_control_ = true;
++  }
++
+   base::WeakPtr<ServiceWorkerClient> parent_service_worker_client() {
+     return parent_service_worker_client_;
+   }
+@@ -121,6 +126,8 @@ class CONTENT_EXPORT ServiceWorkerMainResourceHandle {
+   // controller of the to-be-created global scope.
+   std::unique_ptr<ScopedServiceWorkerClient> scoped_service_worker_client_;
+ 
++  bool disallows_service_worker_control_ = false;
++
+   // Only set and used for workers with a blob URL.
+   const base::WeakPtr<ServiceWorkerClient> parent_service_worker_client_;
+ 
 diff --git a/content/browser/url_loader_factory_params_helper.cc b/content/browser/url_loader_factory_params_helper.cc
+index 7fadfe3..20bfe1d 100644
 --- a/content/browser/url_loader_factory_params_helper.cc
 +++ b/content/browser/url_loader_factory_params_helper.cc
 @@ -14,6 +14,7 @@
@@ -709,7 +785,38 @@ diff --git a/content/browser/url_loader_factory_params_helper.cc b/content/brows
  
    // A NoOp network restrictions ID is used for Early Hints
    // URLLoaderFactoryParams because the connection allowlists check is done by
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index 6404dba..f79df6d 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -107,6 +107,7 @@
+ #include "content/browser/renderer_host/frame_token_message_queue.h"
+ #include "content/browser/renderer_host/frame_tree_node.h"
+ #include "content/browser/renderer_host/input/touch_emulator_impl.h"
++#include "content/browser/renderer_host/local_network_access_util.h"
+ #include "content/browser/renderer_host/media/media_stream_manager.h"
+ #include "content/browser/renderer_host/navigation_entry_impl.h"
+ #include "content/browser/renderer_host/navigation_request.h"
+@@ -11390,12 +11391,14 @@ bool WebContentsImpl::IsPrivileged() {
+ }
+ 
+ bool WebContentsImpl::DoesWebContentsDisallowServiceWorkerControl() {
+-  return privileged_params_ &&
+-         privileged_params_->disallow_service_worker_control;
++  return IsLocalNetworkRefused(this) ||
++         (privileged_params_ &&
++          privileged_params_->disallow_service_worker_control);
+ }
+ 
+ bool WebContentsImpl::DoesWebContentsDisallowSharedWorkers() {
+-  return privileged_params_ && privileged_params_->disallow_shared_workers;
++  return IsLocalNetworkRefused(this) ||
++         (privileged_params_ && privileged_params_->disallow_shared_workers);
+ }
+ 
+ WebContents* WebContentsImpl::GetDocumentPictureInPictureOpener() {
 diff --git a/content/browser/webauth/webauth_request_security_checker_impl.cc b/content/browser/webauth/webauth_request_security_checker_impl.cc
+index d99d033..82ce084 100644
 --- a/content/browser/webauth/webauth_request_security_checker_impl.cc
 +++ b/content/browser/webauth/webauth_request_security_checker_impl.cc
 @@ -15,6 +15,7 @@
@@ -745,9 +852,10 @@ diff --git a/content/browser/webauth/webauth_request_security_checker_impl.cc b/
        static_cast<RenderFrameHostImpl*>(render_frame_host_)
            ->policy_container_host();
 diff --git a/content/browser/worker_host/dedicated_worker_host.cc b/content/browser/worker_host/dedicated_worker_host.cc
+index 68ad746..297e12e 100644
 --- a/content/browser/worker_host/dedicated_worker_host.cc
 +++ b/content/browser/worker_host/dedicated_worker_host.cc
-@@ -50,6 +50,7 @@
+@@ -55,6 +55,7 @@
  #include "content/public/browser/permission_descriptor_util.h"
  #include "content/public/browser/service_worker_context.h"
  #include "content/public/browser/site_isolation_policy.h"
@@ -755,7 +863,7 @@ diff --git a/content/browser/worker_host/dedicated_worker_host.cc b/content/brow
  #include "content/public/common/child_process_id_util.h"
  #include "content/public/common/content_client.h"
  #include "content/public/common/content_switches.h"
-@@ -398,6 +399,12 @@ void DedicatedWorkerHost::StartScriptLoad(
+@@ -417,6 +418,12 @@ void DedicatedWorkerHost::StartScriptLoad(
        storage_partition_impl->GetServiceWorkerContext(), base::DoNothing(),
        std::move(fetch_event_client_id),
        std::move(parent_service_worker_client));
@@ -768,7 +876,7 @@ diff --git a/content/browser/worker_host/dedicated_worker_host.cc b/content/brow
  
    network::mojom::ClientSecurityStatePtr client_security_state;
    if (creator_render_frame_host) {
-@@ -514,6 +521,8 @@ void DedicatedWorkerHost::DidStartScriptLoad(
+@@ -571,6 +578,8 @@ void DedicatedWorkerHost::DidStartScriptLoad(
      }
  
      worker_client_security_state_ = network::mojom::ClientSecurityState::New();
@@ -777,10 +885,26 @@ diff --git a/content/browser/worker_host/dedicated_worker_host.cc b/content/brow
      worker_client_security_state_->ip_address_space = CalculateIPAddressSpace(
          result->final_response_url,
          result->main_script_load_params->response_head.get(),
+diff --git a/content/browser/worker_host/shared_worker_service_impl.cc b/content/browser/worker_host/shared_worker_service_impl.cc
+index e54f1e6..d94ce42 100644
+--- a/content/browser/worker_host/shared_worker_service_impl.cc
++++ b/content/browser/worker_host/shared_worker_service_impl.cc
+@@ -170,9 +170,7 @@ void SharedWorkerServiceImpl::ConnectToWorker(
+   // requesting frame's WebContents opts out.
+   if (WebContentsImpl* web_contents =
+           WebContentsImpl::FromRenderFrameHostImpl(render_frame_host)) {
+-    const std::optional<WebContents::PrivilegedParams>& privileged_params =
+-        web_contents->privileged_params();
+-    if (privileged_params && privileged_params->disallow_shared_workers) {
++    if (web_contents->DoesWebContentsDisallowSharedWorkers()) {
+       ScriptLoadFailed(std::move(client), /*error_message=*/"");
+       return;
+     }
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+index 3b1deaf..8dfa8bc 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
-@@ -83,6 +83,7 @@
+@@ -84,6 +84,7 @@
  #include "services/network/public/cpp/features.h"
  #include "services/network/public/cpp/resource_request.h"
  #include "services/network/public/cpp/shared_url_loader_factory.h"
@@ -788,7 +912,7 @@ diff --git a/content/public/browser/content_browser_client.cc b/content/public/b
  #include "services/network/public/mojom/network_context.mojom.h"
  #include "services/network/public/mojom/network_service.mojom.h"
  #include "services/network/public/mojom/web_transport.mojom.h"
-@@ -1620,6 +1621,13 @@ ContentBrowserClient::ShouldOverrideLocalNetworkAccessRequestPolicy(
+@@ -1669,6 +1670,13 @@ ContentBrowserClient::ShouldOverrideLocalNetworkAccessRequestPolicy(
    return LocalNetworkAccessRequestPolicyOverride::kDefault;
  }
  
@@ -803,9 +927,10 @@ diff --git a/content/public/browser/content_browser_client.cc b/content/public/b
                                                  const GURL& site_url) {
    return false;
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index 41e8367..52b4a1d 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
-@@ -74,6 +74,7 @@
+@@ -73,6 +73,7 @@
  #include "services/metrics/public/cpp/ukm_source_id.h"
  #include "services/network/public/cpp/cross_origin_embedder_policy.h"
  #include "services/network/public/cpp/permissions_policy/permissions_policy_declaration.h"
@@ -813,7 +938,7 @@ diff --git a/content/public/browser/content_browser_client.h b/content/public/br
  #include "services/network/public/mojom/fetch_api.mojom-forward.h"
  #include "services/network/public/mojom/ip_address_space.mojom-forward.h"
  #include "services/network/public/mojom/network_context.mojom-forward.h"
-@@ -2768,6 +2769,13 @@ class CONTENT_EXPORT ContentBrowserClient {
+@@ -2848,6 +2849,13 @@ class CONTENT_EXPORT ContentBrowserClient {
    ShouldOverrideLocalNetworkAccessRequestPolicy(BrowserContext* browser_context,
                                                  const url::Origin& origin);
  
@@ -827,7 +952,23 @@ diff --git a/content/public/browser/content_browser_client.h b/content/public/br
    // Whether the JIT should be disabled for the given |browser_context| and
    // |site_url|. Pass an empty GURL for |site_url| to get the default JIT policy
    // for the current |browser_context|.
+diff --git a/services/cert_verifier/cert_net_url_loader/cert_net_fetcher_url_loader.cc b/services/cert_verifier/cert_net_url_loader/cert_net_fetcher_url_loader.cc
+index 8ec90db..9b5e221 100644
+--- a/services/cert_verifier/cert_net_url_loader/cert_net_fetcher_url_loader.cc
++++ b/services/cert_verifier/cert_net_url_loader/cert_net_fetcher_url_loader.cc
+@@ -533,6 +533,10 @@ void Job::StartURLLoader(network::mojom::URLLoaderFactory* factory) {
+   request->load_flags |= net::LOAD_SHOULD_BYPASS_HSTS;
+   url_loader_ =
+       network::SimpleURLLoader::Create(std::move(request), traffic_annotation);
++  // A certificate names this address, and any server can show any certificate.
++  // It must not make this device send a request to its own programs.
++  url_loader_->SetURLLoaderFactoryOptions(
++      network::mojom::kURLLoadOptionBlockThisDevice);
+   // base::Unretained(this) is safe because |this| owns |url_loader_|, which
+   // will not call the callback if it is deleted.
+   url_loader_->SetOnRedirectCallback(
 diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
+index ebc6e17..a10448d 100644
 --- a/services/network/BUILD.gn
 +++ b/services/network/BUILD.gn
 @@ -123,6 +123,8 @@ component("network_service") {
@@ -840,6 +981,7 @@ diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
      "partial_decoder.h",
      "pending_callback_chain.cc",
 diff --git a/services/network/local_network_access_checker.cc b/services/network/local_network_access_checker.cc
+index 1845b79..4ea4a97 100644
 --- a/services/network/local_network_access_checker.cc
 +++ b/services/network/local_network_access_checker.cc
 @@ -6,7 +6,9 @@
@@ -962,6 +1104,7 @@ diff --git a/services/network/local_network_access_checker.cc b/services/network
  
  }  // namespace network
 diff --git a/services/network/local_network_access_checker.h b/services/network/local_network_access_checker.h
+index 1e771a3..86121d9 100644
 --- a/services/network/local_network_access_checker.h
 +++ b/services/network/local_network_access_checker.h
 @@ -136,6 +136,19 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) LocalNetworkAccessChecker {
@@ -999,6 +1142,7 @@ diff --git a/services/network/local_network_access_checker.h b/services/network/
    bool is_request_url_scheme_http_ = false;
  
 diff --git a/services/network/network_service.cc b/services/network/network_service.cc
+index 811517e..2ad955b 100644
 --- a/services/network/network_service.cc
 +++ b/services/network/network_service.cc
 @@ -89,6 +89,7 @@
@@ -1009,7 +1153,7 @@ diff --git a/services/network/network_service.cc b/services/network/network_serv
  #include "services/network/public/cpp/content_decoding_interceptor.h"
  #include "services/network/public/cpp/crash_keys.h"
  #include "services/network/public/cpp/data_pipe_to_source_stream.h"
-@@ -481,6 +482,8 @@ void NetworkService::Initialize(mojom::NetworkServiceParamsPtr params,
+@@ -502,6 +503,8 @@ void NetworkService::Initialize(mojom::NetworkServiceParamsPtr params,
    network_change_observer_ =
        std::make_unique<net::LoggingNetworkChangeObserver>(net_log_);
  
@@ -1019,6 +1163,7 @@ diff --git a/services/network/network_service.cc b/services/network/network_serv
        std::make_unique<NetworkQualityEstimatorManager>(net_log_);
  
 diff --git a/services/network/network_service.h b/services/network/network_service.h
+index f6ce7a8..ead562b 100644
 --- a/services/network/network_service.h
 +++ b/services/network/network_service.h
 @@ -95,6 +95,7 @@ class HttpAuthCacheProxyCopier;
@@ -1029,7 +1174,7 @@ diff --git a/services/network/network_service.h b/services/network/network_servi
  class SCTAuditingCache;
  
  class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkService
-@@ -479,6 +480,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkService
+@@ -480,6 +481,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkService
    // it references.
    std::unique_ptr<net::LoggingNetworkChangeObserver> network_change_observer_;
  
@@ -1041,6 +1186,7 @@ diff --git a/services/network/network_service.h b/services/network/network_servi
    mojo::Receiver<mojom::NetworkService> receiver_{this};
 diff --git a/services/network/own_networks.cc b/services/network/own_networks.cc
 new file mode 100644
+index 0000000..a2a09f4
 --- /dev/null
 +++ b/services/network/own_networks.cc
 @@ -0,0 +1,136 @@
@@ -1182,6 +1328,7 @@ new file mode 100644
 +}  // namespace network
 diff --git a/services/network/own_networks.h b/services/network/own_networks.h
 new file mode 100644
+index 0000000..47fe65d
 --- /dev/null
 +++ b/services/network/own_networks.h
 @@ -0,0 +1,70 @@
@@ -1256,6 +1403,7 @@ new file mode 100644
 +
 +#endif  // SERVICES_NETWORK_OWN_NETWORKS_H_
 diff --git a/services/network/public/mojom/client_security_state.mojom b/services/network/public/mojom/client_security_state.mojom
+index fc6066a..6ef0214 100644
 --- a/services/network/public/mojom/client_security_state.mojom
 +++ b/services/network/public/mojom/client_security_state.mojom
 @@ -41,6 +41,13 @@ enum LocalNetworkAccessRequestPolicy {
@@ -1282,163 +1430,8 @@ diff --git a/services/network/public/mojom/client_security_state.mojom b/service
 +  [MinVersion=1] LocalNetworkRefusal? local_network_refusal;
  };
  
-diff --git a/services/network/web_transport.cc b/services/network/web_transport.cc
---- a/services/network/web_transport.cc
-+++ b/services/network/web_transport.cc
-@@ -1185,7 +1185,10 @@ void WebTransport::OnLocalNetworkAccessCheck(
-     const net::IPEndPoint& server_address,
-     const net::NetLogWithSource& net_log,
-     net::CompletionOnceCallback callback) {
--  if (!base::FeatureList::IsEnabled(
-+  const bool is_local_network_refused =
-+      client_security_state_ && client_security_state_->local_network_refusal;
-+  if (!is_local_network_refused &&
-+      !base::FeatureList::IsEnabled(
-           features::kLocalNetworkAccessChecksWebTransport)) {
-     std::move(callback).Run(net::OK);
-     return;
-diff --git a/services/network/websocket.cc b/services/network/websocket.cc
---- a/services/network/websocket.cc
-+++ b/services/network/websocket.cc
-@@ -276,7 +276,11 @@ int WebSocket::WebSocketEventHandler::OnURLRequestConnected(
- 
-   // Currently this function only does LNA checks, so if those are not enabled,
-   // return net::OK and skip the rest.
--  if (!base::FeatureList::IsEnabled(
-+  const bool is_local_network_refused =
-+      impl_->client_security_state_ &&
-+      impl_->client_security_state_->local_network_refusal;
-+  if (!is_local_network_refused &&
-+      !base::FeatureList::IsEnabled(
-           features::kLocalNetworkAccessChecksWebSockets)) {
-     return net::OK;
-   }
-diff --git a/content/browser/service_worker/service_worker_client.cc b/content/browser/service_worker/service_worker_client.cc
---- a/content/browser/service_worker/service_worker_client.cc
-+++ b/content/browser/service_worker/service_worker_client.cc
-@@ -527,10 +527,7 @@ ServiceWorkerClient::CommitResponse(
-       // become controlled.
-       if (WebContentsImpl* web_contents =
-               WebContentsImpl::FromRenderFrameHostImpl(rfh)) {
--        const std::optional<WebContents::PrivilegedParams>& privileged_params =
--            web_contents->privileged_params();
--        if (privileged_params &&
--            privileged_params->disallow_service_worker_control) {
-+        if (web_contents->DoesWebContentsDisallowServiceWorkerControl()) {
-           SetDisallowsServiceWorkerControl();
-         }
-       }
-diff --git a/content/browser/service_worker/service_worker_container_host.cc b/content/browser/service_worker/service_worker_container_host.cc
---- a/content/browser/service_worker/service_worker_container_host.cc
-+++ b/content/browser/service_worker/service_worker_container_host.cc
-@@ -817,6 +817,11 @@ bool ServiceWorkerContainerHostForClient::AllowServiceWorker(
-     return false;
-   }
- 
-+  // A worker of such a page has no frame to ask below.
-+  if (service_worker_client().disallows_service_worker_control()) {
-+    return false;
-+  }
-+
-   // A WebContents created with PrivilegedParams may forbid service worker
-   // control of the pages it hosts. Every container-host method (register,
-   // getRegistration(s), and the registration-object methods) funnels through
-@@ -827,13 +832,9 @@ bool ServiceWorkerContainerHostForClient::AllowServiceWorker(
-         service_worker_client().GetRenderFrameHostId());
-     auto* web_contents =
-         static_cast<WebContentsImpl*>(WebContents::FromRenderFrameHost(rfh));
--    if (web_contents) {
--      const std::optional<WebContents::PrivilegedParams>& privileged_params =
--          web_contents->privileged_params();
--      if (privileged_params &&
--          privileged_params->disallow_service_worker_control) {
--        return false;
--      }
-+    if (web_contents &&
-+        web_contents->DoesWebContentsDisallowServiceWorkerControl()) {
-+      return false;
-     }
-   }
- 
-diff --git a/content/browser/service_worker/service_worker_main_resource_handle.cc b/content/browser/service_worker/service_worker_main_resource_handle.cc
---- a/content/browser/service_worker/service_worker_main_resource_handle.cc
-+++ b/content/browser/service_worker/service_worker_main_resource_handle.cc
-@@ -47,6 +47,9 @@ void ServiceWorkerMainResourceHandle::set_service_worker_client(
-   isolation_info_ = isolation_info;
- 
-   CHECK(service_worker_client());
-+  if (disallows_service_worker_control_) {
-+    service_worker_client()->SetDisallowsServiceWorkerControl();
-+  }
- }
- 
- base::WeakPtr<ServiceWorkerClient>
-diff --git a/content/browser/service_worker/service_worker_main_resource_handle.h b/content/browser/service_worker/service_worker_main_resource_handle.h
---- a/content/browser/service_worker/service_worker_main_resource_handle.h
-+++ b/content/browser/service_worker/service_worker_main_resource_handle.h
-@@ -63,6 +63,11 @@ class CONTENT_EXPORT ServiceWorkerMainResourceHandle {
- 
-   base::WeakPtr<ServiceWorkerClient> service_worker_client();
- 
-+  // Keeps the client that is set later away from every service worker.
-+  void DisallowServiceWorkerControl() {
-+    disallows_service_worker_control_ = true;
-+  }
-+
-   base::WeakPtr<ServiceWorkerClient> parent_service_worker_client() {
-     return parent_service_worker_client_;
-   }
-@@ -113,6 +118,8 @@ class CONTENT_EXPORT ServiceWorkerMainResourceHandle {
-   // controller of the to-be-created global scope.
-   std::unique_ptr<ScopedServiceWorkerClient> scoped_service_worker_client_;
- 
-+  bool disallows_service_worker_control_ = false;
-+
-   // Only set and used for workers with a blob URL.
-   const base::WeakPtr<ServiceWorkerClient> parent_service_worker_client_;
- 
-diff --git a/content/browser/web_contents/web_contents_impl.h b/content/browser/web_contents/web_contents_impl.h
---- a/content/browser/web_contents/web_contents_impl.h
-+++ b/content/browser/web_contents/web_contents_impl.h
-@@ -377,6 +377,9 @@ class CONTENT_EXPORT WebContentsImpl
-     return privileged_params_;
-   }
- 
-+  // Whether frames here may neither create nor connect to shared workers.
-+  bool DoesWebContentsDisallowSharedWorkers();
-+
-   // Whether the initial empty page of this view has been accessed by another
-   // page, making it unsafe to show the pending URL. Always false after the
-   // first commit.
-diff --git a/content/browser/worker_host/shared_worker_service_impl.cc b/content/browser/worker_host/shared_worker_service_impl.cc
---- a/content/browser/worker_host/shared_worker_service_impl.cc
-+++ b/content/browser/worker_host/shared_worker_service_impl.cc
-@@ -148,9 +148,7 @@ void SharedWorkerServiceImpl::ConnectToWorker(
-   // requesting frame's WebContents opts out.
-   if (WebContentsImpl* web_contents =
-           WebContentsImpl::FromRenderFrameHostImpl(render_frame_host)) {
--    const std::optional<WebContents::PrivilegedParams>& privileged_params =
--        web_contents->privileged_params();
--    if (privileged_params && privileged_params->disallow_shared_workers) {
-+    if (web_contents->DoesWebContentsDisallowSharedWorkers()) {
-       ScriptLoadFailed(std::move(client), /*error_message=*/"");
-       return;
-     }
-diff --git a/services/cert_verifier/cert_net_url_loader/cert_net_fetcher_url_loader.cc b/services/cert_verifier/cert_net_url_loader/cert_net_fetcher_url_loader.cc
---- a/services/cert_verifier/cert_net_url_loader/cert_net_fetcher_url_loader.cc
-+++ b/services/cert_verifier/cert_net_url_loader/cert_net_fetcher_url_loader.cc
-@@ -533,6 +533,10 @@ void Job::StartURLLoader(network::mojom::URLLoaderFactory* factory) {
-   request->load_flags |= net::LOAD_SHOULD_BYPASS_HSTS;
-   url_loader_ =
-       network::SimpleURLLoader::Create(std::move(request), traffic_annotation);
-+  // A certificate names this address, and any server can show any certificate.
-+  // It must not make this device send a request to its own programs.
-+  url_loader_->SetURLLoaderFactoryOptions(
-+      network::mojom::kURLLoadOptionBlockThisDevice);
-   // base::Unretained(this) is safe because |this| owns |url_loader_|, which
-   // will not call the callback if it is deleted.
-   url_loader_->SetOnRedirectCallback(
 diff --git a/services/network/public/mojom/url_loader_factory.mojom b/services/network/public/mojom/url_loader_factory.mojom
+index 2a57cdc..a8ba36b 100644
 --- a/services/network/public/mojom/url_loader_factory.mojom
 +++ b/services/network/public/mojom/url_loader_factory.mojom
 @@ -63,6 +63,11 @@ const uint32 kURLLoadOptionBlockLocalRequest = 256;
@@ -1453,3 +1446,37 @@ diff --git a/services/network/public/mojom/url_loader_factory.mojom b/services/n
  // URLLoaderFactory is an interface for requesting URLs. It creates URLLoader
  // instances. One URLLoader instance can load one URL.
  interface URLLoaderFactory {
+diff --git a/services/network/web_transport.cc b/services/network/web_transport.cc
+index 3a7f0e1..b92c30a 100644
+--- a/services/network/web_transport.cc
++++ b/services/network/web_transport.cc
+@@ -1213,7 +1213,10 @@ void WebTransport::OnLocalNetworkAccessCheck(
+     const net::IPEndPoint& server_address,
+     const net::NetLogWithSource& net_log,
+     net::CompletionOnceCallback callback) {
+-  if (!base::FeatureList::IsEnabled(
++  const bool is_local_network_refused =
++      client_security_state_ && client_security_state_->local_network_refusal;
++  if (!is_local_network_refused &&
++      !base::FeatureList::IsEnabled(
+           features::kLocalNetworkAccessChecksWebTransport)) {
+     std::move(callback).Run(net::OK);
+     return;
+diff --git a/services/network/websocket.cc b/services/network/websocket.cc
+index 016192d..64c764f 100644
+--- a/services/network/websocket.cc
++++ b/services/network/websocket.cc
+@@ -289,7 +289,11 @@ int WebSocket::WebSocketEventHandler::OnURLRequestConnected(
+ 
+   // Currently this function only does LNA checks, so if those are not enabled,
+   // return net::OK and skip the rest.
+-  if (!base::FeatureList::IsEnabled(
++  const bool is_local_network_refused =
++      impl_->client_security_state_ &&
++      impl_->client_security_state_->local_network_refusal;
++  if (!is_local_network_refused &&
++      !base::FeatureList::IsEnabled(
+           features::kLocalNetworkAccessChecksWebSockets)) {
+     return net::OK;
+   }
+

@@ -9,7 +9,7 @@ for your edition offline. Each component retains its own license.
 
 Chromium engine
   Source: pinned Shaar engine archive described in
-  ThirdParty/ChromiumEngine/pin.json; Chromium version 157.0.8103.51.
+  ThirdParty/ChromiumEngine/pin.json; Chromium version 159.0.8154.113.
   License: BSD-style licenses and other licenses. The complete notices for
   bundled Chromium dependencies come with the engine. Keep those notices with
   any redistribution of the engine.

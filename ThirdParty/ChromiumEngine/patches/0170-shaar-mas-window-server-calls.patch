@@ -1,5 +1,5 @@
 diff --git a/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm b/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
-index a1979c0..9c4db5f 100644
+index bf4c9024d0..e26351bb72 100644
 --- a/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
 +++ b/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
 @@ -29,6 +29,7 @@
@@ -10,7 +10,7 @@ index a1979c0..9c4db5f 100644
  #import "components/remote_cocoa/app_shim/NSToolbar+Private.h"
  #import "components/remote_cocoa/app_shim/bridged_content_view.h"
  #import "components/remote_cocoa/app_shim/browser_native_widget_window_mac.h"
-@@ -72,6 +73,7 @@
+@@ -74,6 +75,7 @@
  using remote_cocoa::mojom::VisibilityTransition;
  using remote_cocoa::mojom::WindowVisibilityState;
  
@@ -18,7 +18,7 @@ index a1979c0..9c4db5f 100644
  // Undocumented API used to prevent a window region from being screen captured.
  using CGSConnectionID = uint32_t;
  using CGSWindowID = NSInteger;
-@@ -82,6 +84,7 @@ CG_EXTERN CGError CGSSetWindowCaptureExcludeShape(CGSConnectionID cid,
+@@ -84,6 +86,7 @@ CG_EXTERN CGError CGSSetWindowCaptureExcludeShape(CGSConnectionID cid,
                                                    CGSWindowID wid,
                                                    CGRegionRef region);
  CG_EXTERN CGRegionRef CGRegionCreateWithRect(CGRect rect);
@@ -26,7 +26,7 @@ index a1979c0..9c4db5f 100644
  
  namespace remote_cocoa {
  
-@@ -94,6 +97,11 @@ CG_EXTERN CGError CGSSetWindowCaptureExcludeShape(CGSConnectionID cid,
+@@ -96,6 +99,11 @@ CG_EXTERN CGError CGSSetWindowCaptureExcludeShape(CGSConnectionID cid,
  constexpr auto kUIPaintTimeout = base::Milliseconds(500);
  
  void ApplyCaptureExclusion(NSWindow* window, bool allow) {
@@ -38,7 +38,7 @@ index a1979c0..9c4db5f 100644
    CGSConnectionID connection_id = CGSMainConnectionID();
    CGSWindowID window_id = window.windowNumber;
    CGRect frame = window.frame;
-@@ -103,6 +111,7 @@ void ApplyCaptureExclusion(NSWindow* window, bool allow) {
+@@ -105,6 +113,7 @@ void ApplyCaptureExclusion(NSWindow* window, bool allow) {
      region.reset(CGRegionCreateWithRect(frame));
    }
    CGSSetWindowCaptureExcludeShape(connection_id, window_id, region.get());
@@ -47,7 +47,7 @@ index a1979c0..9c4db5f 100644
  
  // Returns the display that the specified window is on.
 diff --git a/ui/base/cocoa/constrained_window/constrained_window_animation.mm b/ui/base/cocoa/constrained_window/constrained_window_animation.mm
-index 4ea68b6..43e9e7b 100644
+index 4ea68b61d0..43e9e7bcf7 100644
 --- a/ui/base/cocoa/constrained_window/constrained_window_animation.mm
 +++ b/ui/base/cocoa/constrained_window/constrained_window_animation.mm
 @@ -15,9 +15,11 @@
@@ -189,7 +189,7 @@ index 4ea68b6..43e9e7b 100644
  
  @end
 diff --git a/ui/display/BUILD.gn b/ui/display/BUILD.gn
-index 6c05f84..ab27496 100644
+index 6f419c1255..e1c8cf82bd 100644
 --- a/ui/display/BUILD.gn
 +++ b/ui/display/BUILD.gn
 @@ -2,6 +2,7 @@
@@ -200,7 +200,7 @@ index 6c05f84..ab27496 100644
  import("//build/config/ui.gni")
  import("//remoting/remoting_enable.gni")
  import("//testing/test.gni")
-@@ -169,11 +170,16 @@ component("display") {
+@@ -166,11 +167,16 @@ component("display") {
        "QuartzCore.framework",
        "IOKit.framework",
        "Metal.framework",
@@ -221,12 +221,15 @@ index 6c05f84..ab27496 100644
  }
  
 diff --git a/ui/display/mac/ca_display_link_mac.mm b/ui/display/mac/ca_display_link_mac.mm
-index d38dbb8..21a05f6 100644
+index dca7851ef7..06d5d7c805 100644
 --- a/ui/display/mac/ca_display_link_mac.mm
 +++ b/ui/display/mac/ca_display_link_mac.mm
-@@ -14,9 +14,11 @@
+@@ -26,11 +26,14 @@
+ #include "base/metrics/histogram_functions.h"
  #include "base/metrics/histogram_macros.h"
  #include "base/no_destructor.h"
++#include "base/notreached.h"
+ #include "base/strings/strcat.h"
  #include "base/trace_event/trace_event.h"
 +#include "build/mas_buildflags.h"
  #include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
@@ -234,9 +237,9 @@ index d38dbb8..21a05f6 100644
  
 +#if !BUILDFLAG(IS_MAS_BUILD)
  extern "C" {
- // SLSGetDisplayLink() is an undocumented private function (SPI) in the
- // SkyLight framework that creates a CADisplayLink directly from a
-@@ -30,6 +32,7 @@
+ // Undocumented CoreGraphics framework functions.
+ using CGSConnectionID = uint32_t;
+@@ -50,6 +53,7 @@
                                   id target,
                                   SEL action) API_AVAILABLE(macos(14.0));
  }
@@ -244,33 +247,69 @@ index d38dbb8..21a05f6 100644
  
  API_AVAILABLE(macos(14.0))
  @interface CADisplayLinkTarget : NSObject {
-@@ -160,6 +163,13 @@ - (void)setCallback:(base::RepeatingClosure)callback {
-   if (@available(macos 14.0, *)) {
-     TRACE_EVENT("gpu", "CADisplayLinkMac::GetForDisplay");
+@@ -242,6 +246,15 @@ void RecordWindowServerEventPumpResult(
+       return nullptr;
+     }
  
 +#if BUILDFLAG(IS_MAS_BUILD)
 +    // SLSGetDisplayLink() is private SkyLight API, which the Mac App Store
 +    // forbids. DisplayLinkMac::SupportsCADisplayLinkInGPU() is false in this
 +    // build, so callers use the public CVDisplayLink path.
-+    TryRecordDisplayLinkCreation(display_id, /*success=*/false, in_gpu_process);
++    RecordDisplayLinkCreationMetrics(display_id,
++                                     /*creation_time=*/std::nullopt,
++                                     /*success=*/false);
 +    return nullptr;
 +#else
      scoped_refptr<CADisplayLinkMac> display_link(
          new CADisplayLinkMac(display_id));
      auto* objc_state = display_link->objc_state_.get();
-@@ -202,6 +212,7 @@ - (void)setCallback:(base::RepeatingClosure)callback {
-                         display_link->weak_factory_.GetWeakPtr())];
+@@ -281,6 +294,7 @@ void RecordWindowServerEventPumpResult(
+                                      /*success=*/true);
  
      return display_link;
 +#endif  // BUILDFLAG(IS_MAS_BUILD)
    }
  
    return nullptr;
+@@ -373,6 +387,7 @@ void RecordWindowServerEventPumpResult(
+ 
+   shutdown_ = true;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // Send an empty message to wake up the thread and quit the while loop.
+   // See WindowServerEventPumpThread::PumpWindowServerEvents() for details.
+   CGSConnectionID connection_id = CGSMainConnectionID();
+@@ -396,11 +411,17 @@ void RecordWindowServerEventPumpResult(
+         << "CGSGetEventPort() in ~WindowServerEventPumpThread failed. Error: "
+         << err;
+   }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+   Stop();
+ }
+ 
+ void WindowServerEventPumpThread::PumpWindowServerEvents() {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // The port of the WindowServer connection is private API too. This thread
++  // only starts where DisplayLinkMac::SupportsCADisplayLinkInGPU() is true.
++  NOTREACHED();
++#else
+   {
+     TRACE_EVENT0("gpu",
+                  "Start WindowServerEventPumpThread::PumpWindowServerEvents()");
+@@ -558,6 +579,7 @@ void RecordWindowServerEventPumpResult(
+       RecordWindowServerEventPumpResult(Result::kSuccess);
+     }
+   }
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ void WindowServerEventPumpThread::DisableDisplayLink(Result failure) {
 diff --git a/ui/display/mac/display_link_mac.mm b/ui/display/mac/display_link_mac.mm
-index 8ece638..88c30a5 100644
+index 9684df87dc..8d3072e334 100644
 --- a/ui/display/mac/display_link_mac.mm
 +++ b/ui/display/mac/display_link_mac.mm
-@@ -8,6 +8,7 @@
+@@ -9,6 +9,7 @@
  #include "base/metrics/histogram_macros.h"
  #include "base/numerics/safe_conversions.h"
  #include "base/task/bind_post_task.h"
@@ -278,7 +317,7 @@ index 8ece638..88c30a5 100644
  #include "ui/display/display_features.h"
  #include "ui/display/mac/ca_display_link_mac.h"
  #include "ui/display/mac/cv_display_link_mac.h"
-@@ -41,6 +42,12 @@ bool SkipPostTaskForCallbacks() {
+@@ -42,6 +43,12 @@ bool SkipPostTaskForCallbacks() {
      return false;
    }
  
@@ -288,11 +327,11 @@ index 8ece638..88c30a5 100644
 +    return false;
 +  }
 +
-   return base::FeatureList::IsEnabled(display::features::kCADisplayLinkInGpu);
- }
- 
+   if (!base::FeatureList::IsEnabled(display::features::kCADisplayLinkInGpu)) {
+     return false;
+   }
 diff --git a/ui/display/mac/screen_mac.mm b/ui/display/mac/screen_mac.mm
-index 6182177..0306976 100644
+index 1f38d4a312..91fac3dba6 100644
 --- a/ui/display/mac/screen_mac.mm
 +++ b/ui/display/mac/screen_mac.mm
 @@ -27,6 +27,7 @@

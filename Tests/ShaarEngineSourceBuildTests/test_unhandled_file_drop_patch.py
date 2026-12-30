@@ -126,7 +126,7 @@ class UnhandledFileDropPatchTests(unittest.TestCase):
         open_url_idx = bwcd.index("BrowserWebContentsDelegate::OpenURLFromTab(")
         devtools_return_idx = bwcd.index("std::move(navigation_handle_callback));", open_url_idx)
         guard_idx = bwcd.index("HandleFileOpenURLFromTab(", devtools_return_idx)
-        split_idx = bwcd.index("If the source is already split", guard_idx)
+        split_idx = bwcd.index("tabs::TabInterface* const source_tab", guard_idx)
         self.assertLess(open_url_idx, devtools_return_idx)
         self.assertLess(devtools_return_idx, guard_idx)
         self.assertLess(guard_idx, split_idx)

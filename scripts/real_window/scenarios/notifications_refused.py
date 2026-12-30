@@ -102,8 +102,18 @@ def user_says_no(case: PromptCase) -> None:
     system_log(case, "refused", 3)
 
 
+def refused_alerts_open_no_settings(case: PromptCase) -> None:
+    case.open(f"{case.site.origin}/notifications.html?name=refused-alerts", "refused-alerts")
+    case.click_page("refused-alerts", "alert")
+    case.click_page("refused-alerts", "alert")
+    opened_settings = wait_until(
+        lambda: any(item["owner"] == "System Settings" for item in case.desktop.windows()), 10, 0.5)
+    case.check("System Settings stays closed when a refused site sends alerts twice", not opened_settings)
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     run_prompt_cases(browser, evidence, {
         "nobody answers macOS": nobody_answers,
         "the user says no to macOS": user_says_no,
+        "refused site sending alerts does not open System Settings": refused_alerts_open_no_settings,
     })

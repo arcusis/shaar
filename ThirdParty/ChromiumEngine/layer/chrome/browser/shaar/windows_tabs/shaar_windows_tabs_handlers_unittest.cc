@@ -222,7 +222,7 @@ TEST(ShaarWindowsTabsHandlersTest, OnlyWindowsThatNeverAppearAreClosed) {
   for (const auto type : {BrowserWindowInterface::TYPE_POPUP,
                           BrowserWindowInterface::TYPE_APP_POPUP,
                           BrowserWindowInterface::TYPE_DEVTOOLS,
-                          BrowserWindowInterface::TYPE_PICTURE_IN_PICTURE}) {
+                          BrowserWindowInterface::TYPE_FLOATING}) {
     EXPECT_FALSE(IsKeptOffScreen(type));
   }
 }
@@ -896,7 +896,7 @@ shaar_error_code SeeBoundedRequest(void* context,
 
 TEST(ShaarWindowsTabsHandlersTest, PopupBoundsKeepTheSizeAndPositionOfThePage) {
   const auto bounds =
-      PopupBounds(WindowOpenDisposition::NEW_POPUP,
+      PopupBounds(WindowOpenDisposition::kNewPopup,
                   Features(gfx::Rect(40, 60, 360, 600), true));
   ASSERT_TRUE(bounds.has_value());
   EXPECT_EQ(bounds->x, 40);
@@ -908,42 +908,42 @@ TEST(ShaarWindowsTabsHandlersTest, PopupBoundsKeepTheSizeAndPositionOfThePage) {
 
 TEST(ShaarWindowsTabsHandlersTest, PopupOriginCountsOnlyWhenThePageNamedIt) {
   const gfx::Rect at_corner(0, 0, 360, 600);
-  EXPECT_FALSE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
+  EXPECT_FALSE(PopupBounds(WindowOpenDisposition::kNewPopup,
                            Features(at_corner, false))->has_origin);
-  EXPECT_TRUE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
+  EXPECT_TRUE(PopupBounds(WindowOpenDisposition::kNewPopup,
                           Features(at_corner, true))->has_origin);
   // An unnamed corner that Chromium moved below the menu bar.
   const gfx::Rect below_menu_bar(0, 25, 360, 600);
-  EXPECT_FALSE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
+  EXPECT_FALSE(PopupBounds(WindowOpenDisposition::kNewPopup,
                            Features(below_menu_bar, false))->has_origin);
   auto only_left = Features(below_menu_bar, false);
   only_left.has_x = true;
   EXPECT_TRUE(
-      PopupBounds(WindowOpenDisposition::NEW_POPUP, only_left)->has_origin);
+      PopupBounds(WindowOpenDisposition::kNewPopup, only_left)->has_origin);
 }
 
 TEST(ShaarWindowsTabsHandlersTest, OnlySizedPopupsCarryBounds) {
   const auto features = Features(gfx::Rect(40, 60, 360, 600), true);
   for (const auto disposition :
-       {WindowOpenDisposition::NEW_WINDOW, WindowOpenDisposition::SINGLETON_TAB,
-        WindowOpenDisposition::NEW_FOREGROUND_TAB,
-        WindowOpenDisposition::NEW_BACKGROUND_TAB}) {
+       {WindowOpenDisposition::kNewWindow, WindowOpenDisposition::kSingletonTab,
+        WindowOpenDisposition::kNewForegroundTab,
+        WindowOpenDisposition::kNewBackgroundTab}) {
     EXPECT_FALSE(PopupBounds(disposition, features).has_value());
   }
   for (const gfx::Rect& unsized :
        {gfx::Rect(), gfx::Rect(40, 60, 360, 0), gfx::Rect(40, 60, 0, 600)}) {
-    EXPECT_FALSE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
+    EXPECT_FALSE(PopupBounds(WindowOpenDisposition::kNewPopup,
                              Features(unsized, true)).has_value());
   }
 }
 
 TEST(ShaarWindowsTabsHandlersTest, PictureInPictureDocumentsAreNotTabs) {
-  EXPECT_FALSE(IsTabDisposition(WindowOpenDisposition::NEW_PICTURE_IN_PICTURE));
+  EXPECT_FALSE(IsTabDisposition(WindowOpenDisposition::kNewPictureInPicture));
   for (const auto disposition :
-       {WindowOpenDisposition::NEW_FOREGROUND_TAB,
-        WindowOpenDisposition::NEW_BACKGROUND_TAB,
-        WindowOpenDisposition::NEW_POPUP, WindowOpenDisposition::NEW_WINDOW,
-        WindowOpenDisposition::SINGLETON_TAB}) {
+       {WindowOpenDisposition::kNewForegroundTab,
+        WindowOpenDisposition::kNewBackgroundTab,
+        WindowOpenDisposition::kNewPopup, WindowOpenDisposition::kNewWindow,
+        WindowOpenDisposition::kSingletonTab}) {
     EXPECT_TRUE(IsTabDisposition(disposition));
   }
 }
@@ -1036,28 +1036,28 @@ TEST(ShaarWindowsTabsHandlersTest,
   const GURL web_url("https://example.com/next");
   const GURL blank_url("about:blank");
   EXPECT_EQ(DecidePageAdoptionAction(
-                SHAAR_WINDOW_PRIVATE, WindowOpenDisposition::NEW_FOREGROUND_TAB,
+                SHAAR_WINDOW_PRIVATE, WindowOpenDisposition::kNewForegroundTab,
                 true, web_url, GURL(), true, true),
             TabAdoptionAction::kAdoptForeground);
   EXPECT_EQ(DecidePageAdoptionAction(
-                SHAAR_WINDOW_PRIVATE, WindowOpenDisposition::NEW_BACKGROUND_TAB,
+                SHAAR_WINDOW_PRIVATE, WindowOpenDisposition::kNewBackgroundTab,
                 true, web_url, GURL(), true, true),
             TabAdoptionAction::kAdoptBackground);
   EXPECT_EQ(DecidePageAdoptionAction(SHAAR_WINDOW_PRIVATE,
-                                     WindowOpenDisposition::NEW_POPUP, true,
+                                     WindowOpenDisposition::kNewPopup, true,
                                      blank_url, GURL(), true, true),
             TabAdoptionAction::kAdoptForeground);
   EXPECT_EQ(DecidePageAdoptionAction(
-                SHAAR_WINDOW_REGULAR, WindowOpenDisposition::NEW_FOREGROUND_TAB,
+                SHAAR_WINDOW_REGULAR, WindowOpenDisposition::kNewForegroundTab,
                 true, web_url, GURL(), true, true),
             TabAdoptionAction::kAdoptForeground);
   EXPECT_EQ(DecidePageAdoptionAction(
-                SHAAR_WINDOW_REGULAR, WindowOpenDisposition::NEW_BACKGROUND_TAB,
+                SHAAR_WINDOW_REGULAR, WindowOpenDisposition::kNewBackgroundTab,
                 true, web_url, GURL(), true, true),
             TabAdoptionAction::kAdoptBackground);
   EXPECT_EQ(DecidePageAdoptionAction(
                 SHAAR_WINDOW_PRIVATE,
-                WindowOpenDisposition::NEW_PICTURE_IN_PICTURE, true, web_url,
+                WindowOpenDisposition::kNewPictureInPicture, true, web_url,
                 GURL(), true, true),
             TabAdoptionAction::kLeaveToChromium);
 
@@ -1078,44 +1078,44 @@ TEST(ShaarWindowsTabsHandlersTest,
 TEST(ShaarWindowsTabsHandlersTest, PrivateNavigationOpensTabsInItsOwnWindow) {
   const GURL page("https://example.test/page");
   for (const auto disposition :
-       {WindowOpenDisposition::NEW_WINDOW, WindowOpenDisposition::NEW_POPUP,
-        WindowOpenDisposition::OFF_THE_RECORD}) {
+       {WindowOpenDisposition::kNewWindow, WindowOpenDisposition::kNewPopup,
+        WindowOpenDisposition::kOffTheRecord}) {
     for (const GURL& url :
          {page, GURL("http://example.test/"), GURL("about:blank"), GURL(),
           GURL("blob:https://example.test/3f0c")}) {
       EXPECT_EQ(DecidePrivateNavigation(true, url, disposition),
-                WindowOpenDisposition::NEW_FOREGROUND_TAB)
+                WindowOpenDisposition::kNewForegroundTab)
           << url;
     }
     for (const GURL& url :
          {GURL("file:///tmp/page.html"), GURL("data:text/html,page"),
           GURL("chrome://version/")}) {
       EXPECT_EQ(DecidePrivateNavigation(true, url, disposition),
-                WindowOpenDisposition::IGNORE_ACTION)
+                WindowOpenDisposition::kIgnoreAction)
           << url;
     }
   }
   // Requests that stay in the window keep their disposition.
   for (const auto disposition :
-       {WindowOpenDisposition::CURRENT_TAB,
-        WindowOpenDisposition::NEW_FOREGROUND_TAB,
-        WindowOpenDisposition::NEW_BACKGROUND_TAB,
-        WindowOpenDisposition::NEW_PICTURE_IN_PICTURE}) {
+       {WindowOpenDisposition::kCurrentTab,
+        WindowOpenDisposition::kNewForegroundTab,
+        WindowOpenDisposition::kNewBackgroundTab,
+        WindowOpenDisposition::kNewPictureInPicture}) {
     EXPECT_EQ(DecidePrivateNavigation(true, page, disposition), disposition);
   }
 }
 
 TEST(ShaarWindowsTabsHandlersTest, PrivateNavigationSkipsPagesWithoutAPrivateVersion) {
   for (const auto disposition :
-       {WindowOpenDisposition::CURRENT_TAB,
-        WindowOpenDisposition::NEW_FOREGROUND_TAB,
-        WindowOpenDisposition::NEW_BACKGROUND_TAB,
-        WindowOpenDisposition::NEW_WINDOW}) {
+       {WindowOpenDisposition::kCurrentTab,
+        WindowOpenDisposition::kNewForegroundTab,
+        WindowOpenDisposition::kNewBackgroundTab,
+        WindowOpenDisposition::kNewWindow}) {
     for (const GURL& url :
          {GURL("chrome://settings/"), GURL("chrome://history/"),
           GURL("chrome://extensions/")}) {
       EXPECT_EQ(DecidePrivateNavigation(true, url, disposition),
-                WindowOpenDisposition::IGNORE_ACTION)
+                WindowOpenDisposition::kIgnoreAction)
           << url;
     }
   }
@@ -1124,22 +1124,22 @@ TEST(ShaarWindowsTabsHandlersTest, PrivateNavigationSkipsPagesWithoutAPrivateVer
 TEST(ShaarWindowsTabsHandlersTest, ClosingPrivateWindowOpensNoPage) {
   const GURL page("https://example.test/page");
   for (const auto disposition :
-       {WindowOpenDisposition::NEW_FOREGROUND_TAB,
-        WindowOpenDisposition::NEW_BACKGROUND_TAB,
-        WindowOpenDisposition::NEW_WINDOW, WindowOpenDisposition::NEW_POPUP,
-        WindowOpenDisposition::OFF_THE_RECORD}) {
+       {WindowOpenDisposition::kNewForegroundTab,
+        WindowOpenDisposition::kNewBackgroundTab,
+        WindowOpenDisposition::kNewWindow, WindowOpenDisposition::kNewPopup,
+        WindowOpenDisposition::kOffTheRecord}) {
     EXPECT_EQ(DecidePrivateNavigation(false, page, disposition),
-              WindowOpenDisposition::IGNORE_ACTION);
+              WindowOpenDisposition::kIgnoreAction);
   }
   EXPECT_EQ(DecidePrivateNavigation(false, page,
-                                    WindowOpenDisposition::CURRENT_TAB),
-            WindowOpenDisposition::CURRENT_TAB);
+                                    WindowOpenDisposition::kCurrentTab),
+            WindowOpenDisposition::kCurrentTab);
 }
 
 TEST(ShaarWindowsTabsHandlersTest, NavigationOutsidePrivateWindowsIsUnchanged) {
   for (const auto disposition :
-       {WindowOpenDisposition::NEW_WINDOW, WindowOpenDisposition::NEW_POPUP,
-        WindowOpenDisposition::OFF_THE_RECORD}) {
+       {WindowOpenDisposition::kNewWindow, WindowOpenDisposition::kNewPopup,
+        WindowOpenDisposition::kOffTheRecord}) {
     EXPECT_EQ(DispositionForNavigation(nullptr, GURL("chrome://settings/"),
                                        disposition),
               disposition);
@@ -1160,12 +1160,12 @@ TEST(ShaarWindowsTabsHandlersTest, PrivateWindowClosesFileAndDataURLs) {
   for (const GURL& blocked_url : {file_url, data_url}) {
     EXPECT_EQ(DecidePageAdoptionAction(
                   SHAAR_WINDOW_PRIVATE,
-                  WindowOpenDisposition::NEW_FOREGROUND_TAB, true, blocked_url,
+                  WindowOpenDisposition::kNewForegroundTab, true, blocked_url,
                   GURL(), true, true),
               TabAdoptionAction::kCloseImmediately);
     EXPECT_EQ(DecidePageAdoptionAction(
                   SHAAR_WINDOW_PRIVATE,
-                  WindowOpenDisposition::NEW_FOREGROUND_TAB, true, GURL(),
+                  WindowOpenDisposition::kNewForegroundTab, true, GURL(),
                   blocked_url, true, true),
               TabAdoptionAction::kCloseImmediately);
     EXPECT_EQ(DecideEngineCreatedTabAction(SHAAR_WINDOW_PRIVATE, blocked_url,
@@ -1183,14 +1183,14 @@ TEST(ShaarWindowsTabsHandlersTest,
   for (const shaar_window_kind kind :
        {SHAAR_WINDOW_PRIVATE, SHAAR_WINDOW_REGULAR}) {
     for (const WindowOpenDisposition disposition :
-         {WindowOpenDisposition::NEW_POPUP, WindowOpenDisposition::NEW_WINDOW,
-          WindowOpenDisposition::NEW_FOREGROUND_TAB}) {
+         {WindowOpenDisposition::kNewPopup, WindowOpenDisposition::kNewWindow,
+          WindowOpenDisposition::kNewForegroundTab}) {
       EXPECT_EQ(DecidePageAdoptionAction(kind, disposition, false, web_url,
                                          GURL(), true, true),
                 TabAdoptionAction::kAdoptForeground);
     }
     EXPECT_EQ(DecidePageAdoptionAction(
-                  kind, WindowOpenDisposition::NEW_BACKGROUND_TAB, false,
+                  kind, WindowOpenDisposition::kNewBackgroundTab, false,
                   web_url, GURL(), true, true),
               TabAdoptionAction::kAdoptBackground);
   }
@@ -1205,11 +1205,11 @@ TEST(ShaarWindowsTabsHandlersTest,
     for (const GURL& target : {blank_url, empty_url}) {
       for (const bool user_gesture : {true, false}) {
         EXPECT_EQ(DecidePageAdoptionAction(
-                      kind, WindowOpenDisposition::NEW_FOREGROUND_TAB,
+                      kind, WindowOpenDisposition::kNewForegroundTab,
                       user_gesture, target, GURL(), true, true),
                   TabAdoptionAction::kAdoptForeground);
         EXPECT_EQ(DecidePageAdoptionAction(
-                      kind, WindowOpenDisposition::NEW_BACKGROUND_TAB,
+                      kind, WindowOpenDisposition::kNewBackgroundTab,
                       user_gesture, target, GURL(), true, true),
                   TabAdoptionAction::kAdoptBackground);
       }
@@ -1233,12 +1233,12 @@ TEST(ShaarWindowsTabsHandlersTest,
     EXPECT_TRUE(IsAllowedPrivateAdoptionURL(allowed_blob));
     EXPECT_EQ(DecidePageAdoptionAction(
                   SHAAR_WINDOW_PRIVATE,
-                  WindowOpenDisposition::NEW_FOREGROUND_TAB, true, allowed_blob,
+                  WindowOpenDisposition::kNewForegroundTab, true, allowed_blob,
                   GURL(), true, true),
               TabAdoptionAction::kAdoptForeground);
     EXPECT_EQ(DecidePageAdoptionAction(
                   SHAAR_WINDOW_PRIVATE,
-                  WindowOpenDisposition::NEW_BACKGROUND_TAB, true, allowed_blob,
+                  WindowOpenDisposition::kNewBackgroundTab, true, allowed_blob,
                   GURL(), true, true),
               TabAdoptionAction::kAdoptBackground);
     EXPECT_EQ(DecideEngineCreatedTabAction(SHAAR_WINDOW_PRIVATE, allowed_blob,
@@ -1266,7 +1266,7 @@ TEST(ShaarWindowsTabsHandlersTest,
     EXPECT_FALSE(IsAllowedPrivateAdoptionURL(blocked_blob)) << rejected;
     EXPECT_EQ(DecidePageAdoptionAction(
                   SHAAR_WINDOW_PRIVATE,
-                  WindowOpenDisposition::NEW_FOREGROUND_TAB, true, blocked_blob,
+                  WindowOpenDisposition::kNewForegroundTab, true, blocked_blob,
                   GURL(), true, true),
               TabAdoptionAction::kCloseImmediately)
         << rejected;
@@ -1286,11 +1286,11 @@ TEST(ShaarWindowsTabsHandlersTest, FailedAdoptionClosesPageImmediately) {
   for (const shaar_window_kind kind :
        {SHAAR_WINDOW_PRIVATE, SHAAR_WINDOW_REGULAR}) {
     EXPECT_EQ(DecidePageAdoptionAction(
-                  kind, WindowOpenDisposition::NEW_FOREGROUND_TAB, true,
+                  kind, WindowOpenDisposition::kNewForegroundTab, true,
                   web_url, GURL(), false, true),
               TabAdoptionAction::kCloseImmediately);
     EXPECT_EQ(DecidePageAdoptionAction(
-                  kind, WindowOpenDisposition::NEW_FOREGROUND_TAB, true,
+                  kind, WindowOpenDisposition::kNewForegroundTab, true,
                   web_url, GURL(), true, false),
               TabAdoptionAction::kCloseImmediately);
     EXPECT_EQ(DecideEngineCreatedTabAction(kind, web_url, GURL(), false, true,
@@ -1589,27 +1589,27 @@ TEST(ShaarWindowsTabsHandlersTest,
   // Non-file targets are never intercepted.
   EXPECT_EQ(
       ClassifyLocalFileLinkOpen(true, web_source, web_target,
-                                WindowOpenDisposition::NEW_FOREGROUND_TAB),
+                                WindowOpenDisposition::kNewForegroundTab),
       LocalFileLinkDecision::kNotApplicable);
 
   // Regular window file: -> file: preserves in-tab clicks and routes new-tab
   // clicks (Cmd-click, middle-click, target="_blank") with foreground state.
   EXPECT_EQ(ClassifyLocalFileLinkOpen(true, local_source, local_target,
-                                      WindowOpenDisposition::CURRENT_TAB),
+                                      WindowOpenDisposition::kCurrentTab),
             LocalFileLinkDecision::kAllowInCurrentTab);
   EXPECT_EQ(
       ClassifyLocalFileLinkOpen(true, local_source, local_target,
-                                WindowOpenDisposition::NEW_FOREGROUND_TAB),
+                                WindowOpenDisposition::kNewForegroundTab),
       LocalFileLinkDecision::kRouteToAppForeground);
   EXPECT_EQ(
       ClassifyLocalFileLinkOpen(true, local_source, local_target,
-                                WindowOpenDisposition::NEW_BACKGROUND_TAB),
+                                WindowOpenDisposition::kNewBackgroundTab),
       LocalFileLinkDecision::kRouteToAppBackground);
   EXPECT_EQ(ClassifyLocalFileLinkOpen(true, local_source, local_target,
-                                      WindowOpenDisposition::NEW_WINDOW),
+                                      WindowOpenDisposition::kNewWindow),
             LocalFileLinkDecision::kBlock);
   EXPECT_EQ(ClassifyLocalFileLinkOpen(true, local_source, local_target,
-                                      WindowOpenDisposition::NEW_POPUP),
+                                      WindowOpenDisposition::kNewPopup),
             LocalFileLinkDecision::kBlock);
 
   // Local file-to-file links with query or fragment strip query/ref and open
@@ -1618,7 +1618,7 @@ TEST(ShaarWindowsTabsHandlersTest,
   EXPECT_EQ(
       ClassifyLocalFileLinkOpen(
           true, local_source, GURL("file:///tmp/example/chapter2.html#section"),
-          WindowOpenDisposition::NEW_BACKGROUND_TAB, &normalized),
+          WindowOpenDisposition::kNewBackgroundTab, &normalized),
       LocalFileLinkDecision::kRouteToAppBackground);
   EXPECT_EQ(normalized.spec(), "file:///tmp/example/chapter2.html");
 
@@ -1626,7 +1626,7 @@ TEST(ShaarWindowsTabsHandlersTest,
       ClassifyLocalFileLinkOpen(
           true, local_source,
           GURL("file:///tmp/example/chapter2.html?page=2#top"),
-          WindowOpenDisposition::NEW_FOREGROUND_TAB, &normalized),
+          WindowOpenDisposition::kNewForegroundTab, &normalized),
       LocalFileLinkDecision::kRouteToAppForeground);
   EXPECT_EQ(normalized.spec(), "file:///tmp/example/chapter2.html");
 
@@ -1650,7 +1650,7 @@ TEST(ShaarWindowsTabsHandlersTest,
        }) {
     EXPECT_EQ(
         ClassifyLocalFileLinkOpen(true, local_source, GURL(unsafe),
-                                  WindowOpenDisposition::NEW_FOREGROUND_TAB,
+                                  WindowOpenDisposition::kNewForegroundTab,
                                   &normalized),
         LocalFileLinkDecision::kBlock);
     EXPECT_TRUE(normalized.is_empty());
@@ -1658,11 +1658,11 @@ TEST(ShaarWindowsTabsHandlersTest,
 
   // Web -> file: (including with query/fragment) is refused in every disposition.
   for (const auto disposition : {
-           WindowOpenDisposition::CURRENT_TAB,
-           WindowOpenDisposition::NEW_FOREGROUND_TAB,
-           WindowOpenDisposition::NEW_BACKGROUND_TAB,
-           WindowOpenDisposition::NEW_WINDOW,
-           WindowOpenDisposition::NEW_POPUP,
+           WindowOpenDisposition::kCurrentTab,
+           WindowOpenDisposition::kNewForegroundTab,
+           WindowOpenDisposition::kNewBackgroundTab,
+           WindowOpenDisposition::kNewWindow,
+           WindowOpenDisposition::kNewPopup,
        }) {
     EXPECT_EQ(ClassifyLocalFileLinkOpen(true, web_source, local_target,
                                         disposition),
@@ -1676,11 +1676,11 @@ TEST(ShaarWindowsTabsHandlersTest,
 
   // Private windows refuse file: opens (including with query/fragment) in every disposition.
   for (const auto disposition : {
-           WindowOpenDisposition::CURRENT_TAB,
-           WindowOpenDisposition::NEW_FOREGROUND_TAB,
-           WindowOpenDisposition::NEW_BACKGROUND_TAB,
-           WindowOpenDisposition::NEW_WINDOW,
-           WindowOpenDisposition::NEW_POPUP,
+           WindowOpenDisposition::kCurrentTab,
+           WindowOpenDisposition::kNewForegroundTab,
+           WindowOpenDisposition::kNewBackgroundTab,
+           WindowOpenDisposition::kNewWindow,
+           WindowOpenDisposition::kNewPopup,
        }) {
     EXPECT_EQ(ClassifyLocalFileLinkOpen(false, local_source, local_target,
                                         disposition),
@@ -1703,10 +1703,10 @@ TEST(ShaarWindowsTabsHandlersTest,
   HandleUnhandledExternalFileDrop(nullptr, files);
   EXPECT_TRUE(HandleFileOpenURLFromTab(
       nullptr, GURL("file:///tmp/a.html"),
-      WindowOpenDisposition::NEW_FOREGROUND_TAB));
+      WindowOpenDisposition::kNewForegroundTab));
   EXPECT_FALSE(HandleFileOpenURLFromTab(
       nullptr, GURL("https://example.test/"),
-      WindowOpenDisposition::NEW_FOREGROUND_TAB));
+      WindowOpenDisposition::kNewForegroundTab));
 }
 
 TEST(ShaarWindowsTabsHandlersTest,

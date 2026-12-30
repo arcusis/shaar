@@ -1,6 +1,8 @@
+diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
+index a0283b90fd..10da7b751a 100644
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
-@@ -342,6 +342,7 @@
+@@ -353,6 +353,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
  #include "chrome/browser/extensions/app_tab_helper.h"
@@ -8,7 +10,7 @@
  #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
-@@ -1128,25 +1129,31 @@
+@@ -1164,25 +1165,31 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
  #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
@@ -30,6 +32,12 @@
 -      extensions::mojom::ViewType::kInvalid) {
 -    extensions::SetViewType(tab.GetContents(),
 -                            extensions::mojom::ViewType::kTabContents);
+-  }
+-  extensions::WebNavigationTabObserver::CreateForWebContents(tab.GetContents());
+-  extensions::TabHelper::CreateForWebContents(tab.GetContents());
+-  navigation_extension_enabler_ =
+-      std::make_unique<extensions::NavigationExtensionEnabler>(
+-          tab.GetContents());
 +  if (!extensions::ChromeContentBrowserClientExtensionsPart::
 +          AreExtensionsDisabledForProfile(profile)) {
 +    // If the web contents already have a view type, don't overwrite it here. One
@@ -46,16 +54,11 @@
 +    navigation_extension_enabler_ =
 +        std::make_unique<extensions::NavigationExtensionEnabler>(
 +            tab.GetContents());
-   }
--  extensions::WebNavigationTabObserver::CreateForWebContents(tab.GetContents());
--  extensions::TabHelper::CreateForWebContents(tab.GetContents());
--  navigation_extension_enabler_ =
--      std::make_unique<extensions::NavigationExtensionEnabler>(
--          tab.GetContents());
++  }
  #endif
  
-   if (base::FeatureList::IsEnabled(features::kGlicMarketingAutoOpen)) {
-@@ -1803,20 +1810,27 @@
+   glic_marketing_page_tab_helper_ =
+@@ -1848,20 +1855,27 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
    app_tab_helper_.reset();
@@ -73,6 +76,11 @@
 -      extensions::mojom::ViewType::kInvalid) {
 -    extensions::SetViewType(new_contents,
 -                            extensions::mojom::ViewType::kTabContents);
+-  }
+-  extensions::WebNavigationTabObserver::CreateForWebContents(new_contents);
+-  extensions::TabHelper::CreateForWebContents(new_contents);
+-  navigation_extension_enabler_ =
+-      std::make_unique<extensions::NavigationExtensionEnabler>(new_contents);
 +  navigation_extension_enabler_.reset();
 +  if (!extensions::ChromeContentBrowserClientExtensionsPart::
 +          AreExtensionsDisabledForProfile(profile)) {
@@ -85,11 +93,7 @@
 +    extensions::TabHelper::CreateForWebContents(new_contents);
 +    navigation_extension_enabler_ =
 +        std::make_unique<extensions::NavigationExtensionEnabler>(new_contents);
-   }
--  extensions::WebNavigationTabObserver::CreateForWebContents(new_contents);
--  extensions::TabHelper::CreateForWebContents(new_contents);
--  navigation_extension_enabler_ =
--      std::make_unique<extensions::NavigationExtensionEnabler>(new_contents);
++  }
  #endif
  
    if (glic_marketing_page_tab_helper_) {

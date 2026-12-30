@@ -2942,7 +2942,24 @@
           }
         }
       }
-    }
+    },
+    "%lld ports": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%lld ports"}}, "he": {"stringUnit": {"state": "translated", "value": "%lld פורטים"}}}},
+    "Automatically turn on Dev Mode for local pages": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Automatically turn on Dev Mode for local pages"}}, "he": {"stringUnit": {"state": "translated", "value": "הפעלת מצב פיתוח אוטומטית עבור דפים מקומיים"}}}},
+    "Detected hosts and ports": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Detected hosts and ports"}}, "he": {"stringUnit": {"state": "translated", "value": "מארחים ופורטים שמזוהים"}}}},
+    "Show Dev Mode in the toolbar automatically when you open a local dev server.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Show Dev Mode in the toolbar automatically when you open a local dev server."}}, "he": {"stringUnit": {"state": "translated", "value": "מציג את מצב הפיתוח בסרגל הכלים אוטומטית בעת פתיחת שרת פיתוח מקומי."}}}},
+    "Source editor & project folders": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Source editor & project folders"}}, "he": {"stringUnit": {"state": "translated", "value": "עורך קוד ותיקיות פרויקטים"}}}},
+    "Open inspected elements directly in your editor from folders you trust.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open inspected elements directly in your editor from folders you trust."}}, "he": {"stringUnit": {"state": "translated", "value": "פותח רכיבים שנבדקו ישירות בעורך הקוד שלך מתוך תיקיות מהימנות."}}}},
+    "Website simulations": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Website simulations"}}, "he": {"stringUnit": {"state": "translated", "value": "הדמיות לאתרים"}}}},
+    "Override device, network, place, or language for one website until you reset it.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Override device, network, place, or language for one website until you reset it."}}, "he": {"stringUnit": {"state": "translated", "value": "עוקף מכשיר, רשת, מיקום או שפה עבור אתר אחד עד לאיפוס."}}}},
+    "Extension developer mode": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Extension developer mode"}}, "he": {"stringUnit": {"state": "translated", "value": "מצב מפתח לתוספים"}}}},
+    "Load Unpacked…": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Load Unpacked…"}}, "he": {"stringUnit": {"state": "translated", "value": "טעינת תוסף לא ארוז…"}}}},
+    "No unpacked extensions loaded": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No unpacked extensions loaded"}}, "he": {"stringUnit": {"state": "translated", "value": "לא נטענו תוספים לא ארוזים"}}}},
+    "Load, reload, inspect errors, and open folders for local Manifest V3 extensions.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Load, reload, inspect errors, and open folders for local Manifest V3 extensions."}}, "he": {"stringUnit": {"state": "translated", "value": "טעינה, רענון, בדיקת שגיאות ופתיחת תיקיות עבור תוספי Manifest V3 מקומיים."}}}},
+    "%lld errors": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%lld errors"}}, "he": {"stringUnit": {"state": "translated", "value": "%lld שגיאות"}}}},
+    "Errors": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Errors"}}, "he": {"stringUnit": {"state": "translated", "value": "שגיאות"}}}},
+    "Folder location is not reported for this extension.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Folder location is not reported for this extension."}}, "he": {"stringUnit": {"state": "translated", "value": "מיקום התיקייה של תוסף זה אינו זמין."}}}},
+    "Errors in %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Errors in %@"}}, "he": {"stringUnit": {"state": "translated", "value": "שגיאות ב־%@"}}}},
+    "No errors reported for this extension.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No errors reported for this extension."}}, "he": {"stringUnit": {"state": "translated", "value": "לא דווחו שגיאות עבור תוסף זה."}}}}
   },
   "version": "1.0"
 }

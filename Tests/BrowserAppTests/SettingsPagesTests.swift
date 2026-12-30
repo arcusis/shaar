@@ -317,13 +317,72 @@ struct SettingsPagesTests {
     let page = open(state, .developer)
     defer { finish(page) }
     #expect(page.element("settings.developer.editor")?.value as? String == "Zed")
+    #expect(page.has("http://localhost:3000"))
+    let detectedHosts = try #require(page.element("settings.developer.detectedHosts"))
+    page.press(detectedHosts) {
+      page.has("localhost, *.localhost, *.test, 127.0.0.1, [::1]")
+    }
     #expect(page.has("localhost, *.localhost, *.test, 127.0.0.1, [::1]"))
     #expect(page.has(DevelopmentPage.localNetworkPorts.map(String.init).joined(separator: ", ")))
-    #expect(page.has("http://localhost:3000"))
     page.press(try #require(page.element("settings.developer.isOn"))) {
       !defaults.bool(forKey: DevelopmentModePreference.key)
     }
     #expect(!defaults.bool(forKey: DevelopmentModePreference.key))
+  }
+
+  @Test func simulationChangedPartsUsePlainLanguageNames() {
+    let simulation = DeveloperSimulation(
+      device: .phone, network: .slow3G, location: .london, language: .hebrew,
+      colorScheme: .light, disableCache: true)
+    let parts = simulation.changedParts
+    #expect(parts.contains(InspectorToolsL10n.string("Device")))
+    #expect(parts.contains(InspectorToolsL10n.string("Network")))
+    #expect(parts.contains(InspectorToolsL10n.string("Cache disabled")))
+    #expect(parts.contains(InspectorToolsL10n.string("Light appearance")))
+    #expect(parts.contains(InspectorToolsL10n.string("Place")))
+    #expect(parts.contains(InspectorToolsL10n.string("Language")))
+    #expect(!parts.contains(InspectorToolsL10n.string("Viewport")))
+  }
+
+  @Test func unpackedExtensionsListShowsLocalExtensionsAndDevActions() throws {
+    let unpackedID = String(repeating: "a", count: 32)
+    let storeID = String(repeating: "b", count: 32)
+    let unpacked = ManagedExtension(
+      id: unpackedID, name: "Acme Dev Helper", version: "0.4.2", description: "",
+      enabled: true, mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: false)
+    let webStore = ManagedExtension(
+      id: storeID, name: "Web Store Helper", version: "1.0.0", description: "",
+      enabled: true, mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: true)
+    let model = ExtensionManagerModel(
+      profileID: UUID(), extensions: [unpacked, webStore], developerMode: true)
+    let folderURL = URL(fileURLWithPath: "/tmp/acme-ext")
+    var reloadedIDs: [String] = []
+    var openedURLs: [URL] = []
+    let page = open(
+      Form {
+        UnpackedExtensionSettings(
+          model: model,
+          load: {},
+          devInfo: { item in
+            item.id == unpackedID
+              ? UnpackedExtensionDevInfo(folderURL: folderURL, errors: ["Manifest warning"])
+              : .init()
+          },
+          onReload: { reloadedIDs.append($0.id) },
+          onOpenFolder: { openedURLs.append($0) })
+      }.formStyle(.grouped))
+    defer { finish(page) }
+
+    #expect(page.has("Acme Dev Helper"))
+    #expect(!page.has("Web Store Helper"))
+    page.press(try #require(page.element("settings.extensions.unpacked.reload.\(unpackedID)"))) {
+      reloadedIDs == [unpackedID]
+    }
+    page.press(try #require(page.element("settings.extensions.unpacked.open.\(unpackedID)"))) {
+      openedURLs == [folderURL]
+    }
+    #expect(page.element("settings.extensions.unpacked.errors.\(unpackedID)") != nil)
+    #expect(page.element("settings.extensions.unpacked.remove.\(unpackedID)") != nil)
   }
 
   @Test func theRulesOnThePageAreTheRulesOfTheBrowser() throws {

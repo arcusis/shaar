@@ -19,28 +19,12 @@ struct LocalhostStudioPopover: View {
   @State private var failure: String?
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      pageActions
-      if !servers.isEmpty {
-        Menu {
-          ForEach(servers, id: \.port) { server in
-            Button {
-              guard engine.siteControlTarget == target else { return }
-              if engine.navigateCurrentPage(to: server.url) {
-                dismiss()
-              } else {
-                failure = ShellL10n.string("Could not complete the site action. Try again.")
-              }
-            } label: {
-              Text(verbatim: InspectorDetailsL10n.ltr(server.url.absoluteString))
-            }
-          }
-        } label: {
-          Label(BrowserLocalization.string("Local Servers"), systemImage: "server.rack")
-        }
-      }
+    VStack(alignment: .leading, spacing: 0) {
+      header
       Divider()
-      simulations
+      pageActionsSection
+      Divider()
+      simulationsSection
       if let scope = LocalhostPersonaStore.Scope(target: target, isPrivate: store.isPrivate) {
         Divider()
         PersonaControls(scope: scope, model: model, busy: $busy, failure: $failure)
@@ -53,15 +37,16 @@ struct LocalhostStudioPopover: View {
           group: group, engine: engine, store: store, target: target, failure: $failure)
       }
       if let message = failure ?? model.failure {
-        Text(message).font(.callout).foregroundStyle(.secondary)
+        Text(message)
+          .font(.caption)
+          .foregroundStyle(.red)
           .fixedSize(horizontal: false, vertical: true)
+          .padding([.horizontal, .bottom], 16)
       }
     }
     .disabled(busy || engine.siteControlTarget != target || model.target != target)
-    .controlSize(.small)
-    .buttonStyle(.bordered)
-    .padding(14)
     .frame(width: 320)
+    .fixedSize(horizontal: false, vertical: true)
     .confirmationDialog(
       ShellL10n.string("Clear site data for this page?"), isPresented: $confirmClear
     ) {
@@ -72,14 +57,30 @@ struct LocalhostStudioPopover: View {
     }
   }
 
-  @ViewBuilder private var pageActions: some View {
-    HStack {
+  private var headerSubtitle: String {
+    let profileLabel = ShellL10n.format("%@ profile", arguments: [.string(store.profileName)])
+    if let framework = engine.selectedDevelopmentPage?.detectedFramework?.rawValue {
+      return "\(framework) · \(profileLabel)"
+    }
+    return "\(ShellL10n.string("Dev Mode")) · \(profileLabel)"
+  }
+
+  private var header: some View {
+    HStack(alignment: .center, spacing: 8) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(InspectorToolsL10n.string("Localhost Studio")).font(.headline)
-        Text(verbatim: target.host).font(.callout).monospacedDigit().foregroundStyle(.secondary)
-          .lineLimit(1).truncationMode(.middle).environment(\.layoutDirection, .leftToRight)
+        Text(verbatim: target.host)
+          .font(.headline)
+          .monospacedDigit()
+          .lineLimit(1)
+          .truncationMode(.middle)
+          .environment(\.layoutDirection, .leftToRight)
+          .accessibilityAddTraits(.isHeader)
+        Text(headerSubtitle)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
       }
-      Spacer()
+      Spacer(minLength: 0)
       if busy || model.applying { ProgressView().controlSize(.mini) }
       Menu {
         Button(ShellL10n.string("Copy URL")) {
@@ -89,37 +90,107 @@ struct LocalhostStudioPopover: View {
         Button(ShellL10n.string("Clear Site Data"), role: .destructive) { confirmClear = true }
       } label: {
         Label(ShellL10n.string("Development page actions"), systemImage: "ellipsis.circle")
-      }.menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()
-    }
-    Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-      GridRow {
-        action(ShellL10n.string("Hard Reload"), "arrow.clockwise") {
-          run { try await engine.perform(.hardReload, for: target) }
-        }
-        action(InspectorToolsL10n.string("Nuke SW & Cache"), "trash") {
-          run { try await model.nukeServiceWorkerAndHardReload() }
-        }
-        .help(
-          InspectorToolsL10n.string(
-            "Remove service workers and cached resources, then hard reload."))
+          .foregroundStyle(.secondary)
       }
-      GridRow {
-        action(InspectorToolsL10n.string("Inspector"), "scope") {
-          dismiss()
-          engine.toggleInspector(for: target)
-        }
-        action(InspectorToolsL10n.string("Stock F12"), "wrench.and.screwdriver") {
-          dismiss()
-          engine.togglePublicDeveloperTools()
-        }
-      }
+      .menuStyle(.borderlessButton)
+      .labelStyle(.iconOnly)
+      .fixedSize()
     }
+    .padding([.horizontal, .top], 16)
+    .padding(.bottom, 10)
   }
 
-  private func action(_ title: String, _ icon: String, perform: @escaping () -> Void) -> some View {
-    Button(action: perform) {
-      Label(title, systemImage: icon).frame(maxWidth: .infinity, minHeight: 19)
+  private var pageActionsSection: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      DevPopoverSectionTitle(InspectorToolsL10n.string("Page actions")).padding(.bottom, 2)
+      actionRow(
+        title: ShellL10n.string("Hard Reload"),
+        symbol: "arrow.clockwise",
+        shortcut: ShortcutCatalog.displayKeys(for: .hardReload)
+      ) {
+        run { try await engine.perform(.hardReload, for: target) }
+      }
+      actionRow(
+        title: InspectorToolsL10n.string("Clear Service Worker & Cache"),
+        symbol: "trash"
+      ) {
+        run { try await model.nukeServiceWorkerAndHardReload() }
+      }
+      .help(
+        InspectorToolsL10n.string(
+          "Remove service workers and cached resources, then hard reload."))
+      actionRow(
+        title: InspectorToolsL10n.string("Open Inspector"),
+        symbol: "scope",
+        shortcut: "⌥⌘C"
+      ) {
+        dismiss()
+        engine.toggleInspector(for: target)
+      }
+      actionRow(
+        title: InspectorToolsL10n.string("Chromium DevTools"),
+        symbol: "wrench.and.screwdriver",
+        shortcut: ShortcutCatalog.displayKeys(for: .developerTools)
+      ) {
+        dismiss()
+        engine.togglePublicDeveloperTools()
+      }
+      if !servers.isEmpty {
+        localServersRow
+      }
     }
+    .padding(8)
+  }
+
+  private var localServersRow: some View {
+    Menu {
+      ForEach(servers, id: \.port) { server in
+        Button {
+          guard engine.siteControlTarget == target else { return }
+          if engine.navigateCurrentPage(to: server.url) {
+            dismiss()
+          } else {
+            failure = ShellL10n.string("Could not complete the site action. Try again.")
+          }
+        } label: {
+          Text(verbatim: InspectorDetailsL10n.ltr(server.url.absoluteString))
+        }
+      }
+    } label: {
+      HStack(spacing: 10) {
+        Image(systemName: "server.rack").frame(width: 20).foregroundStyle(.secondary)
+        Text(
+          InspectorToolsL10n.format(
+            "Local Servers (%lld running)", arguments: [.integer(servers.count)]))
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.tertiary)
+      }
+      .contentShape(Rectangle())
+      .hoverRowBackground()
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+  }
+
+  private func actionRow(
+    title: String, symbol: String, shortcut: String? = nil, perform: @escaping () -> Void
+  ) -> some View {
+    Button(action: perform) {
+      HStack(spacing: 10) {
+        Image(systemName: symbol).frame(width: 20).foregroundStyle(.secondary)
+        Text(title).lineLimit(1)
+        Spacer(minLength: 0)
+        if let shortcut, !shortcut.isEmpty {
+          Text(shortcut)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .environment(\.layoutDirection, .leftToRight)
+        }
+      }
+      .contentShape(Rectangle())
+      .hoverRowBackground()
+    }
+    .buttonStyle(.plain)
   }
 
   private func run(_ operation: @escaping @MainActor () async throws -> Void) {
@@ -137,38 +208,180 @@ struct LocalhostStudioPopover: View {
     }
   }
 
-  @ViewBuilder private var simulations: some View {
-    HStack {
-      Text(InspectorToolsL10n.string("Emulation")).font(.headline)
-      Spacer()
-      Button(InspectorToolsL10n.string("Reset all")) {
-        model.set(DeveloperSimulation())
-      }.disabled(!model.hasActiveSimulation)
-    }
-    Picker(InspectorToolsL10n.string("Viewport"), selection: binding(\.device)) {
-      Text(InspectorToolsL10n.string("Desktop")).tag(DeveloperSimulation.Device.desktop)
-      Text(InspectorToolsL10n.string("Phone")).tag(DeveloperSimulation.Device.phone)
-      Text(InspectorToolsL10n.string("Tablet")).tag(DeveloperSimulation.Device.tablet)
-    }.pickerStyle(.segmented)
-    Picker(InspectorToolsL10n.string("Appearance"), selection: binding(\.colorScheme)) {
-      ForEach(DeveloperSimulation.ColorScheme.allCases, id: \.self) { Text($0.title).tag($0) }
-    }.pickerStyle(.segmented)
-    HStack {
-      Picker(InspectorToolsL10n.string("Network"), selection: binding(\.network)) {
-        ForEach(DeveloperSimulation.Network.allCases, id: \.self) { Text($0.title).tag($0) }
+  private var simulationsSection: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        DevPopoverSectionTitle(InspectorToolsL10n.string("Simulations"))
+        Spacer(minLength: 0)
+        Button(InspectorToolsL10n.string("Reset")) {
+          model.set(DeveloperSimulation())
+        }
+        .buttonStyle(.plain)
+        .font(.caption.weight(.medium))
+        .foregroundStyle(model.hasActiveSimulation ? Color.accentColor : Color.secondary)
+        .disabled(!model.hasActiveSimulation)
+        .padding(.horizontal, 8)
       }
-      Toggle(InspectorToolsL10n.string("Disable cache"), isOn: binding(\.disableCache))
+      simulationPickerRow(
+        label: InspectorToolsL10n.string("Device"),
+        value: model.simulation.device.popoverTitle,
+        isModified: model.simulation.device != .desktop
+      ) {
+        ForEach(DeveloperSimulation.Device.allCases, id: \.self) { device in
+          Button {
+            updateSimulation { $0.device = device }
+          } label: {
+            Text(device.popoverTitle)
+          }
+        }
+      }
+      simulationPickerRow(
+        label: InspectorToolsL10n.string("Network"),
+        value: model.simulation.network.title,
+        isModified: model.simulation.network != .normal
+      ) {
+        ForEach(DeveloperSimulation.Network.allCases, id: \.self) { network in
+          Button {
+            updateSimulation { $0.network = network }
+          } label: {
+            Text(network.title)
+          }
+        }
+      }
+      simulationPickerRow(
+        label: InspectorToolsL10n.string("Appearance"),
+        value: model.simulation.colorScheme.title,
+        isModified: model.simulation.colorScheme != .system
+      ) {
+        ForEach(DeveloperSimulation.ColorScheme.allCases, id: \.self) { scheme in
+          Button {
+            updateSimulation { $0.colorScheme = scheme }
+          } label: {
+            Text(scheme.title)
+          }
+        }
+      }
+      simulationPickerRow(
+        label: InspectorToolsL10n.string("Place & language"),
+        value: placeAndLanguageSummary,
+        isModified: model.simulation.location != .actual
+          || model.simulation.timezone != .system
+          || model.simulation.language != .system
+      ) {
+        Section(InspectorToolsL10n.string("Location")) {
+          ForEach(DeveloperSimulation.Location.allCases, id: \.self) { location in
+            Button(location.popoverTitle) { updateSimulation { $0.location = location } }
+          }
+        }
+        Section(InspectorToolsL10n.string("Timezone")) {
+          ForEach(DeveloperSimulation.Timezone.allCases, id: \.self) { timezone in
+            Button(timezone.popoverTitle) { updateSimulation { $0.timezone = timezone } }
+          }
+        }
+        Section(InspectorToolsL10n.string("Language")) {
+          ForEach(DeveloperSimulation.Language.allCases, id: \.self) { language in
+            Button(language.popoverTitle) { updateSimulation { $0.language = language } }
+          }
+        }
+      }
+      HStack {
+        Text(InspectorToolsL10n.string("Disable cache")).lineLimit(1)
+        Spacer(minLength: 0)
+        Toggle("", isOn: binding(\.disableCache))
+          .toggleStyle(.switch)
+          .controlSize(.mini)
+          .labelsHidden()
+          .accessibilityLabel(InspectorToolsL10n.string("Disable cache"))
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 2)
     }
+    .padding(8)
+  }
+
+  private var placeAndLanguageSummary: String {
+    let place =
+      model.simulation.location != .actual
+      ? model.simulation.location.popoverTitle
+      : (model.simulation.timezone != .system
+        ? model.simulation.timezone.popoverTitle
+        : DeveloperSimulation.Location.actual.popoverTitle)
+    return "\(place) · \(model.simulation.language.popoverTitle)"
+  }
+
+  private func simulationPickerRow<MenuContent: View>(
+    label: String, value: String, isModified: Bool, @ViewBuilder content: () -> MenuContent
+  ) -> some View {
+    HStack {
+      Text(label).lineLimit(1)
+      Spacer(minLength: 8)
+      Menu {
+        content()
+      } label: {
+        HStack(spacing: 4) {
+          Text(value)
+            .fontWeight(isModified ? .medium : .regular)
+            .lineLimit(1)
+            .truncationMode(.tail)
+          Image(systemName: "chevron.up.chevron.down")
+            .font(.system(size: 9, weight: .semibold))
+        }
+        .foregroundStyle(isModified ? Color.accentColor : Color.secondary)
+      }
+      .menuStyle(.borderlessButton)
+      .menuIndicator(.hidden)
+      .fixedSize()
+      .accessibilityLabel(label)
+      .accessibilityValue(value)
+    }
+    .padding(.horizontal, 8)
+    .padding(.vertical, 2)
+  }
+
+  private func updateSimulation(_ mutate: (inout DeveloperSimulation) -> Void) {
+    var next = model.simulation
+    mutate(&next)
+    model.set(next)
   }
 
   private func binding<T>(_ path: WritableKeyPath<DeveloperSimulation, T>) -> Binding<T> {
     Binding(
       get: { model.simulation[keyPath: path] },
-      set: { value in
-        var next = model.simulation
-        next[keyPath: path] = value
-        model.set(next)
-      })
+      set: { value in updateSimulation { $0[keyPath: path] = value } })
+  }
+}
+
+private struct DevPopoverSectionTitle: View {
+  let title: String
+
+  init(_ title: String) { self.title = title }
+
+  var body: some View {
+    Text(title)
+      .font(.caption.weight(.semibold))
+      .foregroundStyle(.secondary)
+      .padding(.horizontal, 8)
+      .accessibilityAddTraits(.isHeader)
+  }
+}
+
+private struct DevPopoverChip: View {
+  let title: String
+  var selected = false
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Text(title)
+        .font(.callout.weight(selected ? .medium : .regular))
+        .foregroundStyle(selected ? Color.accentColor : Color.primary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(
+          selected ? AnyShapeStyle(Color.accentColor.opacity(0.14)) : AnyShapeStyle(.fill.tertiary),
+          in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+    .buttonStyle(.plain)
   }
 }
 
@@ -184,22 +397,26 @@ private struct PersonaControls: View {
   private let store = LocalhostPersonaStore.shared
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 7) {
+    VStack(alignment: .leading, spacing: 6) {
       HStack {
-        Text(InspectorToolsL10n.string("Auth & Storage")).font(.headline)
-        Spacer()
+        DevPopoverSectionTitle(InspectorToolsL10n.string("Auth & Storage"))
+        Spacer(minLength: 0)
         if !naming {
-          Button(InspectorToolsL10n.string("Save current state")) { naming = true }
+          Button(InspectorToolsL10n.string("Save state")) { naming = true }
+            .buttonStyle(.plain)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 8)
         }
       }
       ScrollView(.horizontal) {
-        HStack {
-          Button(InspectorToolsL10n.string("Logged Out")) {
+        HStack(spacing: 6) {
+          DevPopoverChip(title: InspectorToolsL10n.string("Logged Out")) {
             run { try await scope.restore(.init(), on: model) }
           }
           ForEach(personas) { persona in
-            HStack(spacing: 2) {
-              Button(persona.name) {
+            HStack(spacing: 4) {
+              DevPopoverChip(title: persona.name) {
                 run {
                   let snapshot = try await store.snapshot(persona, in: scope)
                   try await scope.restore(snapshot, on: model)
@@ -208,36 +425,52 @@ private struct PersonaControls: View {
               Button {
                 deleting = persona
               } label: {
-                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-              }.buttonStyle(.plain)
-                .accessibilityLabel(
-                  InspectorToolsL10n.format("Delete %@", arguments: [.string(persona.name)]))
+                Image(systemName: "xmark.circle.fill")
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+              }
+              .buttonStyle(.plain)
+              .accessibilityLabel(
+                InspectorToolsL10n.format("Delete %@", arguments: [.string(persona.name)]))
             }
           }
-        }.padding(.vertical, 2)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
       }
+      .scrollIndicators(.never)
       .fixedSize(horizontal: false, vertical: true)
       if naming {
-        HStack {
-          TextField(InspectorToolsL10n.string("Persona name"), text: $name)
-          Button(ShellL10n.string("Cancel")) { naming = false }
-          Button(InspectorToolsL10n.string("Save")) {
-            run {
-              let snapshot = try await scope.capture(from: model)
-              _ = try await store.save(snapshot, named: name, in: scope)
-              name = ""
-              naming = false
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(spacing: 6) {
+            TextField(InspectorToolsL10n.string("Persona name"), text: $name)
+              .textFieldStyle(.roundedBorder)
+              .controlSize(.small)
+            Button(ShellL10n.string("Cancel")) { naming = false }
+              .controlSize(.small)
+            Button(InspectorToolsL10n.string("Save")) {
+              run {
+                let snapshot = try await scope.capture(from: model)
+                _ = try await store.save(snapshot, named: name, in: scope)
+                name = ""
+                naming = false
+              }
             }
+            .controlSize(.small)
+            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }
-          .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          Text(
+            InspectorToolsL10n.string(
+              "Cookies and web storage are saved on this Mac without encryption.")
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
         }
-        Text(
-          InspectorToolsL10n.string(
-            "Cookies and web storage are saved on this Mac without encryption.")
-        )
-        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 8)
       }
     }
+    .padding(8)
     .task { await refresh() }
     .confirmationDialog(
       InspectorToolsL10n.string("Delete saved persona?"),
@@ -287,23 +520,30 @@ private struct EnvironmentControls: View {
   @State private var address = ""
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 7) {
+    VStack(alignment: .leading, spacing: 6) {
       HStack {
-        Text(InspectorToolsL10n.string("Environment")).font(.headline)
-        Spacer()
-        Menu(InspectorToolsL10n.string("Edit origins")) {
+        DevPopoverSectionTitle(InspectorToolsL10n.string("Environment"))
+        Spacer(minLength: 0)
+        Menu {
           ForEach(Destination.allCases.dropFirst(), id: \.self) { item in
             Button(item.title) { edit(item) }
           }
-        }.fixedSize()
+        } label: {
+          Text(InspectorToolsL10n.string("Edit origins"))
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(.horizontal, 8)
       }
-      HStack(spacing: 4) {
+      HStack(spacing: 6) {
         ForEach(Destination.allCases, id: \.self) { item in
           let selected = group[item] == target.origin
-          Button(item.title) {
+          DevPopoverChip(title: item.title, selected: selected) {
             if let origin = group[item] { navigate(origin) } else { edit(item) }
           }
-          .tint(selected ? Color.accentColor : nil)
           .accessibilityAddTraits(selected ? .isSelected : [])
           .accessibilityValue(
             group[item].map(InspectorDetailsL10n.ltr) ?? InspectorToolsL10n.string("Set origin")
@@ -312,20 +552,30 @@ private struct EnvironmentControls: View {
             group[item].map(InspectorDetailsL10n.ltr) ?? InspectorToolsL10n.string("Set origin"))
         }
       }
+      .padding(.horizontal, 8)
       if let editing {
-        TextField(editing.title, text: $address, prompt: Text(verbatim: "https://…"))
-          .environment(\.layoutDirection, .leftToRight).monospacedDigit()
-        HStack {
-          Text(editing.title).font(.callout)
-          Spacer()
-          Button(ShellL10n.string("Cancel")) { self.editing = nil }
-          Button(InspectorToolsL10n.string("Save")) { save(editing) }
+        VStack(alignment: .leading, spacing: 6) {
+          TextField(editing.title, text: $address, prompt: Text(verbatim: "https://…"))
+            .textFieldStyle(.roundedBorder)
+            .controlSize(.small)
+            .environment(\.layoutDirection, .leftToRight)
+            .monospacedDigit()
+          HStack {
+            Text(editing.title).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button(ShellL10n.string("Cancel")) { self.editing = nil }.controlSize(.small)
+            Button(InspectorToolsL10n.string("Save")) { save(editing) }.controlSize(.small)
+          }
         }
+        .padding(.horizontal, 8)
       } else {
         Text(InspectorToolsL10n.string("Option-click to open in Split View."))
-          .font(.caption).foregroundStyle(.secondary)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .padding(.horizontal, 8)
       }
     }
+    .padding(8)
   }
 
   private func edit(_ item: Destination) {
@@ -375,6 +625,47 @@ extension LocalhostEnvironmentGroup.Label {
     case .preview: InspectorToolsL10n.string("Preview")
     case .staging: InspectorToolsL10n.string("Staging")
     case .prod: InspectorToolsL10n.string("Prod")
+    }
+  }
+}
+
+extension DeveloperSimulation.Device {
+  var popoverTitle: String {
+    switch self {
+    case .desktop: InspectorToolsL10n.string("Desktop")
+    case .phone: InspectorToolsL10n.string("Phone · 390 × 844")
+    case .tablet: InspectorToolsL10n.string("Tablet · 820 × 1180")
+    }
+  }
+}
+
+extension DeveloperSimulation.Location {
+  var popoverTitle: String {
+    switch self {
+    case .actual: InspectorToolsL10n.string("Actual")
+    case .sanFrancisco: InspectorToolsL10n.string("San Francisco")
+    case .london: InspectorToolsL10n.string("London")
+    }
+  }
+}
+
+extension DeveloperSimulation.Timezone {
+  var popoverTitle: String {
+    switch self {
+    case .system: InspectorToolsL10n.string("System")
+    case .newYork: InspectorToolsL10n.string("New York")
+    case .tokyo: InspectorToolsL10n.string("Tokyo")
+    }
+  }
+}
+
+extension DeveloperSimulation.Language {
+  var popoverTitle: String {
+    switch self {
+    case .system: InspectorToolsL10n.string("System")
+    case .english: InspectorToolsL10n.string("English")
+    case .french: InspectorToolsL10n.string("French")
+    case .hebrew: InspectorToolsL10n.string("Hebrew")
     }
   }
 }

@@ -232,7 +232,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [large_upgrade, upgrade_retention, signed_update, first_start, first_start_macos_27]
+        name: [large_upgrade, upgrade_retention, signed_update, notifications, first_start, first_start_macos_27]
     env:
       SIGNED_RELEASE: ${{ github.workspace }}/build/signed-release
     steps:

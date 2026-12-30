@@ -53,7 +53,8 @@ def write_vault_extension(root: Path) -> Path:
         "action": {"default_title": VAULT_NAME, "default_popup": "popup.html"},
     }), encoding="utf-8")
     (ext / "popup.html").write_text(
-        "<!doctype html><html><body style='font:14px -apple-system;padding:12px'>"
+        f"<!doctype html><html><head><title>{VAULT_NAME}</title></head>"
+        "<body style='font:14px -apple-system;padding:12px'>"
         f"<h3>{VAULT_NAME}</h3>"
         "<input id='note' aria-label='Vault note' type='text' style='width:220px' />"
         "<button id='fill' type='button'>Fill active tab</button>"
@@ -99,7 +100,8 @@ def write_activetab_extension(root: Path) -> Path:
         "action": {"default_title": ACTIVETAB_NAME, "default_popup": "popup.html"},
     }), encoding="utf-8")
     (ext / "popup.html").write_text(
-        "<!doctype html><html><body style='font:14px -apple-system;padding:12px'>"
+        f"<!doctype html><html><head><title>{ACTIVETAB_NAME}</title></head>"
+        "<body style='font:14px -apple-system;padding:12px'>"
         f"<h3>{ACTIVETAB_NAME}</h3>"
         "<button id='inject' type='button'>Inject active tab</button>"
         "<div id='result'>idle</div>"
@@ -127,8 +129,12 @@ def write_activetab_extension(root: Path) -> Path:
 
 
 def popup_area(browser: Browser, name: str) -> dict | None:
-    return next((node for node in nodes(browser) if node.get("role") == "AXWebArea"
-                 and name in text_of(node) and node["frame"]["width"] < 600), None)
+    for node in nodes(browser):
+        if node.get("role") != "AXWebArea" or node["frame"]["width"] >= 600:
+            continue
+        if name in text_of(node) or any(name in text_of(child) for child in walk(node)):
+            return node
+    return None
 
 
 def find_in_area(area: dict | None, role: str, label: str | None = None) -> dict | None:

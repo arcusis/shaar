@@ -13,7 +13,7 @@ import Testing
 @Suite @MainActor
 struct PageFindTests {
   @Test func findBarCloseButtonUsesTheCancelShortcut() {
-    #expect(PageFindBar.closeShortcut == .cancelAction)
+    #expect(FindFloatingBar.closeShortcut == .cancelAction)
   }
 
   private func store() -> BrowserStore {
@@ -254,7 +254,7 @@ struct PageFindTests {
     store.showPageFind()
     let state = try #require(store.pageFind)
 
-    PageFindBar(store: store, state: state).close()
+    FindFloatingBar(store: store, state: state).close()
 
     #expect(store.pageFind == nil)
     #expect(runtime.focusedTabID == tabID.uuidString)

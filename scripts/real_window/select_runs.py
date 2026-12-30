@@ -70,7 +70,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("long_sidebar", ("long_sidebar",)),
     ("spaces_overview", ("spaces_overview",)),
     ("panels", ("command_panel_clicks",)),
-    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen", "share_panel")),
+    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen", "share_panel", "floating_find_mouse")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard", "early_keys")),
     ("temporary_pages", ("temporary_pages",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
@@ -135,9 +135,21 @@ MINUTES = {
 NEEDS_ENGINE: dict[str, int] = {}
 # These repeat something many times, take pictures, or need public servers that others run, the files of a draft
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
-ONLY_BY_NAME = {"drag_rounds", "early_keys_rounds", "panel_click_rounds", "profile_start", "public_update",
-                "signed_update", "signin_popup_rounds", "webkit_protected_video", "webkit_public_sites", "webkit_public_music",
-                "website_pictures", "window_endings", "window_reopening"}
+ONLY_BY_NAME = {
+    "drag_rounds",
+    "early_keys_rounds",
+    "panel_click_rounds",
+    "profile_start",
+    "public_update",
+    "signed_update",
+    "signin_popup_rounds",
+    "webkit_protected_video",
+    "webkit_public_music",
+    "webkit_public_sites",
+    "website_pictures",
+    "window_endings",
+    "window_reopening",
+}
 
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:

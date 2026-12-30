@@ -171,6 +171,33 @@ extension Button where Label == MenuActionLabel {
   }
 }
 
+struct MenuActionButton: View {
+  let title: String
+  let icon: MenuActionIcon
+  let showIcon: Bool
+  var role: ButtonRole?
+  let action: () -> Void
+
+  init(
+    _ title: String, icon: MenuActionIcon, showIcon: Bool, role: ButtonRole? = nil,
+    action: @escaping () -> Void
+  ) {
+    self.title = title
+    self.icon = icon
+    self.showIcon = showIcon
+    self.role = role
+    self.action = action
+  }
+
+  var body: some View {
+    if showIcon {
+      Button(title, icon: icon, role: role, action: action)
+    } else {
+      Button(title, role: role, action: action)
+    }
+  }
+}
+
 extension Menu where Label == MenuActionLabel {
   init(_ title: String, icon: MenuActionIcon, @ViewBuilder content: () -> Content) {
     self.init(content: content) {

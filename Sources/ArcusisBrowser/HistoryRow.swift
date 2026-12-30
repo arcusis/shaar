@@ -42,7 +42,7 @@ struct HistoryRow: View {
         .accessibilityLabel(spokenName)
         .accessibilityValue(time)
         // The pointer-only buttons are absent at rest. Keep the full menu on the row.
-        .accessibilityActions { accessibilityMenu }
+        .accessibilityActions { menu(showIcons: false) }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
       // These come and go with the pointer, so what is always there stands after them and stays in place.
       if showsActions { rowButtons }
@@ -60,7 +60,7 @@ struct HistoryRow: View {
     .background(background, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     .contentShape(Rectangle())
     .onHover { isHovered = $0 }
-    .contextMenu { menu }
+    .contextMenu { menu(showIcons: true) }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("history.row")
   }
@@ -160,51 +160,41 @@ struct HistoryRow: View {
     .accessibilityLabel(label)
   }
 
-  @ViewBuilder private var menu: some View {
+  @ViewBuilder private func menu(showIcons: Bool) -> some View {
     if let tab = page.closedTab {
-      Button(PanelsL10n.string("Reopen"), icon: .reopenTab) { actions.reopen(tab) }
+      MenuActionButton(PanelsL10n.string("Reopen"), icon: .reopenTab, showIcon: showIcons) {
+        actions.reopen(tab)
+      }
     }
-    Button(PanelsL10n.string("Open"), icon: .open) { actions.open(page) }
-    Button(PanelsL10n.string("Open in New Tab"), icon: .openInNewTab) {
+    MenuActionButton(PanelsL10n.string("Open"), icon: .open, showIcon: showIcons) {
+      actions.open(page)
+    }
+    MenuActionButton(PanelsL10n.string("Open in New Tab"), icon: .openInNewTab, showIcon: showIcons)
+    {
       actions.openInBackground(page)
     }
-    Button(PanelsL10n.string("Copy Link"), icon: .copyURL) { actions.copyLink(page) }
-    Divider()
-    if let website = page.website {
-      Button(PanelsL10n.format("Show Only %@", .string(website)), icon: .filter) {
-        actions.showWebsite(website)
-      }
+    MenuActionButton(PanelsL10n.string("Copy Link"), icon: .copyURL, showIcon: showIcons) {
+      actions.copyLink(page)
     }
-    Button(PanelsL10n.string("Delete from History"), icon: .delete, role: .destructive) {
-      actions.delete(page)
-    }
+    if showIcons { Divider() }
     if let website = page.website {
-      Button(
-        PanelsL10n.format("Delete All from %@…", .string(website)), icon: .delete,
-        role: .destructive
+      MenuActionButton(
+        PanelsL10n.format("Show Only %@", .string(website)), icon: .filter, showIcon: showIcons
       ) {
-        actions.deleteWebsite(website)
-      }
-    }
-  }
-
-  @ViewBuilder private var accessibilityMenu: some View {
-    if let tab = page.closedTab {
-      Button(PanelsL10n.string("Reopen")) { actions.reopen(tab) }
-    }
-    Button(PanelsL10n.string("Open")) { actions.open(page) }
-    Button(PanelsL10n.string("Open in New Tab")) { actions.openInBackground(page) }
-    Button(PanelsL10n.string("Copy Link")) { actions.copyLink(page) }
-    if let website = page.website {
-      Button(PanelsL10n.format("Show Only %@", .string(website))) {
         actions.showWebsite(website)
       }
     }
-    Button(PanelsL10n.string("Delete from History"), role: .destructive) {
+    MenuActionButton(
+      PanelsL10n.string("Delete from History"), icon: .delete, showIcon: showIcons,
+      role: .destructive
+    ) {
       actions.delete(page)
     }
     if let website = page.website {
-      Button(PanelsL10n.format("Delete All from %@…", .string(website)), role: .destructive) {
+      MenuActionButton(
+        PanelsL10n.format("Delete All from %@…", .string(website)), icon: .delete,
+        showIcon: showIcons, role: .destructive
+      ) {
         actions.deleteWebsite(website)
       }
     }

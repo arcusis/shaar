@@ -130,3 +130,207 @@ import Testing
     #expect(custom.size.height == SymbolImage.menuIconPointSize)
   }
 }
+
+extension MenuActionIconsTests {
+  private func menuItems(of content: some View) -> [NSMenuItem] {
+    _ = NSApplication.shared
+    let menu = NSHostingMenu(rootView: content)
+    menu.delegate?.menuNeedsUpdate?(menu)
+    menu.update()
+    return menu.items.filter { !$0.isSeparatorItem }
+  }
+
+  @Test func menuActionButtonTogglesIconVisibilityForMenusAndAccessibilityActions() throws {
+    let items = menuItems(
+      of: Group {
+        MenuActionButton("Open", icon: .open, showIcon: true) {}
+        MenuActionButton("Delete", icon: .delete, showIcon: false, role: .destructive) {}
+      })
+    #expect(items.map(\.title) == ["Open", "Delete"])
+    #expect(items[0].image != nil)
+    #expect(items[1].image == nil)
+  }
+
+  @Test func spaceMenuContentExposesOrderedActionsIconsAndDisabledState() throws {
+    let base = BrowserSession.fresh()
+    let profile = BrowserProfile(name: "Personal")
+    let first = BrowserSpace(
+      profileID: profile.id, name: "Home", symbol: "house", tint: base.selectedSpace.tint)
+    let second = BrowserSpace(
+      profileID: profile.id, name: "Work", symbol: "briefcase", tint: base.selectedSpace.tint)
+    let session = try BrowserSession(
+      profiles: [profile], spaces: [first, second], selectedSpaceID: first.id)
+    let store = BrowserStore(session: session)
+
+    let items = menuItems(of: SpaceMenuContent(store: store, space: first))
+    #expect(
+      items.map(\.title) == [
+        ShellL10n.string("Change Space Icon…"),
+        ShellL10n.string("Rename Space…"),
+        ShellL10n.string("Edit Theme Color…"),
+        ShellL10n.string("Set Profile"),
+        ShellL10n.string("New Folder"),
+        ShellL10n.string("Move left"),
+        ShellL10n.string("Move right"),
+        ShellL10n.string("Delete Space"),
+      ])
+    for item in items {
+      #expect(item.image != nil, "Missing icon on Space menu item '\(item.title)'")
+    }
+    #expect(items[5].isEnabled == false)
+    #expect(items[6].isEnabled == true)
+    #expect(items[7].isEnabled == true)
+
+    let profileSub = try #require(items[3].submenu)
+    profileSub.delegate?.menuNeedsUpdate?(profileSub)
+    profileSub.update()
+    let newProfile = try #require(
+      profileSub.items.first { $0.title == ShellL10n.string("New Profile…") })
+    #expect(newProfile.image != nil)
+    #expect(newProfile.isEnabled == false)
+  }
+
+  @Test func sidebarTabAndSplitMemberMenusExposeOrderedActionsIconsAndDisabledState() throws {
+    let base = BrowserSession.fresh()
+    let profile = BrowserProfile(name: "Personal")
+    let tab1 = BrowserTab(url: URL(string: "https://one.example")!, title: "One")
+    let tab2 = BrowserTab(url: URL(string: "https://two.example")!, title: "Two")
+    let folder = BrowserFolder(name: "Reading")
+    let home = BrowserSpace(
+      profileID: profile.id, name: "Home", symbol: "house", tint: base.selectedSpace.tint,
+      tabs: [tab1, tab2], selectedTabID: tab1.id, folders: [folder])
+    let work = BrowserSpace(
+      profileID: profile.id, name: "Work", symbol: "briefcase", tint: base.selectedSpace.tint)
+    let launch = BrowserSpace(
+      profileID: profile.id, name: "Launch", symbol: "🚀", tint: base.selectedSpace.tint)
+    let session = try BrowserSession(
+      profiles: [profile], spaces: [home, work, launch], selectedSpaceID: home.id)
+    let store = BrowserStore(session: session)
+    let drafts = SidebarNameDrafts()
+
+    let tabItems = menuItems(
+      of: SidebarTabMenu(store: store, tabID: tab1.id, spaceID: home.id, drafts: drafts))
+    #expect(
+      tabItems.map(\.title) == [
+        ShellL10n.string("Reload"),
+        ShellL10n.string("Duplicate Tab"),
+        ShellL10n.string("Copy URL"),
+        ShellL10n.string("Split View with…"),
+        ShellL10n.string("Add to Favorites"),
+        ShellL10n.string("Pin tab"),
+        ShellL10n.string("Keep tab alive"),
+        ShellL10n.string("Move up"),
+        ShellL10n.string("Move down"),
+        ShellL10n.string("Move to Folder"),
+        ShellL10n.string("Move to Space"),
+        ShellL10n.string("Close tab"),
+        ShellL10n.string("Close Other Tabs"),
+      ])
+    for item in tabItems {
+      #expect(item.image != nil, "Missing icon on SidebarTabMenu item '\(item.title)'")
+    }
+    #expect(tabItems[0].isEnabled == false)
+    #expect(tabItems[1].isEnabled == true)
+    #expect(tabItems[7].isEnabled == false)
+    #expect(tabItems[8].isEnabled == true)
+    #expect(tabItems[12].isEnabled == true)
+
+    let folderSub = try #require(tabItems[9].submenu)
+    folderSub.delegate?.menuNeedsUpdate?(folderSub)
+    folderSub.update()
+    let readingItem = try #require(folderSub.items.first { $0.title == "Reading" })
+    #expect(readingItem.image != nil)
+
+    let spaceSub = try #require(tabItems[10].submenu)
+    spaceSub.delegate?.menuNeedsUpdate?(spaceSub)
+    spaceSub.update()
+    #expect(spaceSub.items.map(\.title) == ["Work", "Launch"])
+    for item in spaceSub.items {
+      #expect(item.image != nil, "Missing Space icon for '\(item.title)'")
+    }
+
+    store.splitTabs(tab1.id, tab2.id)
+    let splitItems = menuItems(
+      of: SidebarSplitMemberMenu(store: store, tabID: tab1.id, spaceID: home.id, drafts: drafts))
+    #expect(
+      splitItems.map(\.title) == [
+        ShellL10n.string("Reload"),
+        ShellL10n.string("Duplicate Tab"),
+        ShellL10n.string("Copy URL"),
+        ShellL10n.string("Add to Favorites"),
+        ShellL10n.string("Move to Folder"),
+        ShellL10n.string("Separate from Split"),
+        ShellL10n.string("Keep tab alive"),
+        ShellL10n.string("Close tab"),
+        ShellL10n.string("Close Other Tabs"),
+      ])
+    for item in splitItems {
+      #expect(item.image != nil, "Missing icon on SidebarSplitMemberMenu item '\(item.title)'")
+    }
+  }
+
+  @Test func recentDownloadsPopoverContextMenuExposesOrderedActionsWithIcons() throws {
+    let profile = BrowserProfile(name: "Personal")
+    let dir = FileManager.default.temporaryDirectory.appending(path: "menu-dl-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appending(path: "notes.txt")
+    try Data("hello".utf8).write(to: file)
+    let download = try #require(
+      BrowserDownload(
+        id: UUID().uuidString.lowercased(), profileID: profile.id, filename: "notes.txt",
+        path: file.path, sourceURL: "https://example.com/notes.txt", state: .finished,
+        paused: false, dangerous: false, offTheRecord: false, received: 5, total: 5,
+        startTime: 1_800_000_000))
+
+    let recentPage = UnseenPage(
+      RecentDownloadsPopover(
+        items: [download], profileID: profile.id, selectedProfileID: { profile.id },
+        dragURL: { _ in file }, dismiss: {}),
+      size: NSSize(width: 320, height: 240))
+    defer { recentPage.close() }
+    let row = try #require(recentPage.elements.first { $0.text.contains("notes.txt") })
+    #expect(
+      recentPage.menuTitles(of: row) == [
+        PanelsL10n.string("Quick Look"),
+        PanelsL10n.string("Show in Finder"),
+      ])
+    #expect(row.actions.map(\.name).contains(PanelsL10n.string("Quick Look")))
+    #expect(row.actions.map(\.name).contains(PanelsL10n.string("Show in Finder")))
+  }
+
+  @Test func historyRowContextMenuAndAccessibilityActionsStayInSync() async throws {
+    let example = try HistoryExample.make(inHebrew: false)
+    let source = HistorySourceFixture()
+    source.visit("https://again.example/", "News", daysAgo: 0)
+    let text = HistoryDateText(
+      calendar: HistorySourceFixture.calendar, today: HistorySourceFixture.day(ago: 0))
+    let model = HistoryPageModel(
+      source: source, profileID: example.store.session.selectedSpace.profileID,
+      calendar: text.calendar, delays: .init(typing: .zero, undo: .seconds(60)),
+      now: { HistorySourceFixture.now })
+    model.open()
+    for _ in 0..<200 where model.pages.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let page = UnseenPage(
+      HistoryPageView(store: example.store, model: model).shellLocalization(),
+      size: NSSize(width: 1200, height: 800))
+    defer { page.close() }
+    let row = try #require(
+      page.elements.first { $0.role == .button && $0.text.contains("again.example") })
+    let menuTitles = page.menuTitles(of: row).filter { $0 != "-" }
+    #expect(
+      menuTitles == [
+        PanelsL10n.string("Open"),
+        PanelsL10n.string("Open in New Tab"),
+        PanelsL10n.string("Copy Link"),
+        PanelsL10n.format("Show Only %@", .string("again.example")),
+        PanelsL10n.string("Delete from History"),
+        PanelsL10n.format("Delete All from %@…", .string("again.example")),
+      ])
+    for title in menuTitles {
+      #expect(row.actions.map(\.name).contains(title), "Missing VoiceOver action '\(title)'")
+    }
+  }
+}

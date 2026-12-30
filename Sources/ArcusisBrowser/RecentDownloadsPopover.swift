@@ -136,7 +136,7 @@ struct RecentDownloadsPopover: View {
         : accessibilityLabel(for: item, stateLabel: stateLabel)
     )
     .contextMenu { fileActions(item) }
-    .accessibilityActions { accessibilityFileActions(item) }
+    .accessibilityActions { fileActions(item, showIcons: false) }
     .task(id: item.state.rawValue) { await loadThumbnail(item) }
     .onDrag {
       guard let url = fileURL(for: item) else {
@@ -154,23 +154,14 @@ struct RecentDownloadsPopover: View {
   }
 
   @ViewBuilder
-  private func fileActions(_ item: BrowserDownload) -> some View {
+  private func fileActions(_ item: BrowserDownload, showIcons: Bool = true) -> some View {
     if fileURL(for: item) != nil {
-      Button(PanelsL10n.string("Quick Look"), icon: .quickLook) {
+      MenuActionButton(PanelsL10n.string("Quick Look"), icon: .quickLook, showIcon: showIcons) {
         quickLookURL = fileURL(for: item)
       }
-      Button(PanelsL10n.string("Show in Finder"), icon: .showInFinder) {
-        guard let url = fileURL(for: item) else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
-      }
-    }
-  }
-
-  @ViewBuilder
-  private func accessibilityFileActions(_ item: BrowserDownload) -> some View {
-    if fileURL(for: item) != nil {
-      Button(PanelsL10n.string("Quick Look")) { quickLookURL = fileURL(for: item) }
-      Button(PanelsL10n.string("Show in Finder")) {
+      MenuActionButton(
+        PanelsL10n.string("Show in Finder"), icon: .showInFinder, showIcon: showIcons
+      ) {
         guard let url = fileURL(for: item) else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
       }

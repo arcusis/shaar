@@ -78,6 +78,46 @@ struct SettingsProfilesPane: View {
   }
 }
 
+/// Which ends of the profile strip have more profiles past the visible edge.
+struct ProfileStripScrollState: Equatable {
+  static let tolerance: CGFloat = 1
+
+  var canScrollLeading = false
+  var canScrollTrailing = false
+  var contentWidth: CGFloat = 0
+  var viewportWidth: CGFloat = 0
+  var offsetX: CGFloat = 0
+  var leadingInset: CGFloat = 0
+  var trailingInset: CGFloat = 0
+
+  var hasOverflow: Bool { canScrollLeading || canScrollTrailing }
+
+  init() {}
+
+  init(_ geometry: ScrollGeometry) {
+    let leadingInset = geometry.contentInsets.leading
+    let trailingInset = geometry.contentInsets.trailing
+    let contentWidth = geometry.contentSize.width
+    let viewportWidth = max(0, geometry.containerSize.width - leadingInset - trailingInset)
+    let offsetX = geometry.contentOffset.x + leadingInset
+    self.contentWidth = contentWidth
+    self.viewportWidth = viewportWidth
+    self.offsetX = offsetX
+    self.leadingInset = leadingInset
+    self.trailingInset = trailingInset
+    self.canScrollLeading = offsetX > Self.tolerance
+    self.canScrollTrailing = contentWidth - viewportWidth - offsetX > Self.tolerance
+  }
+
+  /// Target raw `contentOffset.x` to advance one page backward or forward.
+  func targetOffsetX(forward: Bool) -> CGFloat {
+    let step = max(120, viewportWidth * 0.75)
+    let maxOffset = max(0, contentWidth - viewportWidth)
+    let nextLogical = forward ? min(maxOffset, offsetX + step) : max(0, offsetX - step)
+    return nextLogical - leadingInset
+  }
+}
+
 /// Every profile one click away, however many there are. The chosen one scrolls into view.
 private struct ProfileStrip: View {
   let profiles: [BrowserSettingsProfile]
@@ -85,24 +125,61 @@ private struct ProfileStrip: View {
   let select: (UUID) -> Void
   let add: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.layoutDirection) private var layoutDirection
+  @FocusState private var focusedProfileID: UUID?
+  @State private var scrollState = ProfileStripScrollState()
+  @State private var scrollPosition = ScrollPosition(edge: .leading)
 
   /// As wide as the space beside the strip, so a profile is gone before it meets the button.
   private static let fade: CGFloat = 10
 
   var body: some View {
     HStack(spacing: Self.fade) {
+      if scrollState.hasOverflow {
+        scrollStepButton(
+          systemImage: "chevron.backward",
+          label: SettingsL10n.string("Back"),
+          identifier: "settings.profiles.scrollBackward",
+          enabled: scrollState.canScrollLeading
+        ) {
+          stepScroll(forward: false)
+        }
+      }
       ScrollViewReader { strip in
         ScrollView(.horizontal) {
           GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) { ForEach(profiles, content: chip) }.padding(.vertical, 4)
           }
         }
+        .scrollPosition($scrollPosition)
         .contentMargins(.horizontal, Self.fade, for: .scrollContent)
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
+        .onScrollGeometryChange(for: ProfileStripScrollState.self) {
+          ProfileStripScrollState($0)
+        } action: { _, newState in
+          scrollState = newState
+        }
         .mask { fadingEdges }
         .padding(.horizontal, -Self.fade)
         .onChange(of: selectedProfileID, initial: true) { _, id in
           withAnimation(reduceMotion ? nil : .smooth) { strip.scrollTo(id, anchor: .center) }
+        }
+        .onChange(of: focusedProfileID) { _, id in
+          guard let id else { return }
+          withAnimation(reduceMotion ? nil : .smooth) { strip.scrollTo(id, anchor: .center) }
+        }
+        .onMoveCommand { direction in
+          stepSelection(direction: direction)
+        }
+      }
+      if scrollState.hasOverflow {
+        scrollStepButton(
+          systemImage: "chevron.forward",
+          label: SettingsL10n.string("Forward"),
+          identifier: "settings.profiles.scrollForward",
+          enabled: scrollState.canScrollTrailing
+        ) {
+          stepScroll(forward: true)
         }
       }
       Button(action: add) {
@@ -115,16 +192,64 @@ private struct ProfileStrip: View {
     }
   }
 
+  private func scrollStepButton(
+    systemImage: String, label: String, identifier: String, enabled: Bool,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: systemImage)
+        .font(.caption.weight(.semibold))
+        .frame(width: 14, height: 14)
+    }
+    .buttonStyle(.glass)
+    .buttonBorderShape(.circle)
+    .controlSize(.small)
+    .disabled(!enabled)
+    .fixedSize()
+    .accessibilityLabel(label)
+    .accessibilityIdentifier(identifier)
+  }
+
+  private func stepScroll(forward: Bool) {
+    let targetX = scrollState.targetOffsetX(forward: forward)
+    withAnimation(reduceMotion ? nil : .smooth) {
+      scrollPosition.scrollTo(x: targetX)
+    }
+  }
+
+  private func stepSelection(direction: MoveCommandDirection) {
+    let delta: Int
+    switch (direction, layoutDirection) {
+    case (.left, .leftToRight), (.right, .rightToLeft):
+      delta = -1
+    case (.right, .leftToRight), (.left, .rightToLeft):
+      delta = 1
+    default:
+      return
+    }
+    let anchorID = focusedProfileID ?? selectedProfileID
+    guard let current = profiles.firstIndex(where: { $0.id == anchorID }) else { return }
+    let nextIndex = current + delta
+    guard profiles.indices.contains(nextIndex) else { return }
+    let nextID = profiles[nextIndex].id
+    focusedProfileID = nextID
+    select(nextID)
+  }
+
   private var fadingEdges: some View {
     HStack(spacing: 0) {
-      LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-        .frame(width: Self.fade)
+      LinearGradient(
+        colors: [scrollState.canScrollLeading ? .clear : .black, .black],
+        startPoint: .leading, endPoint: .trailing
+      )
+      .frame(width: Self.fade)
       Rectangle()
-      LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-        .frame(width: Self.fade)
+      LinearGradient(
+        colors: [.black, scrollState.canScrollTrailing ? .clear : .black],
+        startPoint: .leading, endPoint: .trailing
+      )
+      .frame(width: Self.fade)
     }
-    // Both ends look the same, so one direction does for every language.
-    .environment(\.layoutDirection, .leftToRight)
   }
 
   @ViewBuilder
@@ -154,6 +279,7 @@ private struct ProfileStrip: View {
       .frame(maxWidth: 190)
     }
     .buttonBorderShape(.capsule)
+    .focused($focusedProfileID, equals: profile.id)
     .id(profile.id)
     .accessibilityLabel(profile.name)
     .accessibilityValue(spaces)

@@ -235,8 +235,12 @@ def capture_all(case: Case) -> None:
 
         # 30 extensions, Light mode, 780x560, Always scrollbars
         load_unpacked_folders(case, folders[1:])
-        last_loaded = wait_until(lambda: find(browser, "Zulip", timeout=0) is not None, 15, 0.3)
-        case.check("30th extension Zulip loaded in Extensions list", bool(last_loaded))
+        # NSTableView virtualizes off-screen rows; verify a later visible row (Notion Web Clipper)
+        # is present before taking the 30-extension scrolled-top capture.
+        many_loaded = wait_until(
+            lambda: find(browser, "Notion Web Clipper", timeout=0) is not None, 15, 0.3,
+        )
+        case.check("30 extensions loaded in Extensions list", bool(many_loaded))
         place_settings_780x560(browser)
         bring_settings_front(browser)
         capture_settings_window(case, "light-780x560-30ext-scrollbars")

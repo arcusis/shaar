@@ -45,21 +45,25 @@ class FakeFolders implements NetworkRules.ProjectFolders.ProjectFolderSource {
   }
 }
 
+function rule(url: string, id: string): unknown {
+  return {
+    id,
+    enabled: true,
+    method: 'GET',
+    url,
+    kind: 'mock',
+    status: 200,
+    headers: [],
+    bodyText: '{}',
+    redirectURL: '',
+    delayMilliseconds: 0,
+  };
+}
+
 function document(url: string, id: string): unknown {
   return {
     schemaVersion: 1,
-    rules: [{
-      id,
-      enabled: true,
-      method: 'GET',
-      url,
-      kind: 'mock',
-      status: 200,
-      headers: [],
-      bodyText: '{}',
-      redirectURL: '',
-      delayMilliseconds: 0,
-    }],
+    rules: [rule(url, id)],
   };
 }
 
@@ -354,6 +358,86 @@ describeWithEnvironment('NetworkRulesView project folders', () => {
     assert.deepEqual(sites[API], apiDocument);
     const front = sites[FRONT] as {rules: Array<{enabled: boolean}>};
     assert.isFalse(front.rules[0].enabled);
+  });
+
+  it('keeps rapid edits and never shows an older list while a host read is pending', async () => {
+    const secondRule = 'http://localhost:5173/second.json';
+    seed(
+        {
+          schemaVersion: 1,
+          sites: {
+            [FRONT]: {
+              schemaVersion: 1,
+              rules: [
+                rule(SITE_RULE, '11111111-1111-4111-8111-111111111111'),
+                rule(secondRule, '55555555-5555-4555-8555-555555555555'),
+              ],
+            },
+          },
+        },
+        {schemaVersion: 1, projects: {}});
+
+    const firstRead = Promise.withResolvers<void>();
+    let holdFirstRead = true;
+    const originalForceGet = Common.Settings.Setting.prototype.forceGet;
+    const forceGet = sinon.stub(Common.Settings.Setting.prototype, 'forceGet').callsFake(async function(
+        this: Common.Settings.Setting<unknown>): Promise<unknown> {
+      if (holdFirstRead) {
+        holdFirstRead = false;
+        await firstRead.promise;
+      }
+      return await originalForceGet.call(this);
+    });
+    const install =
+        sinon.spy(SDK.NetworkManager.MultitargetNetworkManager.instance(), 'setInterceptionHandlerForPatterns');
+
+    try {
+      const view = mount(new FakeFolders());
+      await settle();
+      assert.isFalse(holdFirstRead, 'first host read should be held before edits begin');
+
+      view.performUpdate();
+      const toggles = [...view.contentElement.querySelectorAll<HTMLButtonElement>('.row .switch')];
+      assert.lengthOf(toggles, 2);
+
+      toggles[0].click();
+      view.performUpdate();
+      const secondToggle = view.contentElement.querySelectorAll<HTMLButtonElement>('.row .switch')[1];
+      assert.instanceOf(secondToggle, HTMLButtonElement);
+      secondToggle.click();
+
+      view.performUpdate();
+      assert.deepEqual(
+          [...view.contentElement.querySelectorAll('.row .switch')].map(button => button.getAttribute('aria-checked')),
+          ['false', 'false']);
+
+      install.resetHistory();
+      const shownWhileDraining: Array<Array<string|null>> = [];
+      const requestUpdate = sinon.stub(view, 'requestUpdate').callsFake(() => {
+        view.performUpdate();
+        shownWhileDraining.push(
+            [...view.contentElement.querySelectorAll('.row .switch')].map(
+                button => button.getAttribute('aria-checked')));
+      });
+
+      try {
+        firstRead.resolve();
+        await settle();
+      } finally {
+        requestUpdate.restore();
+      }
+
+      const front = stored().sites[FRONT] as {rules: Array<{enabled: boolean}>};
+      assert.deepEqual(front.rules.map(item => item.enabled), [false, false]);
+      assert.isAtLeast(install.callCount, 1);
+      for (const call of install.getCalls()) {
+        assert.deepEqual(call.args[0], [], 'older enabled rules must never be installed while pending saves drain');
+      }
+      assert.deepEqual(shownWhileDraining, [['false', 'false']]);
+    } finally {
+      install.restore();
+      forceGet.restore();
+    }
   });
 });
 

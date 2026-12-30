@@ -535,6 +535,8 @@ export class NetworkRulesView extends UI.Widget.VBox {
   #projectsSetting: Common.Settings.Setting<unknown>;
   /** Host reads and writes run one at a time, in order. */
   #hostQueue: Promise<unknown> = Promise.resolve();
+  /** Pending `#persist` saves whose optimistic rules must not be overwritten by an older host read. */
+  #pendingSaves = 0;
   /** Set once the drawer closes, so a host read that finishes later does not install rules again. */
   #detached = false;
   #origin: string|null|undefined = undefined;
@@ -886,7 +888,7 @@ export class NetworkRulesView extends UI.Widget.VBox {
       } catch {
         return;
       }
-      if (origin && this.#origin === origin) {
+      if (origin && this.#origin === origin && this.#pendingSaves === 0) {
         this.#show();
       }
     });
@@ -897,8 +899,11 @@ export class NetworkRulesView extends UI.Widget.VBox {
    * only the setting it touches, so an edit in this window does not overwrite
    * what another window saved for other sites or folders.
    */
-  #write(change: (store: StoredRules) => StoredRules): Promise<boolean> {
+  #write(change: (store: StoredRules) => StoredRules, pendingSave = false): Promise<boolean> {
     const origin = this.#origin;
+    if (pendingSave) {
+      this.#pendingSaves++;
+    }
     return this.#enqueue(async () => {
       let saved = true;
       try {
@@ -913,6 +918,13 @@ export class NetworkRulesView extends UI.Widget.VBox {
       } catch {
         this.#failure = i18nString(UIStrings.couldNotSave);
         saved = false;
+      } finally {
+        if (pendingSave) {
+          this.#pendingSaves--;
+        }
+      }
+      if (this.#pendingSaves > 0) {
+        return saved;
       }
       if (origin && this.#origin === origin) {
         this.#show();
@@ -956,7 +968,7 @@ export class NetworkRulesView extends UI.Widget.VBox {
     this.#failure = null;
     this.#apply();
     this.requestUpdate();
-    void this.#write(store => withDocument(store, scope, document));
+    void this.#write(store => withDocument(store, scope, document), true);
     return true;
   }
 

@@ -45,6 +45,7 @@ struct ExtensionToolbar: View {
   @Bindable var engine: BrowserEngine
   let store: BrowserStore
   @State private var shownCount = 0
+  @State private var openedWithKeyboard: Bool?
 
   private var extensionModel: ExtensionManagerModel {
     ExtensionManagerModel.shared(
@@ -57,6 +58,7 @@ struct ExtensionToolbar: View {
       PinnedExtensionIcons(
         engine: engine, store: store, model: extensionModel, shownCount: $shownCount)
       Button {
+        openedWithKeyboard = ExtensionGrid.showsFocusRingOnOpen()
         engine.showExtensionList()
       } label: {
         Image(systemName: "puzzlepiece.extension")
@@ -71,11 +73,16 @@ struct ExtensionToolbar: View {
       .popover(isPresented: listIsPresented, arrowEdge: .top) {
         ExtensionManagerPanel(
           engine: engine, store: store,
-          withoutRoom: Set(extensionModel.pinnedExtensions.dropFirst(shownCount).map(\.id))
+          withoutRoom: Set(extensionModel.pinnedExtensions.dropFirst(shownCount).map(\.id)),
+          showsFocusRingInitially: openedWithKeyboard ?? ExtensionGrid.showsFocusRingOnOpen()
         ).shellLocalization()
       }
     }
     .task(id: store.session.selectedSpace.profileID) { extensionModel.refresh() }
+    .onChange(of: engine.extensionPanel) { _, panel in
+      if case .list = panel { return }
+      openedWithKeyboard = nil
+    }
   }
 
   private var listIsPresented: Binding<Bool> {
@@ -87,8 +94,11 @@ struct ExtensionToolbar: View {
         return true
       },
       set: { shown in
-        if !shown, case .list = engine.extensionPanel {
-          engine.extensionPanel = nil
+        if !shown {
+          openedWithKeyboard = nil
+          if case .list = engine.extensionPanel {
+            engine.extensionPanel = nil
+          }
         }
       })
   }
@@ -200,6 +210,7 @@ struct ExtensionManagerPanel: View {
   let store: BrowserStore
   /// Pinned extensions that the toolbar has no room for.
   var withoutRoom: Set<String> = []
+  var showsFocusRingInitially = false
   @State private var detailID: String?
   @State private var removing: ManagedExtension?
 
@@ -229,6 +240,7 @@ struct ExtensionManagerPanel: View {
       ExtensionGrid(
         extensions: model.extensions, withoutRoom: withoutRoom, profileName: store.profileName,
         hasManyProfiles: hasManyProfiles, icons: model.icons, canRun: engine.selectedPageIsChromium,
+        showsFocusRingInitially: showsFocusRingInitially,
         run: { engine.executeExtension($0.id) }, menu: { menu(for: $0, model) })
       if let problem = model.status ?? store.sharedExtensions?.error {
         Text(problem)

@@ -17,16 +17,15 @@ class ChromeResizeEventProbeTests(unittest.TestCase):
         transitions = (
             "after: firstNormalBeforeChrome.resizeEventCount",
             "after: sidebarHidden.resizeEventCount",
-            "after: sidebarShown.resizeEventCount",
-            "after: findOpen.resizeEventCount",
         )
         for transition in transitions:
             with self.subTest(transition=transition):
                 self.assertIn(transition, source)
         self.assertIn("from: firstNormalBeforeChrome.resizeEventCount, to: sidebarHidden.resizeEventCount", source)
         self.assertIn("from: sidebarHidden.resizeEventCount, to: sidebarShown.resizeEventCount", source)
-        self.assertIn("from: sidebarShown.resizeEventCount, to: findOpen.resizeEventCount", source)
-        self.assertIn("from: findOpen.resizeEventCount, to: findClosed.resizeEventCount", source)
+        self.assertIn("findPreservesFirstWindowViewport", source)
+        self.assertIn("viewportSizeMatches(findOpen, sidebarShown)", source)
+        self.assertIn("viewportSizeMatches(findClosed, sidebarShown)", source)
 
     def test_hidden_viewport_resize_requires_media_query_listener_delivery(self):
         source = (ROOT / "Sources/ShaarVerification/NativeHostProbe.swift").read_text()

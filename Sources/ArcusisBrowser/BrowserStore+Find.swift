@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import CoreGraphics
 import Foundation
 
 extension BrowserStore {
@@ -47,6 +48,7 @@ extension BrowserStore {
     current.query = query
     current.matchCount = nil
     current.activeMatch = 0
+    current.activeMatchRect = nil
     current.unavailable = false
     issueFind(current, forward: true)
   }
@@ -70,23 +72,34 @@ extension BrowserStore {
     }
   }
 
-  func receiveFindResult(tabID: UUID, requestID: UUID, count: Int, active: Int, final: Bool) {
+  func receiveFindResult(
+    tabID: UUID, requestID: UUID, count: Int, active: Int, final: Bool,
+    activeMatchRect: CGRect? = nil
+  ) {
     guard var current = pageFind, current.matches(session), current.tabID == tabID,
       current.requestID == requestID, !current.query.isEmpty
     else { return }
     if count >= 0 { current.matchCount = count }
     if active >= 0 { current.activeMatch = active }
     if let count = current.matchCount { current.activeMatch = min(current.activeMatch, count) }
+    if current.matchCount == 0 {
+      current.activeMatchRect = nil
+    } else if let activeMatchRect {
+      current.activeMatchRect = activeMatchRect
+    }
     current.searching = !final
     pageFind = current
   }
 
   /// For a page that reports whether a match exists, but not how many there are.
-  func receiveFindMatch(tabID: UUID, requestID: UUID, found: Bool) {
+  func receiveFindMatch(
+    tabID: UUID, requestID: UUID, found: Bool, activeMatchRect: CGRect? = nil
+  ) {
     guard pageFind?.requestID == requestID else { return }
     pageFind?.countsMatches = false
     receiveFindResult(
-      tabID: tabID, requestID: requestID, count: found ? 1 : 0, active: 0, final: true)
+      tabID: tabID, requestID: requestID, count: found ? 1 : 0, active: 0, final: true,
+      activeMatchRect: found ? activeMatchRect : nil)
   }
 
   func dismissPageFind() {

@@ -38,11 +38,55 @@ struct ExtensionGrid: View {
   let hasManyProfiles: Bool
   let icons: [String: NSImage]
   let canRun: Bool
+  let showsFocusRingInitially: Bool
+  let currentEvent: () -> NSEvent?
   let run: (ManagedExtension) -> Void
   let menu: (ManagedExtension) -> [ExtensionMenuItem]
   @State private var query = ""
+  @State private var showsFocusRing: Bool
   @FocusState private var focused: String?
   @Environment(\.layoutDirection) private var layoutDirection
+
+  init(
+    extensions: [ManagedExtension],
+    withoutRoom: Set<String>,
+    profileName: String,
+    hasManyProfiles: Bool,
+    icons: [String: NSImage],
+    canRun: Bool,
+    showsFocusRingInitially: Bool = false,
+    currentEvent: @escaping () -> NSEvent? = { NSApp?.currentEvent },
+    run: @escaping (ManagedExtension) -> Void,
+    menu: @escaping (ManagedExtension) -> [ExtensionMenuItem]
+  ) {
+    self.extensions = extensions
+    self.withoutRoom = withoutRoom
+    self.profileName = profileName
+    self.hasManyProfiles = hasManyProfiles
+    self.icons = icons
+    self.canRun = canRun
+    self.showsFocusRingInitially = showsFocusRingInitially
+    self.currentEvent = currentEvent
+    self.run = run
+    self.menu = menu
+    _showsFocusRing = State(initialValue: showsFocusRingInitially)
+  }
+
+  /// Whether `event` is a keyboard press or release.
+  static func isKeyboardEvent(_ event: NSEvent?) -> Bool {
+    guard let type = event?.type else { return false }
+    return type == .keyDown || type == .keyUp
+  }
+
+  /// Opening with the keyboard or VoiceOver shows the focus ring right away; opening with the mouse
+  /// hides it until the user navigates with the keyboard.
+  static func showsFocusRingOnOpen(
+    event: NSEvent? = NSApp?.currentEvent,
+    isVoiceOverEnabled: Bool = NSWorkspace.shared.isVoiceOverEnabled
+  ) -> Bool {
+    if isKeyboardEvent(event) { return true }
+    return event == nil && isVoiceOverEnabled
+  }
 
   static func groups(
     _ extensions: [ManagedExtension], withoutRoom: Set<String>, profileName: String
@@ -107,6 +151,11 @@ struct ExtensionGrid: View {
       }
       .frame(maxHeight: 420)
       .fixedSize(horizontal: false, vertical: true)
+      .onChange(of: focused) { _, newValue in
+        if newValue != nil, Self.isKeyboardEvent(currentEvent()) {
+          showsFocusRing = true
+        }
+      }
     }
   }
 
@@ -144,15 +193,20 @@ struct ExtensionGrid: View {
 
   private func tile(_ item: ManagedExtension) -> some View {
     ExtensionTile(
-      item: item, icon: icons[item.id], isFocused: focused == item.id, canRun: canRun,
-      open: { open(item) }, menu: { menu(item) }
+      item: item, icon: icons[item.id], isFocused: showsFocusRing && focused == item.id,
+      canRun: canRun, open: { open(item) }, menu: { menu(item) }
     )
     .focused($focused, equals: item.id)
+    .onKeyPress(.tab, phases: .down) { _ in
+      showsFocusRing = true
+      return .ignored
+    }
     .onMoveCommand { move($0, from: item) }
   }
 
   /// The arrow keys go through the icons as they stand, over the edges of the groups too.
   private func move(_ direction: MoveCommandDirection, from item: ManagedExtension) {
+    showsFocusRing = true
     let groups = Self.groups(found, withoutRoom: withoutRoom, profileName: profileName)
     focused =
       Self.neighbor(

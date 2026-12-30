@@ -96,7 +96,7 @@ struct TextFieldFocusHandoffTests {
     let fixture = makeFixture(window: window)
     defer { fixture.cleanUp() }
 
-    // PageFindBar retries after transient makeFirstResponder rejections.
+    // FindFloatingBar retries after transient makeFirstResponder rejections.
     #expect(window.makeFirstResponder(fixture.pageView))
     window.remainingFieldRejections = 2
     window.rejectedFieldAttempts = 0
@@ -147,7 +147,7 @@ struct TextFieldFocusHandoffTests {
       in: window, host: fixture.host, placeholder: CommandPanel.searchPrompt)
     #expect(field.placeholderString == CommandPanel.searchPrompt)
 
-    // Same sheet deferral applies to PageFindBar.
+    // Same sheet deferral applies to FindFloatingBar.
     fixture.store.dismissCommand()
     await pumpRunLoop(host: fixture.host)
     #expect(window.makeFirstResponder(fixture.pageView))

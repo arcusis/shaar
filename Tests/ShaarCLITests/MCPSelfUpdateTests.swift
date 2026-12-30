@@ -1083,6 +1083,21 @@ import Testing
     #expect(
       !BinaryUpdateMonitor.verifyCandidateSignature(
         at: execV1.path, matching: releaseIdentity, expectedBundleIdentifier: nil))
+
+    // 6. Released Shaar bundle identifiers refuse handoff when initialSignature is nil.
+    for releasedID in ["com.arcusis.browser", "com.arcusis.shaar"] {
+      let releasedPlist: [String: Any] = [
+        "CFBundleIdentifier": releasedID,
+        "CFBundleShortVersionString": "0.3.8",
+        "CFBundleVersion": "4",
+      ]
+      let releasedPlistData = try PropertyListSerialization.data(
+        fromPropertyList: releasedPlist, format: .xml, options: 0)
+      try releasedPlistData.write(to: appRoot.appending(path: "Contents/Info.plist"))
+      #expect(
+        !BinaryUpdateMonitor.verifyCandidateSignature(
+          at: execV1.path, matching: nil, expectedBundleIdentifier: releasedID))
+    }
   }
 
   @Test func decodesLegacyAndFutureOptionalHandoffFormats() throws {
@@ -1178,5 +1193,185 @@ import Testing
     let errB = try #require(await Self.readJSONLine(from: stdoutB.readFD, buffer: &outBufB))
     #expect(errB["id"] == 42)
     #expect(errB["error"]?["code"] == -32603)
+  }
+
+  @Test func writeHandoffFailureAnswersCallOnceWithoutLooping() async throws {
+    let workDir = FileManager.default.temporaryDirectory
+      .appending(path: "shaar-4591-write-fail-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: workDir) }
+    let appRoot = workDir.appending(path: "Shaar.app")
+    let executable = try Self.makeAppBundle(
+      root: appRoot, shortVersion: "0.3.7", buildVersion: "1")
+
+    let stdinPipe = try TestPipe()
+    let stdoutPipe = try TestPipe()
+    defer {
+      stdinPipe.closeAll()
+      stdoutPipe.closeAll()
+    }
+    let stdoutHandle = FileHandle(fileDescriptor: stdoutPipe.writeFD, closeOnDealloc: false)
+    let probeCount = Mutex(0)
+    let writeCount = Mutex(0)
+    let execCount = Mutex(0)
+
+    let runner = MCPServerRunner(
+      version: "0.3.7", instructions: "Short", guide: "Guide",
+      executablePath: executable.path, handoffFD: nil,
+      stdinFD: stdinPipe.readFD, stdoutFile: stdoutHandle,
+      execute: { _ in
+        execCount.withLock { $0 += 1 }
+        return AgentResponse("answered-by-v1")
+      },
+      closeSession: {},
+      probe: { _, _, _ in
+        probeCount.withLock { $0 += 1 }
+        return true
+      },
+      writeHandoff: { _ in
+        writeCount.withLock { $0 += 1 }
+        return nil
+      })
+    let task = Task { await runner.run() }
+
+    var outBuf = Data()
+    Self.writeAll(#"{"jsonrpc":"2.0","id":0,"method":"ping"}"# + "\n", to: stdinPipe.writeFD)
+    _ = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+
+    try Self.swapAppBundle(at: appRoot, shortVersion: "0.3.8", buildVersion: "2")
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    let reply1 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(reply1["id"] == 1)
+    #expect(reply1["result"]?["content"]?[0]?["text"] == "answered-by-v1")
+
+    // A second immediate call stays within backoff and is answered without re-probing.
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    let reply2 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(reply2["id"] == 2)
+    #expect(execCount.withLock { $0 } == 2)
+    #expect(probeCount.withLock { $0 } == 1)
+    #expect(writeCount.withLock { $0 } == 1)
+
+    stdinPipe.closeWrite()
+    await task.value
+  }
+
+  @Test func failedProbeBacksOffAndRetriesSameIdentityWhenClockAdvances() async throws {
+    // Unit-check the exact 30s -> 2m -> 10m backoff schedule.
+    let id = BinaryIdentity(device: 1, inode: 2, mtimeSeconds: 3, mtimeNanoseconds: 4, size: 5)
+    let t0 = ContinuousClock.now
+    let first = HandoffBackoff.recordFailure(previous: nil, for: id, at: t0)
+    #expect(first.retryDelay == .seconds(30))
+    #expect(!first.canRetry(for: id, at: t0 + .seconds(29)))
+    #expect(first.canRetry(for: id, at: t0 + .seconds(30)))
+
+    let second = HandoffBackoff.recordFailure(previous: first, for: id, at: t0 + .seconds(30))
+    #expect(second.retryDelay == .seconds(120))
+    #expect(!second.canRetry(for: id, at: t0 + .seconds(149)))
+    #expect(second.canRetry(for: id, at: t0 + .seconds(150)))
+
+    let third = HandoffBackoff.recordFailure(previous: second, for: id, at: t0 + .seconds(150))
+    #expect(third.retryDelay == .seconds(600))
+    #expect(!third.canRetry(for: id, at: t0 + .seconds(749)))
+    #expect(third.canRetry(for: id, at: t0 + .seconds(750)))
+
+    // End-to-end with fake clock: probe times out once, call during backoff is answered by v1,
+    // and after 30s the same identity is retried and switches cleanly to v2.
+    let workDir = FileManager.default.temporaryDirectory
+      .appending(path: "shaar-4591-backoff-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: workDir) }
+    let appRoot = workDir.appending(path: "Shaar.app")
+    let executable = try Self.makeAppBundle(
+      root: appRoot, shortVersion: "0.3.7", buildVersion: "1")
+
+    let stdinPipe = try TestPipe()
+    let stdoutPipe = try TestPipe()
+    defer {
+      stdinPipe.closeAll()
+      stdoutPipe.closeAll()
+    }
+    let stdoutHandle = FileHandle(fileDescriptor: stdoutPipe.writeFD, closeOnDealloc: false)
+    let fakeNow = Mutex(t0)
+    let probeCalls = Mutex(0)
+    let handoffBox = Mutex<Int32?>(nil)
+
+    let runnerV1 = MCPServerRunner(
+      version: "0.3.7", instructions: "Short", guide: "Guide",
+      executablePath: executable.path, handoffFD: nil,
+      stdinFD: stdinPipe.readFD, stdoutFile: stdoutHandle,
+      execute: { _ in AgentResponse("v1-fallback") },
+      closeSession: {},
+      now: { fakeNow.withLock { $0 } },
+      probe: { _, _, _ in
+        let attempt = probeCalls.withLock { count -> Int in
+          count += 1
+          return count
+        }
+        return attempt >= 2  // First probe fails (e.g. Gatekeeper >5s timeout); second succeeds.
+      },
+      handoff: { _, fd in
+        handoffBox.withLock { $0 = fd }
+        return true
+      })
+    let v1Task = Task { await runnerV1.run() }
+
+    var outBuf = Data()
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"Codex"}}}"#
+        + "\n",
+      to: stdinPipe.writeFD)
+    _ = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+
+    // Swap binary on disk; first probe fails at t0.
+    try Self.swapAppBundle(at: appRoot, shortVersion: "0.3.8", buildVersion: "2")
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    let reply2 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(reply2["id"] == 2)
+    #expect(reply2["result"]?["content"]?[0]?["text"] == "v1-fallback")
+    #expect(probeCalls.withLock { $0 } == 1)
+    #expect(handoffBox.withLock { $0 } == nil)
+
+    // Advance 10s (still within 30s backoff): answered immediately by v1 without re-probing.
+    fakeNow.withLock { $0 = t0 + .seconds(10) }
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    let reply3 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(reply3["id"] == 3)
+    #expect(reply3["result"]?["content"]?[0]?["text"] == "v1-fallback")
+    #expect(probeCalls.withLock { $0 } == 1)
+    #expect(handoffBox.withLock { $0 } == nil)
+
+    // Advance past 30s backoff: SAME identity is retried, probe succeeds, and session hands off.
+    fakeNow.withLock { $0 = t0 + .seconds(31) }
+    Self.writeAll(
+      #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"shaar_status"}}"# + "\n",
+      to: stdinPipe.writeFD)
+    await v1Task.value
+    #expect(probeCalls.withLock { $0 } == 2)
+    let handoffFD = try #require(handoffBox.withLock { $0 })
+
+    let runnerV2 = MCPServerRunner(
+      version: "0.3.8", instructions: "Short", guide: "Guide",
+      executablePath: executable.path, handoffFD: handoffFD,
+      stdinFD: stdinPipe.readFD, stdoutFile: stdoutHandle,
+      execute: { AgentResponse(["version": "0.3.8", "agent": .string($0.agent ?? "")]) },
+      closeSession: {})
+    let v2Task = Task { await runnerV2.run() }
+
+    let note = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(note == ["jsonrpc": "2.0", "method": "notifications/tools/list_changed"])
+    let reply4 = try #require(await Self.readJSONLine(from: stdoutPipe.readFD, buffer: &outBuf))
+    #expect(reply4["id"] == 4)
+    #expect(
+      reply4["result"]?["content"]?[0]?["text"]?.stringValue?.contains("version: 0.3.8") == true)
+
+    stdinPipe.closeWrite()
+    await v2Task.value
   }
 }

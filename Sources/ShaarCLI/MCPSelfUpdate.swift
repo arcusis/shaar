@@ -51,6 +51,38 @@ struct MCPHandoffState: Codable, Equatable, Sendable {
   }
 }
 
+/// Retry backoff state for a candidate binary identity that failed a handoff attempt.
+struct HandoffBackoff: Equatable, Sendable {
+  var identity: BinaryIdentity
+  var failedAt: ContinuousClock.Instant
+  var attempts: Int
+
+  var retryDelay: Duration {
+    switch attempts {
+    case 1: .seconds(30)
+    case 2: .seconds(120)
+    default: .seconds(600)
+    }
+  }
+
+  func canRetry(for candidate: BinaryIdentity, at now: ContinuousClock.Instant) -> Bool {
+    guard candidate == identity else { return true }
+    return now - failedAt >= retryDelay
+  }
+
+  static func recordFailure(
+    previous: HandoffBackoff?,
+    for candidate: BinaryIdentity,
+    at now: ContinuousClock.Instant
+  ) -> HandoffBackoff {
+    if let previous, previous.identity == candidate {
+      return HandoffBackoff(
+        identity: candidate, failedAt: now, attempts: previous.attempts + 1)
+    }
+    return HandoffBackoff(identity: candidate, failedAt: now, attempts: 1)
+  }
+}
+
 /// Code signature metadata captured from the running executable at startup.
 struct CodeSignatureIdentity: Equatable, Sendable {
   let teamIdentifier: String?
@@ -224,6 +256,13 @@ final class BinaryUpdateMonitor: Sendable {
       teamIdentifier: teamID, signingIdentifier: signingID, isAdHoc: isAdHoc)
   }
 
+  private static let releasedBundleIdentifiers: Set<String> = [
+    "com.arcusis.browser",
+    "com.arcusis.browser.engine-preview",
+    "com.arcusis.shaar",
+    "com.arcusis.shaar.engine-preview",
+  ]
+
   static func verifyCandidateSignature(
     at candidatePath: String,
     matching expected: CodeSignatureIdentity?,
@@ -234,7 +273,14 @@ final class BinaryUpdateMonitor: Sendable {
         return false
       }
     }
-    guard let expected else { return true }
+    guard let expected else {
+      if let expectedBundleIdentifier,
+        releasedBundleIdentifiers.contains(expectedBundleIdentifier)
+      {
+        return false
+      }
+      return true
+    }
 
     var candidateCode: SecStaticCode?
     guard
@@ -516,6 +562,11 @@ final class MCPStdinStream: Sendable {
 /// Runs an MCP server session with live self-update handoff across `execv`.
 final class MCPServerRunner: @unchecked Sendable {
   typealias Handoff = @Sendable (_ executablePath: String, _ handoffFD: Int32) -> Bool
+  typealias Probe =
+    @Sendable (_ executablePath: String, _ expectedVersion: String?, _ timeout: Duration) async ->
+    Bool
+  typealias WriteHandoff = @Sendable (_ state: MCPHandoffState) -> Int32?
+  typealias Clock = @Sendable () -> ContinuousClock.Instant
 
   private enum HandoffOutcome {
     case handedOff
@@ -541,6 +592,9 @@ final class MCPServerRunner: @unchecked Sendable {
   private let closeSession: @Sendable () async -> Void
   private let drainTimeout: Duration
   private let probeTimeout: Duration
+  private let now: Clock
+  private let probe: Probe
+  private let writeHandoff: WriteHandoff
   private let handoff: Handoff
 
   init(
@@ -555,6 +609,9 @@ final class MCPServerRunner: @unchecked Sendable {
     closeSession: @escaping @Sendable () async -> Void,
     drainTimeout: Duration = .seconds(10),
     probeTimeout: Duration = .seconds(5),
+    now: @escaping Clock = { ContinuousClock.now },
+    probe: @escaping Probe = MCPServerRunner.probeCandidate,
+    writeHandoff: @escaping WriteHandoff = MCPServerRunner.writeHandoffFile,
     handoff: @escaping Handoff = MCPServerRunner.execSelf
   ) {
     self.version = version
@@ -568,6 +625,9 @@ final class MCPServerRunner: @unchecked Sendable {
     self.closeSession = closeSession
     self.drainTimeout = drainTimeout
     self.probeTimeout = probeTimeout
+    self.now = now
+    self.probe = probe
+    self.writeHandoff = writeHandoff
     self.handoff = handoff
   }
 
@@ -630,7 +690,7 @@ final class MCPServerRunner: @unchecked Sendable {
       }
     }
 
-    var failedIdentity: BinaryIdentity?
+    var backoff: HandoffBackoff?
     var waitingForIdle = false
     var handedOff = false
 
@@ -646,7 +706,7 @@ final class MCPServerRunner: @unchecked Sendable {
           deferredUpdate.withLock { $0 = false }
         }
         if let monitor, case .updated(let candidate) = monitor.check(),
-          candidate != failedIdentity
+          backoff?.canRetry(for: candidate, at: now()) ?? true
         {
           switch await attemptHandoff(
             candidate: candidate, prepending: nil, stdinStream: stdinStream, server: server,
@@ -662,7 +722,7 @@ final class MCPServerRunner: @unchecked Sendable {
           case .aborted:
             break
           case .failed(let failed):
-            failedIdentity = failed
+            backoff = HandoffBackoff.recordFailure(previous: backoff, for: failed, at: now())
           }
         }
       case .line(let line):
@@ -679,7 +739,7 @@ final class MCPServerRunner: @unchecked Sendable {
           let method = AgentMCPServer.method(in: line),
           method == "tools/list" || method == "tools/call",
           case .updated(let candidate) = monitor.check(),
-          candidate != failedIdentity
+          backoff?.canRetry(for: candidate, at: now()) ?? true
         {
           switch await attemptHandoff(
             candidate: candidate, prepending: line, stdinStream: stdinStream, server: server,
@@ -696,7 +756,7 @@ final class MCPServerRunner: @unchecked Sendable {
           case .aborted:
             continue loop
           case .failed(let failed):
-            failedIdentity = failed
+            backoff = HandoffBackoff.recordFailure(previous: backoff, for: failed, at: now())
             continue loop
           }
         }
@@ -729,10 +789,7 @@ final class MCPServerRunner: @unchecked Sendable {
     let expectedVersion = BinaryUpdateMonitor.readBundleVersion(
       forExecutableAt: monitor.executablePath)?.shortVersion
     guard monitor.verifyCandidateSignature(),
-      await Self.probeCandidate(
-        executablePath: monitor.executablePath,
-        expectedVersion: expectedVersion,
-        timeout: probeTimeout)
+      await probe(monitor.executablePath, expectedVersion, probeTimeout)
     else {
       if let line {
         var requeued = line
@@ -771,10 +828,7 @@ final class MCPServerRunner: @unchecked Sendable {
       let expectedVersion = BinaryUpdateMonitor.readBundleVersion(
         forExecutableAt: monitor.executablePath)?.shortVersion
       guard monitor.verifyCandidateSignature(),
-        await Self.probeCandidate(
-          executablePath: monitor.executablePath,
-          expectedVersion: expectedVersion,
-          timeout: probeTimeout)
+        await probe(monitor.executablePath, expectedVersion, probeTimeout)
       else {
         stdinStream.resume(with: pendingBytes)
         return .failed(finalCandidate)
@@ -787,9 +841,9 @@ final class MCPServerRunner: @unchecked Sendable {
       protocolVersion: serverState.protocolVersion,
       initialized: serverState.initialized,
       pendingStdinBytes: pendingBytes)
-    guard let fd = Self.writeHandoffFile(state) else {
+    guard let fd = writeHandoff(state) else {
       stdinStream.resume(with: pendingBytes)
-      return .aborted
+      return .failed(finalCandidate)
     }
 
     monitor.stop()

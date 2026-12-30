@@ -56,62 +56,44 @@ struct SettingsScrollbarTests {
     }
   }
 
-  @Test func profileStripScrollStateTracksOverflowAndTargetOffset() {
-    let fitting = ProfileStripScrollState(
-      ScrollGeometry(
-        contentOffset: CGPoint(x: -10, y: 0),
-        contentSize: CGSize(width: 240, height: 40),
-        contentInsets: EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10),
-        containerSize: CGSize(width: 400, height: 40)))
+  @Test func profileStripScrollStateTracksOverflowAndStepTargets() {
+    let ids5 = (0..<5).map { _ in UUID() }
+    let fitting = ProfileStripScrollState(profileIDs: ids5, visibleIDs: Set(ids5))
     #expect(!fitting.hasOverflow)
     #expect(!fitting.canScrollLeading)
     #expect(!fitting.canScrollTrailing)
+    #expect(fitting.stepTarget(forward: true) == nil)
+    #expect(fitting.stepTarget(forward: false) == nil)
 
-    let atStart = ProfileStripScrollState(
-      ScrollGeometry(
-        contentOffset: CGPoint(x: -10, y: 0),
-        contentSize: CGSize(width: 1200, height: 40),
-        contentInsets: EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10),
-        containerSize: CGSize(width: 420, height: 40)))
+    let ids12 = (0..<12).map { _ in UUID() }
+    let atStart = ProfileStripScrollState(profileIDs: ids12, visibleIDs: Set(ids12.prefix(3)))
     #expect(atStart.hasOverflow)
     #expect(!atStart.canScrollLeading)
     #expect(atStart.canScrollTrailing)
-    #expect(atStart.targetOffsetX(forward: true) > -10)
+    #expect(atStart.stepTarget(forward: false) == nil)
+    let forwardFromStart = atStart.stepTarget(forward: true)
+    #expect(forwardFromStart?.id == ids12[3])
+    #expect(forwardFromStart?.anchor == .leading)
 
-    let atEnd = ProfileStripScrollState(
-      ScrollGeometry(
-        contentOffset: CGPoint(x: 790, y: 0),
-        contentSize: CGSize(width: 1200, height: 40),
-        contentInsets: EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10),
-        containerSize: CGSize(width: 420, height: 40)))
+    let atMiddle = ProfileStripScrollState(profileIDs: ids12, visibleIDs: Set(ids12[4..<7]))
+    #expect(atMiddle.hasOverflow)
+    #expect(atMiddle.canScrollLeading)
+    #expect(atMiddle.canScrollTrailing)
+    let forwardFromMiddle = atMiddle.stepTarget(forward: true)
+    #expect(forwardFromMiddle?.id == ids12[7])
+    #expect(forwardFromMiddle?.anchor == .leading)
+    let backwardFromMiddle = atMiddle.stepTarget(forward: false)
+    #expect(backwardFromMiddle?.id == ids12[3])
+    #expect(backwardFromMiddle?.anchor == .trailing)
+
+    let atEnd = ProfileStripScrollState(profileIDs: ids12, visibleIDs: Set(ids12.suffix(3)))
     #expect(atEnd.hasOverflow)
     #expect(atEnd.canScrollLeading)
     #expect(!atEnd.canScrollTrailing)
-    #expect(atEnd.targetOffsetX(forward: false) < 790)
-
-    let rtlAtStart = ProfileStripScrollState(
-      ScrollGeometry(
-        contentOffset: CGPoint(x: 790, y: 0),
-        contentSize: CGSize(width: 1200, height: 40),
-        contentInsets: EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10),
-        containerSize: CGSize(width: 420, height: 40)),
-      layoutDirection: .rightToLeft)
-    #expect(rtlAtStart.hasOverflow)
-    #expect(!rtlAtStart.canScrollLeading)
-    #expect(rtlAtStart.canScrollTrailing)
-    #expect(rtlAtStart.targetOffsetX(forward: true) < 790)
-
-    let rtlAtEnd = ProfileStripScrollState(
-      ScrollGeometry(
-        contentOffset: CGPoint(x: -10, y: 0),
-        contentSize: CGSize(width: 1200, height: 40),
-        contentInsets: EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10),
-        containerSize: CGSize(width: 420, height: 40)),
-      layoutDirection: .rightToLeft)
-    #expect(rtlAtEnd.hasOverflow)
-    #expect(rtlAtEnd.canScrollLeading)
-    #expect(!rtlAtEnd.canScrollTrailing)
-    #expect(rtlAtEnd.targetOffsetX(forward: false) > -10)
+    #expect(atEnd.stepTarget(forward: true) == nil)
+    let backwardFromEnd = atEnd.stepTarget(forward: false)
+    #expect(backwardFromEnd?.id == ids12[8])
+    #expect(backwardFromEnd?.anchor == .trailing)
   }
 
   @Test(arguments: [1, 6, 12])
@@ -152,84 +134,74 @@ struct SettingsScrollbarTests {
     }
   }
 
-  @Test func overflowingProfileStripCanBeScrolledWithClickButtonsOnly() throws {
+  @Test(
+    arguments: [LayoutDirection.leftToRight, .rightToLeft],
+    [5, 12]
+  )
+  func overflowingProfileStripButtonsWalkStartMiddleAndEnd(
+    direction: LayoutDirection, profileCount: Int
+  ) throws {
     try Self.withAlwaysShowScrollBars {
-      let state = try SettingsFixture.fullState(profiles: 12)
+      let state = try SettingsFixture.fullState(profiles: profileCount)
       state.navigation.show(.profiles)
-      let page = openSettings(state, size: SettingsWindowShell.minimumSize)
+      let page = openSettings(state, size: SettingsWindowShell.minimumSize, direction: direction)
       defer { page.close() }
       settle(page)
 
-      let forward = try #require(page.element("settings.profiles.scrollForward"))
-      #expect(forward.isEnabled)
-      #expect(forward.text == SettingsL10n.string("More profiles"))
+      let initialForward = try #require(page.element("settings.profiles.scrollForward"))
       let initialBackward = try #require(page.element("settings.profiles.scrollBackward"))
+      #expect(initialForward.text == SettingsL10n.string("More profiles"))
       #expect(initialBackward.text == SettingsL10n.string("Previous profiles"))
-      page.press(forward) {
+      if direction == .rightToLeft {
+        #expect(
+          initialForward.frame.minX < initialBackward.frame.minX,
+          "Forward button sits on the left in RTL")
+      } else {
+        #expect(
+          initialBackward.frame.minX < initialForward.frame.minX,
+          "Backward button sits on the left in LTR")
+      }
+      #expect(initialForward.isEnabled, "Forward button must start enabled (\(direction), \(profileCount))")
+      #expect(!initialBackward.isEnabled, "Backward button must start disabled (\(direction), \(profileCount))")
+
+      // One forward press advances off the leading edge.
+      page.press(initialForward) {
         page.element("settings.profiles.scrollBackward")?.isEnabled == true
       }
-      let backward = try #require(page.element("settings.profiles.scrollBackward"))
       #expect(
-        backward.isEnabled, "Forward button must scroll the strip so backward becomes enabled")
+        page.element("settings.profiles.scrollBackward")?.isEnabled == true,
+        "Backward button must become enabled after first forward press (\(direction), \(profileCount))")
+      if profileCount == 12 {
+        #expect(
+          page.element("settings.profiles.scrollForward")?.isEnabled == true,
+          "12-profile strip must be in the middle with both arrows enabled after first forward press (\(direction))")
+      }
 
-      page.press(backward) {
-        page.element("settings.profiles.scrollBackward")?.isEnabled == false
+      // Advance forward until reaching the trailing end.
+      for _ in 0..<10 {
+        guard let fwd = page.element("settings.profiles.scrollForward"), fwd.isEnabled else { break }
+        page.press(fwd) { true }
+        settle(page, rounds: 3)
+      }
+      #expect(
+        page.element("settings.profiles.scrollForward")?.isEnabled == false,
+        "Forward button must become disabled at trailing end (\(direction), \(profileCount))")
+      #expect(
+        page.element("settings.profiles.scrollBackward")?.isEnabled == true,
+        "Backward button must remain enabled at trailing end (\(direction), \(profileCount))")
+
+      // Walk backward until returning to the leading start.
+      for _ in 0..<10 {
+        guard let bwd = page.element("settings.profiles.scrollBackward"), bwd.isEnabled else { break }
+        page.press(bwd) { true }
+        settle(page, rounds: 3)
       }
       #expect(
         page.element("settings.profiles.scrollBackward")?.isEnabled == false,
-        "Backward button must scroll back to the start")
-    }
-  }
-
-  @Test func overflowingProfileStripCanBeScrolledWithClickButtonsInRTL() throws {
-    try Self.withAlwaysShowScrollBars {
-      let state = try SettingsFixture.fullState(profiles: 12)
-      state.navigation.show(.profiles)
-      let page = openSettings(
-        state, size: SettingsWindowShell.minimumSize, direction: .rightToLeft)
-      defer { page.close() }
-      settle(page)
-
-      let forward = try #require(page.element("settings.profiles.scrollForward"))
-      let initialBackward = try #require(page.element("settings.profiles.scrollBackward"))
-      #expect(forward.text == SettingsL10n.string("More profiles"))
-      #expect(initialBackward.text == SettingsL10n.string("Previous profiles"))
+        "Backward button must become disabled back at leading start (\(direction), \(profileCount))")
       #expect(
-        forward.frame.minX < initialBackward.frame.minX,
-        "Forward button sits on the left in RTL")
-      #expect(forward.isEnabled, "Forward button must start enabled in RTL")
-      #expect(!initialBackward.isEnabled, "Backward button must start disabled in RTL")
-
-      let stripScrollView = try #require(
-        allScrollViews(in: page.host).first {
-          guard let doc = $0.documentView else { return false }
-          return doc.bounds.width > $0.contentView.bounds.width + 10
-        }, "Expected overflowing horizontal profile strip NSScrollView")
-      let xBefore = stripScrollView.documentVisibleRect.origin.x
-      #expect(xBefore <= 0, "RTL strip must start at the leading (right) edge")
-
-      page.press(forward) {
-        page.element("settings.profiles.scrollBackward")?.isEnabled == true
-      }
-      let backward = try #require(page.element("settings.profiles.scrollBackward"))
-      #expect(
-        backward.isEnabled,
-        "Forward button in RTL must scroll toward the left so backward becomes enabled")
-
-      let xAfterForward = stripScrollView.documentVisibleRect.origin.x
-      #expect(
-        xAfterForward > xBefore,
-        "Forward button in RTL must advance scroll offset to bring profiles on the left into view")
-
-      page.press(backward) {
-        page.element("settings.profiles.scrollBackward")?.isEnabled == false
-      }
-      #expect(
-        page.element("settings.profiles.scrollBackward")?.isEnabled == false,
-        "Backward button in RTL must scroll back to the right edge")
-      #expect(
-        stripScrollView.documentVisibleRect.origin.x < xAfterForward,
-        "Backward button in RTL must return logical scroll offset back toward the start")
+        page.element("settings.profiles.scrollForward")?.isEnabled == true,
+        "Forward button must be enabled back at leading start (\(direction), \(profileCount))")
     }
   }
 

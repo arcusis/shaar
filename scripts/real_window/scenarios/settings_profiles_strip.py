@@ -147,13 +147,7 @@ def capture_settings_window(browser: Browser, path: Path, expected_width: int, e
     return path.is_file() and path.stat().st_size > 1000
 
 
-def run_capture_session(
-    case: Case,
-    profile_count: int,
-    appearance: str,
-    language: str,
-    shots: tuple[tuple[str, int, int, bool], ...],
-) -> None:
+def run_hebrew_walk_session(case: Case, appearance: str) -> None:
     browser = case.browser
     if browser.running():
         browser.bring_to_front()
@@ -162,27 +156,52 @@ def run_capture_session(
     browser.reset_profile()
     app_support = browser.data_directories()[0]
     app_support.mkdir(parents=True, exist_ok=True)
-    workspace = make_workspace(profile_count, hebrew=(language == "he"))
+    workspace = make_workspace(12, hebrew=True)
     (app_support / "workspace.json").write_text(json.dumps(workspace), encoding="utf-8")
 
     bundle_id = browser.info["CFBundleIdentifier"]
     subprocess.run(["defaults", "write", bundle_id, "settingsAppearance", appearance], check=True)
-    use_language(browser, language)
+    use_language(browser, "he")
     browser.launch()
     try:
         open_settings(browser, "profiles")
         time.sleep(0.8)
-        for filename, width, height, scroll_middle in shots:
-            resize_front_window(browser.pid, width, height)
-            if scroll_middle:
-                fwd = wait_until(lambda: browser.element("settings.profiles.scrollForward"), 5)
-                case.check(f"{filename}: forward scroll button present", bool(fwd))
-                if fwd and "frame" in fwd:
-                    browser.desktop.click(*center(fwd["frame"]))
-                    time.sleep(0.8)
-            out_path = case.evidence.path("settings profiles strip", filename)
-            ok = capture_settings_window(browser, out_path, width, height)
-            case.check(f"{filename}: captured real window", ok, str(out_path))
+        resize_front_window(browser.pid, 860, 640)
+
+        # 1. Start: backward (leading/right) disabled, forward (trailing/left) enabled.
+        bwd = wait_until(lambda: browser.element("settings.profiles.scrollBackward"), 5)
+        fwd = wait_until(lambda: browser.element("settings.profiles.scrollForward"), 5)
+        case.check(f"hebrew {appearance} start: backward disabled", bool(bwd) and not bwd.get("enabled"))
+        case.check(f"hebrew {appearance} start: forward enabled", bool(fwd) and bool(fwd.get("enabled")))
+        start_path = case.evidence.path("settings profiles strip", f"4611-real-12-hebrew-start-{appearance}.png")
+        case.check(f"hebrew {appearance} start: captured", capture_settings_window(browser, start_path, 860, 640))
+
+        # 2. Middle: one press of forward enables backward while keeping forward enabled.
+        if fwd and "frame" in fwd:
+            browser.desktop.click(*center(fwd["frame"]))
+        bwd_mid = wait_until(
+            lambda: (e := browser.element("settings.profiles.scrollBackward")) and e.get("enabled") and e,
+            5,
+        )
+        fwd_mid = browser.element("settings.profiles.scrollForward")
+        case.check(f"hebrew {appearance} middle: backward enabled", bool(bwd_mid))
+        case.check(f"hebrew {appearance} middle: forward enabled", bool(fwd_mid) and bool(fwd_mid.get("enabled")))
+        mid_path = case.evidence.path("settings profiles strip", f"4611-real-12-hebrew-middle-{appearance}.png")
+        case.check(f"hebrew {appearance} middle: captured", capture_settings_window(browser, mid_path, 860, 640))
+
+        # 3. End: click forward until trailing end reached (forward disabled, backward enabled).
+        for _ in range(8):
+            cur_fwd = browser.element("settings.profiles.scrollForward")
+            if not cur_fwd or not cur_fwd.get("enabled"):
+                break
+            browser.desktop.click(*center(cur_fwd["frame"]))
+            time.sleep(0.8)
+        bwd_end = browser.element("settings.profiles.scrollBackward")
+        fwd_end = browser.element("settings.profiles.scrollForward")
+        case.check(f"hebrew {appearance} end: backward enabled", bool(bwd_end) and bool(bwd_end.get("enabled")))
+        case.check(f"hebrew {appearance} end: forward disabled", bool(fwd_end) and not fwd_end.get("enabled"))
+        end_path = case.evidence.path("settings profiles strip", f"4611-real-12-hebrew-end-{appearance}.png")
+        case.check(f"hebrew {appearance} end: captured", capture_settings_window(browser, end_path, 860, 640))
     finally:
         if browser.running():
             browser.bring_to_front()
@@ -193,28 +212,8 @@ def run_capture_session(
 def capture_all(case: Case) -> None:
     subprocess.run(["defaults", "write", "-g", "AppleShowScrollBars", "Always"], check=True)
     try:
-        run_capture_session(case, 5, "light", "en", (
-            ("4611-real-5-usual-light.png", 860, 640, False),
-            ("4611-real-5-min-light.png", 780, 560, False),
-        ))
-        run_capture_session(case, 5, "dark", "en", (
-            ("4611-real-5-usual-dark.png", 860, 640, False),
-            ("4611-real-5-min-dark.png", 780, 560, False),
-        ))
-        run_capture_session(case, 12, "light", "en", (
-            ("4611-real-12-usual-light.png", 860, 640, False),
-            ("4611-real-12-min-light.png", 780, 560, False),
-        ))
-        run_capture_session(case, 12, "dark", "en", (
-            ("4611-real-12-usual-dark.png", 860, 640, False),
-            ("4611-real-12-min-dark.png", 780, 560, False),
-        ))
-        run_capture_session(case, 12, "light", "he", (
-            ("4611-real-12-hebrew-middle-light.png", 860, 640, True),
-        ))
-        run_capture_session(case, 12, "dark", "he", (
-            ("4611-real-12-hebrew-middle-dark.png", 860, 640, True),
-        ))
+        run_hebrew_walk_session(case, "light")
+        run_hebrew_walk_session(case, "dark")
     finally:
         subprocess.run(["defaults", "write", "-g", "AppleShowScrollBars", "WhenScrolling"], check=False)
 

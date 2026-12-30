@@ -39,7 +39,6 @@ struct ExtensionGrid: View {
   let icons: [String: NSImage]
   let canRun: Bool
   let showsFocusRingInitially: Bool
-  let initialFocusedID: String?
   let currentEvent: () -> NSEvent?
   let run: (ManagedExtension) -> Void
   let menu: (ManagedExtension) -> [ExtensionMenuItem]
@@ -56,7 +55,6 @@ struct ExtensionGrid: View {
     icons: [String: NSImage],
     canRun: Bool,
     showsFocusRingInitially: Bool = false,
-    initialFocusedID: String? = nil,
     currentEvent: @escaping () -> NSEvent? = { NSApp?.currentEvent },
     run: @escaping (ManagedExtension) -> Void,
     menu: @escaping (ManagedExtension) -> [ExtensionMenuItem]
@@ -68,7 +66,6 @@ struct ExtensionGrid: View {
     self.icons = icons
     self.canRun = canRun
     self.showsFocusRingInitially = showsFocusRingInitially
-    self.initialFocusedID = initialFocusedID
     self.currentEvent = currentEvent
     self.run = run
     self.menu = menu
@@ -194,11 +191,9 @@ struct ExtensionGrid: View {
     run(item)
   }
 
-  private var activeFocusID: String? { focused ?? initialFocusedID }
-
   private func tile(_ item: ManagedExtension) -> some View {
     ExtensionTile(
-      item: item, icon: icons[item.id], isFocused: showsFocusRing && activeFocusID == item.id,
+      item: item, icon: icons[item.id], isFocused: showsFocusRing && focused == item.id,
       canRun: canRun, open: { open(item) }, menu: { menu(item) }
     )
     .focused($focused, equals: item.id)

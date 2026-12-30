@@ -199,14 +199,19 @@ import XCTest
 
     for (theme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
       let log = Log()
+      let mouseWindow = FocusableTestWindow(size: NSSize(width: 320, height: 130))
       let mousePage = page(
         items, run: { log.lines.append($0.name) }, height: 130, appearance: appearance,
-        showsFocusRingInitially: false, initialFocusedID: items[0].id)
+        showsFocusRingInitially: false, in: mouseWindow)
       defer { mousePage.close() }
+      focusFirstTile(in: mousePage, window: mouseWindow)
+
+      let keyboardWindow = FocusableTestWindow(size: NSSize(width: 320, height: 130))
       let keyboardPage = page(
         items, run: { log.lines.append($0.name) }, height: 130, appearance: appearance,
-        showsFocusRingInitially: true, initialFocusedID: items[0].id)
+        showsFocusRingInitially: true, in: keyboardWindow)
       defer { keyboardPage.close() }
+      focusFirstTile(in: keyboardPage, window: keyboardWindow)
 
       let mouseBitmap = try VisualCapture.bitmap(of: mousePage.host)
       let keyboardBitmap = try VisualCapture.bitmap(of: keyboardPage.host)
@@ -234,25 +239,37 @@ import XCTest
     }
   }
 
+  private func focusFirstTile(in page: UnseenPage, window: FocusableTestWindow) {
+    window.makeKey()
+    window.recalculateKeyViewLoop()
+    if let initial = page.host.nextValidKeyView {
+      window.makeFirstResponder(initial)
+    } else {
+      window.makeFirstResponder(page.host)
+      window.selectNextKeyView(nil)
+    }
+    page.settle()
+  }
+
   private func page(
     _ items: [ManagedExtension], run: @escaping (ManagedExtension) -> Void = { _ in },
     menu: @escaping (ManagedExtension) -> [ExtensionMenuItem] = { _ in [] },
     canRun: Bool = true, withoutRoom: Set<String> = [], height: CGFloat = 560,
     direction: LayoutDirection = .leftToRight, appearance: NSAppearance.Name = .aqua,
-    showsFocusRingInitially: Bool = false, initialFocusedID: String? = nil
+    showsFocusRingInitially: Bool = false, in ownWindow: NSWindow? = nil
   ) -> UnseenPage {
     UnseenPage(
       VStack(alignment: .leading, spacing: 0) {
         ExtensionGrid(
           extensions: items, withoutRoom: withoutRoom, profileName: "Work", hasManyProfiles: true,
           icons: [:], canRun: canRun, showsFocusRingInitially: showsFocusRingInitially,
-          initialFocusedID: initialFocusedID, run: run, menu: menu)
+          run: run, menu: menu)
       }
       .frame(width: 320)
       .frame(maxHeight: .infinity, alignment: .top)
       .background(Color(nsColor: .windowBackgroundColor))
       .environment(\.layoutDirection, direction),
-      size: NSSize(width: 320, height: height), appearance: appearance)
+      size: NSSize(width: 320, height: height), appearance: appearance, in: ownWindow)
   }
 
   private func differingBorderPixels(
@@ -334,4 +351,16 @@ import XCTest
 /// What a test has pressed.
 @MainActor private final class Log {
   var lines: [String] = []
+}
+
+/// Offscreen window that can become key so SwiftUI `@FocusState` updates without showing on screen.
+private final class FocusableTestWindow: NSWindow {
+  init(size: NSSize) {
+    super.init(
+      contentRect: NSRect(origin: .zero, size: size), styleMask: [], backing: .buffered,
+      defer: false)
+  }
+
+  override var canBecomeKey: Bool { true }
+  override var isKeyWindow: Bool { true }
 }

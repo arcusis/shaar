@@ -49,12 +49,220 @@ import XCTest
 
     XCTAssertNotNil(page.view.element("settings.extensions.allProfiles"))
     XCTAssertNotNil(page.view.element("settings.extensions.useInSome"))
-    let secondRow = try XCTUnwrap(
-      page.view.element("settings.extensions.row.\(ExtensionEngine.id(1))"))
-    page.view.press(secondRow) { page.placeSwitch("Example 2", in: "Profile 1") != nil }
+    page.view.selectListRow("settings.extensions.row.\(ExtensionEngine.id(1))")
+    let switched = await page.settles { page.placeSwitch("Example 2", in: "Profile 1") != nil }
+    XCTAssertTrue(switched)
     XCTAssertNotNil(page.placeSwitch("Example 2", in: "Profile 1"))
     XCTAssertNil(page.view.element("settings.extensions.allProfiles"))
     XCTAssertNotNil(page.view.element("settings.extensions.useInAll"))
+  }
+
+  func testExtensionsListIsASingleKeyboardStopSystemList() async throws {
+    let page = try await Page(profiles: 6, extensions: 30, shared: 12, size: Self.usual)
+    defer { page.close() }
+
+    let rowIDs = page.view.listRows.flatMap { $0 }.compactMap(\.identifier).filter {
+      $0.hasPrefix("settings.extensions.row.")
+    }
+    XCTAssertEqual(rowIDs.count, 30)
+    // Rows live inside a single NSTableView, never as 30 individual Tab-stop buttons.
+    let rowButtons = page.view.elements.filter {
+      $0.role == .button && ($0.identifier?.hasPrefix("settings.extensions.row.") == true)
+    }
+    XCTAssertTrue(
+      rowButtons.isEmpty, "Expected single-stop List, found \(rowButtons.count) buttons")
+  }
+
+  func testTypeToSelectMatchesPrefixAndCycles() {
+    let items = ["Alpha", "Beta", "Bitwarden", "Dark Reader"].enumerated().map { index, name in
+      InstalledExtension(
+        id: ExtensionEngine.id(index), name: name, version: "1.0", isInAllProfiles: false,
+        places: [])
+    }
+    var selector = ExtensionListTypeSelect(timeout: 0.8)
+    let start = Date(timeIntervalSinceReferenceDate: 1_000)
+
+    XCTAssertEqual(
+      selector.match(character: "b", in: items, currentID: items[0].id, now: start), items[1].id)
+    // Typing "i" within timeout refines "b" -> "bi" -> "Bitwarden".
+    XCTAssertEqual(
+      selector.match(
+        character: "i", in: items, currentID: items[1].id, now: start.addingTimeInterval(0.2)),
+      items[2].id)
+    // After timeout, typing "b" twice cycles through "Beta" -> "Bitwarden" -> "Beta".
+    let later = start.addingTimeInterval(2.0)
+    XCTAssertEqual(
+      selector.match(character: "b", in: items, currentID: items[0].id, now: later), items[1].id)
+    XCTAssertEqual(
+      selector.match(
+        character: "b", in: items, currentID: items[1].id, now: later.addingTimeInterval(0.2)),
+      items[2].id)
+    // Function keys (arrows/Home/End) and leading space are ignored.
+    XCTAssertNil(
+      selector.match(
+        character: "\u{F701}", in: items, currentID: items[2].id,
+        now: later.addingTimeInterval(2.0)))
+    XCTAssertNil(
+      selector.match(
+        character: " ", in: items, currentID: items[2].id, now: later.addingTimeInterval(3.0)))
+  }
+
+  func testSelectionResolutionPicksNextOrPreviousWhenCurrentDisappears() {
+    let ids = ["a", "b", "c", "d"]
+    // Middle item removed -> picks next.
+    XCTAssertEqual(
+      ExtensionListSelection.resolve(
+        current: "b", previousIDs: ids, displayedIDs: ["a", "c", "d"]),
+      "c")
+    // Last item removed -> picks previous.
+    XCTAssertEqual(
+      ExtensionListSelection.resolve(
+        current: "d", previousIDs: ids, displayedIDs: ["a", "b", "c"]),
+      "c")
+    // Search filters out middle items -> picks next surviving item.
+    XCTAssertEqual(
+      ExtensionListSelection.resolve(current: "b", previousIDs: ids, displayedIDs: ["a", "d"]),
+      "d")
+    // Search filters out trailing items -> picks previous surviving item.
+    XCTAssertEqual(
+      ExtensionListSelection.resolve(current: "c", previousIDs: ids, displayedIDs: ["a", "b"]),
+      "b")
+    // Only item removed -> nil.
+    XCTAssertNil(ExtensionListSelection.resolve(current: "a", previousIDs: ["a"], displayedIDs: []))
+    // Current still present -> unchanged.
+    XCTAssertEqual(
+      ExtensionListSelection.resolve(current: "c", previousIDs: ids, displayedIDs: ids), "c")
+  }
+
+  func testRemovingExtensionSelectsNextThenPreviousAndKeepsFocusInList() async throws {
+    let window = NSWindow(
+      contentRect: NSRect(origin: .zero, size: Self.usual), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    let page = try await Page(
+      profiles: 1, extensions: 3, shared: 0, size: Self.usual, confirmRemoval: false,
+      ownWindow: window)
+    defer { page.close() }
+
+    // Select middle item (Example 2), remove it -> Example 3 (next, not Example 1) is selected.
+    page.view.selectListRow("settings.extensions.row.\(ExtensionEngine.id(1))")
+    let selectedSecond = await page.settles {
+      page.placeSwitch("Example 2", in: "Profile 1") != nil
+    }
+    XCTAssertTrue(selectedSecond)
+
+    page.view.press(try XCTUnwrap(page.view.element("settings.extensions.remove"))) {
+      !page.engine.has("Example 2")
+    }
+    let selectedThird = await page.settles {
+      page.placeSwitch("Example 3", in: "Profile 1") != nil
+    }
+    XCTAssertTrue(selectedThird)
+    let focusedAfterMiddle = await page.settles { window.firstResponder is NSTableView }
+    XCTAssertTrue(
+      focusedAfterMiddle,
+      "Expected keyboard focus in extensions list, got \(String(describing: window.firstResponder))"
+    )
+
+    // Remove Example 3 (now last) -> Example 1 (previous) is selected and focus stays in the list.
+    page.view.press(try XCTUnwrap(page.view.element("settings.extensions.remove"))) {
+      !page.engine.has("Example 3")
+    }
+    let selectedFirst = await page.settles {
+      page.placeSwitch("Example 1", in: "Profile 1") != nil
+    }
+    XCTAssertTrue(selectedFirst)
+    let focusedAfterLast = await page.settles { window.firstResponder is NSTableView }
+    XCTAssertTrue(
+      focusedAfterLast,
+      "Expected keyboard focus in extensions list, got \(String(describing: window.firstResponder))"
+    )
+  }
+
+  func testSearchFilterSelectsNextOrPreviousWhenCurrentIsFilteredOut() async throws {
+    // Names stay in this exact alphabetical order so both assertions distinguish next/previous from
+    // always falling back to the first matching item ("Alpha Keep").
+    let names = ["Alpha Keep", "Beta Drop", "Charlie Keep", "Delta Drop"]
+    let page = try await Page(
+      profiles: 1, extensions: names.count, shared: 0, size: Self.usual, names: names)
+    defer { page.close() }
+
+    // Select Beta Drop (index 1), then filter to "Keep" -> Charlie Keep (next surviving) is chosen.
+    page.view.selectListRow("settings.extensions.row.\(ExtensionEngine.id(1))")
+    let selectedBeta = await page.settles {
+      page.placeSwitch("Beta Drop", in: "Profile 1") != nil
+    }
+    XCTAssertTrue(selectedBeta)
+
+    page.view.type("Keep")
+    let selectedNext = await page.settles {
+      page.placeSwitch("Charlie Keep", in: "Profile 1") != nil
+    }
+    XCTAssertTrue(selectedNext)
+
+    // Clear search, select Delta Drop (last), then filter to "Keep" -> Charlie Keep (previous).
+    page.view.type("")
+    let restoredAll = await page.settles {
+      page.view.listRows.count == names.count
+    }
+    XCTAssertTrue(restoredAll)
+    page.view.selectListRow("settings.extensions.row.\(ExtensionEngine.id(3))")
+    let selectedDelta = await page.settles {
+      page.placeSwitch("Delta Drop", in: "Profile 1") != nil
+    }
+    XCTAssertTrue(selectedDelta)
+
+    page.view.type("Keep")
+    let selectedPrevious = await page.settles {
+      page.placeSwitch("Charlie Keep", in: "Profile 1") != nil
+    }
+    XCTAssertTrue(selectedPrevious)
+  }
+
+  func testScopeRowDoesNotPushOrClipSplitLayoutInSmallestWindow() async throws {
+    let size = SettingsWindowShell.minimumSize
+    for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+      for scope in [SettingsNavigationModel.ExtensionScope.allProfiles, .oneProfile] {
+        let fixture = try await Page.makeFixture(
+          profiles: 6, extensions: 30, shared: 12, isOffInSecond: true)
+        defer { fixture.cleanUp() }
+        fixture.state.navigation.show(.extensions)
+        fixture.state.navigation.extensionScope = scope
+        let view = UnseenPage(
+          BrowserSettingsView(state: fixture.state).environment(\.layoutDirection, direction),
+          size: size)
+        defer { view.close() }
+        let settled = await Page.wait(view) {
+          view.element("settings.extensions.remove") != nil
+            && view.element("settings.extensions.scope") != nil
+        }
+        XCTAssertTrue(settled, "\(direction) \(scope)")
+        XCTAssertEqual(view.host.bounds.size, size, "\(direction) \(scope)")
+
+        let bounds = view.host.bounds.insetBy(dx: -1, dy: -1)
+        let scopeControl = try XCTUnwrap(
+          view.element("settings.extensions.scope"), "\(direction) \(scope)")
+        let list = try XCTUnwrap(view.element("settings.extensions.list"), "\(direction) \(scope)")
+        let add = try XCTUnwrap(view.element("settings.extensions.add"), "\(direction) \(scope)")
+        let remove = try XCTUnwrap(
+          view.element("settings.extensions.remove"), "\(direction) \(scope)")
+
+        for (label, element) in [
+          ("scope", scopeControl), ("list", list), ("add", add), ("remove", remove),
+        ] {
+          XCTAssertTrue(
+            bounds.contains(element.frame),
+            "\(label) clipped at \(element.frame) in \(size), \(direction), \(scope)")
+        }
+        // Scope row stays in the header above the split list without overlapping it.
+        XCTAssertGreaterThanOrEqual(
+          scopeControl.frame.minY, list.frame.maxY - 1,
+          "scope \(scopeControl.frame) overlaps list \(list.frame), \(direction), \(scope)")
+        XCTAssertEqual(list.frame.width, SettingsExtensionsPane.listWidth, accuracy: 2)
+        XCTAssertFalse(
+          list.frame.intersects(remove.frame),
+          "list \(list.frame) overlaps remove \(remove.frame), \(direction), \(scope)")
+      }
+    }
   }
 
   func testOneProfileCanBeChosenAndShowsItsSwitchInDetails() async throws {
@@ -177,24 +385,83 @@ import XCTest
     }
   }
 
+  func testRealWindowPicturesOfThePage() async throws {
+    let folder = URL(
+      fileURLWithPath:
+        "build/Verification/extensions-page/\(BrowserLanguage.currentLaunchLanguage.localeIdentifier)",
+      isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let direction: LayoutDirection =
+      BrowserLanguage.currentLaunchLanguage.isRightToLeft ? .rightToLeft : .leftToRight
+    let scenarios:
+      [(
+        name: String, profiles: Int, extensions: Int, shared: Int, size: NSSize,
+        alwaysScrollBars: Bool
+      )] = [
+        ("C-settings-30x6", 6, 30, 12, SettingsWindowShell.size, false),
+        ("C-settings-3x1", 1, 3, 0, SettingsWindowShell.size, false),
+        ("C-settings-30x6-smallest", 6, 30, 12, SettingsWindowShell.minimumSize, false),
+        ("C-settings-30x6-scrollbars", 6, 30, 12, SettingsWindowShell.size, true),
+      ]
+    for scenario in scenarios {
+      let previousScrollBars = UserDefaults.standard.object(forKey: "AppleShowScrollBars")
+      if scenario.alwaysScrollBars {
+        UserDefaults.standard.set("Always", forKey: "AppleShowScrollBars")
+      }
+      defer {
+        if scenario.alwaysScrollBars {
+          if let previousScrollBars {
+            UserDefaults.standard.set(previousScrollBars, forKey: "AppleShowScrollBars")
+          } else {
+            UserDefaults.standard.removeObject(forKey: "AppleShowScrollBars")
+          }
+        }
+      }
+      for (label, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+        let fixture = try await Page.makeFixture(
+          profiles: scenario.profiles, extensions: scenario.extensions, shared: scenario.shared,
+          isOffInSecond: scenario.profiles > 1)
+        defer { fixture.cleanUp() }
+        fixture.state.navigation.show(.extensions)
+        let capture = TitledWindowCapture(
+          BrowserSettingsView(state: fixture.state).environment(\.layoutDirection, direction),
+          size: scenario.size, appearance: appearance)
+        defer { capture.close() }
+        for _ in 0..<25 {
+          await Task.yield()
+          capture.host.layoutSubtreeIfNeeded()
+          try await Task.sleep(for: .milliseconds(50))
+          if fixture.state.extensionManagers.allSatisfy({ !$0.extensions.isEmpty }) { break }
+        }
+        _ = try capture.render(to: folder.appending(path: "\(scenario.name)-\(label).png"))
+      }
+    }
+  }
+
   private static func text(_ key: String) -> String { SettingsL10n.string(key) }
 }
 
 @MainActor private final class Page {
+  struct Fixture {
+    let engine: ExtensionEngine
+    let state: BrowserSettingsState
+    let catalog: URL
+
+    func cleanUp() { try? FileManager.default.removeItem(at: catalog) }
+  }
+
   let engine: ExtensionEngine
   let state: BrowserSettingsState
   let view: UnseenPage
   private let catalog: URL
 
-  init(
-    profiles count: Int, extensions: Int, shared: Int, size: NSSize,
-    direction: LayoutDirection = .leftToRight, appearance: NSAppearance.Name = .aqua,
-    isOffInSecond: Bool = false
-  ) async throws {
+  static func makeFixture(
+    profiles count: Int, extensions: Int, shared: Int, isOffInSecond: Bool = false,
+    names customNames: [String]? = nil
+  ) async throws -> Fixture {
     let engine = ExtensionEngine(
-      profiles: count, extensions: extensions, isOffInSecond: isOffInSecond)
-    self.engine = engine
-    catalog = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+      profiles: count, extensions: extensions, isOffInSecond: isOffInSecond, names: customNames)
+    let catalog = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
     let intents = (0..<shared).map { ["id": ExtensionEngine.id($0), "approvedVersion": "1.0"] }
     try JSONSerialization.data(
       withJSONObject: ["schemaVersion": 2, "intents": intents, "pinned": [String]()]
@@ -206,15 +473,39 @@ import XCTest
       home: try ShaarExtensionHome(fileURL: catalog, adapter: adapter), adapter: adapter,
       profiles: { names })
     await model.reload()
-    state = BrowserSettingsState(
+    let state = BrowserSettingsState(
       workspace: try SettingsFixture.workspace(
         profiles: engine.profileIDs.map { BrowserProfile(id: $0, name: names[$0] ?? "") }),
       preferences: BrowserPreferencesStore(), runtime: engine, sharedExtensions: model)
+    return Fixture(engine: engine, state: state, catalog: catalog)
+  }
+
+  static func wait(_ view: UnseenPage, _ condition: () -> Bool) async -> Bool {
+    for _ in 0..<40 {
+      if condition() { return true }
+      await Task.yield()
+      view.settle()
+    }
+    return condition()
+  }
+
+  init(
+    profiles count: Int, extensions: Int, shared: Int, size: NSSize,
+    direction: LayoutDirection = .leftToRight, appearance: NSAppearance.Name = .aqua,
+    isOffInSecond: Bool = false, names customNames: [String]? = nil, confirmRemoval: Bool = true,
+    ownWindow: NSWindow? = nil
+  ) async throws {
+    let fixture = try await Self.makeFixture(
+      profiles: count, extensions: extensions, shared: shared, isOffInSecond: isOffInSecond,
+      names: customNames)
+    engine = fixture.engine
+    state = fixture.state
+    catalog = fixture.catalog
     view = UnseenPage(
-      SettingsExtensionsPane(state: state)
+      SettingsExtensionsPane(state: state, confirmRemoval: confirmRemoval)
         .environment(\.layoutDirection, direction)
         .background(Color(nsColor: .windowBackgroundColor)),
-      size: size, appearance: appearance)
+      size: size, appearance: appearance, in: ownWindow)
     _ = await settles {
       extensions == 0
         ? view.has(SettingsL10n.string("No Extensions"))
@@ -236,12 +527,7 @@ import XCTest
 
   /// The answers of the engine arrive between the steps of a test, not while it waits in one.
   func settles(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<40 {
-      if condition() { return true }
-      await Task.yield()
-      view.settle()
-    }
-    return condition()
+    await Self.wait(view, condition)
   }
 }
 
@@ -249,11 +535,14 @@ import XCTest
 private final class ExtensionEngine: ARCChromiumRuntime {
   let profileIDs: [UUID]
   private let count: Int
+  private let customNames: [String]?
   private var off: Set<String> = []
+  private var removed: Set<String> = []
 
-  init(profiles: Int, extensions: Int, isOffInSecond: Bool) {
+  init(profiles: Int, extensions: Int, isOffInSecond: Bool, names: [String]? = nil) {
     profileIDs = (0..<profiles).map { _ in UUID() }
     count = extensions
+    customNames = names
     if isOffInSecond { off = [profileIDs[1].uuidString + Self.id(0)] }
     super.init()
   }
@@ -281,11 +570,19 @@ private final class ExtensionEngine: ARCChromiumRuntime {
     }
   }
 
+  func has(_ name: String) -> Bool {
+    profileIDs.contains { profile in
+      list(profile.uuidString).contains { $0["name"] as? String == name }
+    }
+  }
+
   private func list(_ profileID: String) -> [[String: Any]] {
-    (0..<count).map { index in
+    (0..<count).compactMap { index in
       let id = Self.id(index)
+      guard !removed.contains(profileID + id) else { return nil }
+      let name = customNames?[index] ?? "Example \(index + 1)"
       return [
-        "id": id, "name": "Example \(index + 1)", "version": "1.0", "description": "",
+        "id": id, "name": name, "version": "1.0", "description": "",
         "enabled": !off.contains(profileID + id), "mayDisable": true, "incognitoEnabled": false,
         "source": 4, "fromWebStore": true, "permissions": ["storage"],
         "hostPermissions": ["<all_urls>"],
@@ -308,6 +605,8 @@ private final class ExtensionEngine: ARCChromiumRuntime {
       } else {
         off.insert(profileID + extensionID)
       }
+    } else if operation == .uninstall, let extensionID {
+      removed.insert(profileID + extensionID)
     }
     let data = try? JSONSerialization.data(withJSONObject: list(profileID))
     completion(data.map { String(decoding: $0, as: UTF8.self) })

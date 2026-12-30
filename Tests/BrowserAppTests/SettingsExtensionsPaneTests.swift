@@ -73,40 +73,6 @@ import XCTest
       rowButtons.isEmpty, "Expected single-stop List, found \(rowButtons.count) buttons")
   }
 
-  func testTypeToSelectMatchesPrefixAndCycles() {
-    let items = ["Alpha", "Beta", "Bitwarden", "Dark Reader"].enumerated().map { index, name in
-      InstalledExtension(
-        id: ExtensionEngine.id(index), name: name, version: "1.0", isInAllProfiles: false,
-        places: [])
-    }
-    var selector = ExtensionListTypeSelect(timeout: 0.8)
-    let start = Date(timeIntervalSinceReferenceDate: 1_000)
-
-    XCTAssertEqual(
-      selector.match(character: "b", in: items, currentID: items[0].id, now: start), items[1].id)
-    // Typing "i" within timeout refines "b" -> "bi" -> "Bitwarden".
-    XCTAssertEqual(
-      selector.match(
-        character: "i", in: items, currentID: items[1].id, now: start.addingTimeInterval(0.2)),
-      items[2].id)
-    // After timeout, typing "b" twice cycles through "Beta" -> "Bitwarden" -> "Beta".
-    let later = start.addingTimeInterval(2.0)
-    XCTAssertEqual(
-      selector.match(character: "b", in: items, currentID: items[0].id, now: later), items[1].id)
-    XCTAssertEqual(
-      selector.match(
-        character: "b", in: items, currentID: items[1].id, now: later.addingTimeInterval(0.2)),
-      items[2].id)
-    // Function keys (arrows/Home/End) and leading space are ignored.
-    XCTAssertNil(
-      selector.match(
-        character: "\u{F701}", in: items, currentID: items[2].id,
-        now: later.addingTimeInterval(2.0)))
-    XCTAssertNil(
-      selector.match(
-        character: " ", in: items, currentID: items[2].id, now: later.addingTimeInterval(3.0)))
-  }
-
   func testSelectionResolutionPicksNextOrPreviousWhenCurrentDisappears() {
     let ids = ["a", "b", "c", "d"]
     // Middle item removed -> picks next.
@@ -139,20 +105,22 @@ import XCTest
       contentRect: NSRect(origin: .zero, size: Self.usual), styleMask: [.titled],
       backing: .buffered, defer: false)
     let page = try await Page(
-      profiles: 1, extensions: 3, shared: 0, size: Self.usual, confirmRemoval: false,
-      ownWindow: window)
+      profiles: 1, extensions: 3, shared: 0, size: Self.usual, ownWindow: window)
     defer { page.close() }
+    let model = try XCTUnwrap(page.state.installedExtensions)
 
-    // Select middle item (Example 2), remove it -> Example 3 (next, not Example 1) is selected.
+    // Select middle item (Example 2), remove it via the same method as the confirmation dialog
+    // button -> Example 3 (next, not Example 1) is selected.
     page.view.selectListRow("settings.extensions.row.\(ExtensionEngine.id(1))")
     let selectedSecond = await page.settles {
       page.placeSwitch("Example 2", in: "Profile 1") != nil
     }
     XCTAssertTrue(selectedSecond)
 
-    page.view.press(try XCTUnwrap(page.view.element("settings.extensions.remove"))) {
-      !page.engine.has("Example 2")
-    }
+    let secondItem = try XCTUnwrap(model.extensions.first { $0.name == "Example 2" })
+    model.removeEverywhere(secondItem, from: page.state.selectedProfileID)
+    let removedSecond = await page.settles { !page.engine.has("Example 2") }
+    XCTAssertTrue(removedSecond)
     let selectedThird = await page.settles {
       page.placeSwitch("Example 3", in: "Profile 1") != nil
     }
@@ -164,9 +132,10 @@ import XCTest
     )
 
     // Remove Example 3 (now last) -> Example 1 (previous) is selected and focus stays in the list.
-    page.view.press(try XCTUnwrap(page.view.element("settings.extensions.remove"))) {
-      !page.engine.has("Example 3")
-    }
+    let thirdItem = try XCTUnwrap(model.extensions.first { $0.name == "Example 3" })
+    model.removeEverywhere(thirdItem, from: page.state.selectedProfileID)
+    let removedThird = await page.settles { !page.engine.has("Example 3") }
+    XCTAssertTrue(removedThird)
     let selectedFirst = await page.settles {
       page.placeSwitch("Example 1", in: "Profile 1") != nil
     }
@@ -176,6 +145,50 @@ import XCTest
       focusedAfterLast,
       "Expected keyboard focus in extensions list, got \(String(describing: window.firstResponder))"
     )
+  }
+
+  func testRemovingFromOneOfTwoProfilesDoesNotStealSearchFocus() async throws {
+    let window = NSWindow(
+      contentRect: NSRect(origin: .zero, size: Self.usual), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    let page = try await Page(
+      profiles: 2, extensions: 3, shared: 0, size: Self.usual,
+      names: ["Alpha", "Beta", "Gamma"], ownWindow: window)
+    defer { page.close() }
+    let model = try XCTUnwrap(page.state.installedExtensions)
+
+    // Remove Alpha from Profile 1 only; Profile 2 still has it, so displayedIDs does not change.
+    let alpha = try XCTUnwrap(model.extensions.first { $0.name == "Alpha" })
+    model.remove(alpha, from: page.engine.profileIDs[0])
+    let removedFromFirst = await page.settles {
+      page.placeSwitch("Alpha", in: "Profile 1") == nil
+        && page.placeSwitch("Alpha", in: "Profile 2") != nil
+    }
+    XCTAssertTrue(removedFromFirst)
+
+    // Type two letters in search and verify focus stays in the search field editor after each.
+    page.view.type("B")
+    let filteredOne = await page.settles {
+      page.view.listRows.flatMap { $0 }.filter {
+        $0.identifier?.hasPrefix("settings.extensions.row.") == true
+      }.count == 1
+    }
+    XCTAssertTrue(filteredOne)
+    let editorAfterFirst = window.firstResponder as? NSTextView
+    XCTAssertNotNil(
+      editorAfterFirst,
+      "Expected search field to keep focus after first letter, got \(String(describing: window.firstResponder))"
+    )
+
+    editorAfterFirst?.insertText(
+      "e", replacementRange: editorAfterFirst?.selectedRange() ?? NSRange())
+    page.view.settle()
+    let staysInSearch = await page.settles { window.firstResponder is NSTextView }
+    XCTAssertTrue(
+      staysInSearch,
+      "Expected search field to keep focus after second letter, got \(String(describing: window.firstResponder))"
+    )
+    XCTAssertEqual((window.firstResponder as? NSTextView)?.string, "Be")
   }
 
   func testSearchFilterSelectsNextOrPreviousWhenCurrentIsFilteredOut() async throws {
@@ -492,7 +505,7 @@ import XCTest
   init(
     profiles count: Int, extensions: Int, shared: Int, size: NSSize,
     direction: LayoutDirection = .leftToRight, appearance: NSAppearance.Name = .aqua,
-    isOffInSecond: Bool = false, names customNames: [String]? = nil, confirmRemoval: Bool = true,
+    isOffInSecond: Bool = false, names customNames: [String]? = nil,
     ownWindow: NSWindow? = nil
   ) async throws {
     let fixture = try await Self.makeFixture(
@@ -502,7 +515,7 @@ import XCTest
     state = fixture.state
     catalog = fixture.catalog
     view = UnseenPage(
-      SettingsExtensionsPane(state: state, confirmRemoval: confirmRemoval)
+      SettingsExtensionsPane(state: state)
         .environment(\.layoutDirection, direction)
         .background(Color(nsColor: .windowBackgroundColor)),
       size: size, appearance: appearance, in: ownWindow)

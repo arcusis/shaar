@@ -76,8 +76,6 @@ struct InstalledExtensionDetails: View {
   var onlyProfileID: UUID? = nil
   let pageOrigin: (UUID) -> String?
   let selectedTabID: (UUID) -> UUID?
-  var confirmRemoval = true
-  var onDidRemove: () -> Void = {}
   @State private var asksAboutSharing = false
   @State private var asksAboutRemoval = false
 
@@ -225,12 +223,7 @@ struct InstalledExtensionDetails: View {
       if profiles.count > 1, model.canShare { sharingButton(copy) }
       Spacer(minLength: 0)
       Button(SettingsL10n.string("Remove…"), role: .destructive) {
-        if confirmRemoval {
-          asksAboutRemoval = true
-        } else {
-          model.removeEverywhere(item, from: preferredProfileID)
-          onDidRemove()
-        }
+        asksAboutRemoval = true
       }
       .foregroundStyle(.red)
       .disabled(!item.isInAllProfiles && copy?.mayDisable != true)
@@ -287,7 +280,6 @@ struct InstalledExtensionDetails: View {
     if isInOneProfile || profiles.count == 1 {
       Button(SettingsL10n.string("Remove"), role: .destructive) {
         model.removeEverywhere(item, from: preferredProfileID)
-        onDidRemove()
       }
     } else {
       if let place = removalPlace {
@@ -295,12 +287,10 @@ struct InstalledExtensionDetails: View {
           SettingsL10n.format("Remove from %@", .string(place.profileName)), role: .destructive
         ) {
           model.remove(item, from: place.profileID)
-          onDidRemove()
         }
       }
       Button(SettingsL10n.string("Remove from All Profiles"), role: .destructive) {
         model.removeEverywhere(item, from: preferredProfileID)
-        onDidRemove()
       }
     }
   }

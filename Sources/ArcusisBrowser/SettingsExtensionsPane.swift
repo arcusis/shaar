@@ -11,10 +11,6 @@ struct SettingsExtensionsPane: View {
   static let listWidth: CGFloat = 224
 
   let state: BrowserSettingsState
-  /// Tests pass `false` so pressing Remove exercises the full removal and focus path without
-  /// presenting an on-screen confirmation sheet.
-  var confirmRemoval = true
-  @State private var model: InstalledExtensionsModel?
   @State private var query = ""
   @State private var chosenID: String?
   @State private var lastDisplayedIDs: [String] = []
@@ -35,16 +31,13 @@ struct SettingsExtensionsPane: View {
       header
       Divider()
       HStack(spacing: 0) {
-        if let model { content(model) }
+        if let model = state.installedExtensions { content(model) }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .task(id: Reload(profiles: profiles.map(\.id), opening: state.navigation.openings)) {
-      let model = InstalledExtensionsModel(
-        profiles: profiles.map { ($0.id, $0.name) }, manager: state.extensionManager,
-        shared: state.sharedExtensions)
-      self.model = model
+      let model = state.reloadInstalledExtensions()
       await model.reload()
     }
   }
@@ -127,8 +120,7 @@ struct SettingsExtensionsPane: View {
           InstalledExtensionDetails(
             model: model, item: chosen, profiles: profiles,
             activeProfileID: state.selectedProfileID, onlyProfileID: onlyProfileID,
-            pageOrigin: state.pageOrigin, selectedTabID: state.selectedTabID,
-            confirmRemoval: confirmRemoval, onDidRemove: focusListAfterRemoval
+            pageOrigin: state.pageOrigin, selectedTabID: state.selectedTabID
           )
           .id(chosen.id)
         } else {
@@ -148,14 +140,28 @@ struct SettingsExtensionsPane: View {
         if next != nil { isListFocused = true }
       }
     }
+    .onChange(of: model.lastRemoval) { _, removal in
+      guard let removal else { return }
+      focusListAfterRemoval(removal)
+    }
+    .onChange(of: query) { _, _ in
+      restoreListFocusAfterRemoval = false
+    }
   }
 
-  private func focusListAfterRemoval() {
+  private func focusListAfterRemoval(_ removal: InstalledExtensionsModel.Removal) {
+    let leavesList =
+      (onlyProfileID != nil && onlyProfileID == removal.profileID) || !removal.remainsInOtherProfile
+    guard leavesList else {
+      restoreListFocusAfterRemoval = false
+      return
+    }
+    let queryAtRemoval = query
     restoreListFocusAfterRemoval = true
     isListFocused = true
     Task { @MainActor in
       await Task.yield()
-      isListFocused = true
+      if query == queryAtRemoval { isListFocused = true }
     }
   }
 
@@ -279,76 +285,6 @@ enum ExtensionListSelection {
   }
 }
 
-/// Type-to-select buffer for the extensions list, matching macOS prefix and repeat-letter cycling.
-struct ExtensionListTypeSelect {
-  private var buffer = ""
-  private var lastTyped = Date.distantPast
-  private let timeout: TimeInterval
-
-  init(timeout: TimeInterval = 0.8) { self.timeout = timeout }
-
-  mutating func match(
-    character: String, in items: [InstalledExtension], currentID: String?,
-    now: Date = Date(), language: BrowserLanguage = .currentLaunchLanguage
-  ) -> String? {
-    guard !items.isEmpty, character.count == 1, let scalar = character.unicodeScalars.first else {
-      return nil
-    }
-    // Ignore control keys and macOS private-use function keys (arrows, Home, End, F-keys).
-    guard scalar.value < 0xF700 || scalar.value > 0xF8FF else { return nil }
-    let allowed = CharacterSet.alphanumerics.union(.punctuationCharacters).union(.symbols)
-    let isSpace = scalar == " "
-    guard allowed.contains(scalar) || isSpace else { return nil }
-
-    if now.timeIntervalSince(lastTyped) > timeout { buffer = "" }
-    if buffer.isEmpty && isSpace { return nil }
-    lastTyped = now
-
-    let locale = Locale(identifier: language.localeIdentifier)
-    if buffer.count == 1,
-      buffer.compare(character, options: [.caseInsensitive, .diacriticInsensitive], locale: locale)
-        == .orderedSame
-    {
-      return nextMatch(prefix: character, in: items, after: currentID, locale: locale)
-    }
-
-    let candidate = buffer + character
-    if let found = firstMatch(prefix: candidate, in: items, locale: locale) {
-      buffer = candidate
-      return found
-    }
-    if !buffer.isEmpty, let found = firstMatch(prefix: character, in: items, locale: locale) {
-      buffer = character
-      return found
-    }
-    buffer = candidate
-    return nil
-  }
-
-  private func firstMatch(
-    prefix: String, in items: [InstalledExtension], locale: Locale
-  ) -> String? {
-    items.first { matches($0.name, prefix: prefix, locale: locale) }?.id
-  }
-
-  private func nextMatch(
-    prefix: String, in items: [InstalledExtension], after currentID: String?, locale: Locale
-  ) -> String? {
-    let matches = items.filter { self.matches($0.name, prefix: prefix, locale: locale) }
-    guard !matches.isEmpty else { return nil }
-    guard let currentID, let index = matches.firstIndex(where: { $0.id == currentID }) else {
-      return matches.first?.id
-    }
-    return matches[(index + 1) % matches.count].id
-  }
-
-  private func matches(_ name: String, prefix: String, locale: Locale) -> Bool {
-    name.range(
-      of: prefix, options: [.anchored, .caseInsensitive, .diacriticInsensitive], locale: locale)
-      != nil
-  }
-}
-
 /// The left side of the page: a real macOS `List` so the extensions column is a single keyboard
 /// stop with arrow keys, Home/End, type-to-select, and automatic scroll-into-view.
 private struct InstalledExtensionList: View {
@@ -359,7 +295,6 @@ private struct InstalledExtensionList: View {
   let icon: (InstalledExtension) -> NSImage?
   @Binding var chosenID: String?
   var isListFocused: FocusState<Bool>.Binding
-  @State private var typeSelect = ExtensionListTypeSelect()
 
   private var orderedExtensions: [InstalledExtension] {
     ExtensionListSelection.ordered(extensions, showsGroups: showsGroups)
@@ -397,18 +332,6 @@ private struct InstalledExtensionList: View {
         guard let last = orderedExtensions.last?.id else { return .ignored }
         chosenID = last
         proxy.scrollTo(last)
-        return .handled
-      }
-      .onKeyPress(phases: .down) { press in
-        guard press.modifiers.isDisjoint(with: [.command, .control, .option]),
-          !press.characters.isEmpty
-        else { return .ignored }
-        guard
-          let matched = typeSelect.match(
-            character: press.characters, in: orderedExtensions, currentID: chosenID)
-        else { return .ignored }
-        chosenID = matched
-        proxy.scrollTo(matched)
         return .handled
       }
     }
@@ -456,6 +379,7 @@ private struct InstalledExtensionList: View {
     .accessibilityLabel("\(item.name), \(summary)")
     .accessibilityAddTraits(chosenID == item.id ? .isSelected : [])
     .accessibilityIdentifier("settings.extensions.row.\(item.id)")
+    .typeSelectEquivalent(Text(item.name))
     .tag(item.id)
     .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6))
     .listRowSeparator(.hidden)

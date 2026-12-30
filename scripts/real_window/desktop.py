@@ -126,6 +126,10 @@ class Desktop:
     def session(self) -> dict:
         return self.call("session")
 
+    def secure_input(self) -> dict:
+        """Whether macOS Secure Event Input is enabled and which PID holds kCGSSessionSecureInputPID."""
+        return self.call("secure-input")
+
     def reduces_motion(self) -> bool:
         """Whether macOS tells apps that start now to reduce motion."""
         return self.call("reduce-motion")["on"]

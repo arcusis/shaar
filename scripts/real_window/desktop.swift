@@ -7,7 +7,9 @@
 
 import AppKit
 import ApplicationServices
+import Carbon
 import CoreAudio
+import IOKit
 
 struct Failure: Error, CustomStringConvertible { let description: String }
 
@@ -44,6 +46,92 @@ func modifierState() -> [String: [String]] {
   [
     "hid": heldModifiers(CGEventSource.flagsState(.hidSystemState)),
     "combined": heldModifiers(CGEventSource.flagsState(.combinedSessionState)),
+  ]
+}
+
+func secureInputPIDFromConsoleUsers(_ property: Any?) -> Int? {
+  guard let users = property as? [[String: Any]] else { return nil }
+  let active = users.first { ($0["kCGSSessionOnConsoleKey"] as? Bool) == true } ?? users.first
+  if let number = active?["kCGSSessionSecureInputPID"] as? NSNumber {
+    return number.intValue
+  }
+  for user in users {
+    if let number = user["kCGSSessionSecureInputPID"] as? NSNumber {
+      return number.intValue
+    }
+  }
+  return nil
+}
+
+func secureInputPID() -> Int? {
+  let hid = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem"))
+  if hid != 0 {
+    defer { IOObjectRelease(hid) }
+    if let property = IORegistryEntryCreateCFProperty(
+      hid, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue(),
+      let pid = secureInputPIDFromConsoleUsers(property)
+    {
+      return pid
+    }
+  }
+  let root = IORegistryGetRootEntry(kIOMainPortDefault)
+  if root != 0 {
+    defer { IOObjectRelease(root) }
+    if let property = IORegistryEntryCreateCFProperty(
+      root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue(),
+      let pid = secureInputPIDFromConsoleUsers(property)
+    {
+      return pid
+    }
+  }
+  let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+  return (session?["kCGSSessionSecureInputPID"] as? NSNumber)?.intValue
+}
+
+func autoFillPanelState() -> [String: Any] {
+  let names: Set<String> = ["AutoFillPanelService", "LocalAuthenticationRemoteService"]
+  let raw = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+  var windows: [[String: Any]] = []
+  var pids: Set<Int> = []
+  for item in raw {
+    guard let owner = item[kCGWindowOwnerName as String] as? String, names.contains(owner) else {
+      continue
+    }
+    let pid = (item[kCGWindowOwnerPID as String] as? NSNumber)?.intValue ?? 0
+    if pid > 0 { pids.insert(pid) }
+    var bounds = CGRect.zero
+    if let dict = item[kCGWindowBounds as String] {
+      CGRectMakeWithDictionaryRepresentation(dict as! CFDictionary, &bounds)
+    }
+    windows.append([
+      "id": (item[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0,
+      "pid": pid,
+      "owner": owner,
+      "layer": (item[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0,
+      "onScreen": (item[kCGWindowIsOnscreen as String] as? Bool) ?? false,
+      "frame": rectangle(bounds),
+    ])
+  }
+  for app in NSWorkspace.shared.runningApplications {
+    if let name = app.localizedName, names.contains(name) {
+      pids.insert(Int(app.processIdentifier))
+    }
+  }
+  return [
+    "running": !pids.isEmpty,
+    "pids": pids.sorted(),
+    "windows": windows,
+  ]
+}
+
+func secureInputState() -> [String: Any] {
+  let front = NSWorkspace.shared.frontmostApplication
+  return [
+    "enabled": IsSecureEventInputEnabled(),
+    "pid": secureInputPID() ?? NSNull(),
+    "frontmost": front?.localizedName ?? "",
+    "frontmostPID": front?.processIdentifier ?? 0,
+    "autoFillPanel": autoFillPanelState(),
   ]
 }
 
@@ -1458,6 +1546,7 @@ func run(_ arguments: [String]) throws {
     }
     try printJSON(pixels(in: arguments[1], at: points))
   case ("sounding", 1): try printJSON(soundingPrograms())
+  case ("secure-input", 1): try printJSON(secureInputState())
   case ("activate", 2):
     let application = NSRunningApplication(processIdentifier: try process(arguments[1]))
     try printJSON(["activated": application?.activate() ?? false])

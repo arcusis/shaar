@@ -4,11 +4,15 @@
 
 """Three-way A/B/C speed benchmark across 10 alternating rounds on one runner.
 
-Compares three builds under identical session state and rotating per-round order
+Compares three builds under identical session layout and rotating per-round order
 (ABC, BCA, CAB, ...) so thermal and cache order bias cancels out:
 - A: published signed release (UPDATE_FROM, e.g. v0.3.7)
 - B: production unsigned build (installed via install_build.py --compare-run)
 - C: candidate unsigned build (the installed app under test)
+
+Each build prepares its own warmed seed profile (seed-A, seed-B, seed-C) with two
+warm-up launches so no build pays a cross-version Chromium profile migration during
+measured rounds.
 
 Measures cold launch (window + first local page), local HTTP page load latency
 across multiple pages, and Space switching (adjacent + far Space list and page).
@@ -16,7 +20,6 @@ across multiple pages, and Space switching (adjacent + far Space list and page).
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
@@ -44,6 +47,7 @@ import toolchain
 
 
 ROUNDS = 10
+SEED_WARMUP_LAUNCHES = 2
 BUILDS = ("A", "B", "C")
 BUILD_ROLES = {
     "A": "signed release (UPDATE_FROM)",
@@ -130,15 +134,38 @@ def summarize_samples(values: list[float]) -> dict[str, float | int | None]:
     }
 
 
+def _is_included(entry: dict, calm_only: bool) -> bool:
+    return (not calm_only) or bool(entry.get("calm_after_launch", True))
+
+
+def calm_counts(rounds: list[dict]) -> dict[str, dict[str, int]]:
+    """Counts total, calm, and non-calm rounds per build."""
+    counts: dict[str, dict[str, int]] = {}
+    for label in BUILDS:
+        entries = [r["builds"][label] for r in rounds if label in r["builds"]]
+        calm = sum(1 for e in entries if e.get("calm_after_launch", True))
+        counts[label] = {"total": len(entries), "calm": calm, "not_calm": len(entries) - calm}
+    return counts
+
+
 def compare_pair(
     rounds: list[dict],
     metric: str,
     target: str,
     baseline: str,
+    calm_only: bool = False,
 ) -> dict[str, float | int | None]:
     """Compares target minus baseline (positive = target slower, negative = target faster)."""
-    target_vals = [r["builds"][target]["metrics"].get(metric) for r in rounds if target in r["builds"]]
-    base_vals = [r["builds"][baseline]["metrics"].get(metric) for r in rounds if baseline in r["builds"]]
+    target_vals = [
+        r["builds"][target]["metrics"].get(metric)
+        for r in rounds
+        if target in r["builds"] and _is_included(r["builds"][target], calm_only)
+    ]
+    base_vals = [
+        r["builds"][baseline]["metrics"].get(metric)
+        for r in rounds
+        if baseline in r["builds"] and _is_included(r["builds"][baseline], calm_only)
+    ]
     target_summary = summarize_samples([v for v in target_vals if v is not None])
     base_summary = summarize_samples([v for v in base_vals if v is not None])
     paired = [
@@ -146,6 +173,8 @@ def compare_pair(
         for r in rounds
         if target in r["builds"]
         and baseline in r["builds"]
+        and _is_included(r["builds"][target], calm_only)
+        and _is_included(r["builds"][baseline], calm_only)
         and r["builds"][target]["metrics"].get(metric) is not None
         and r["builds"][baseline]["metrics"].get(metric) is not None
     ]
@@ -170,7 +199,7 @@ def compare_pair(
     }
 
 
-def build_summary(rounds: list[dict]) -> dict[str, dict]:
+def build_summary(rounds: list[dict], calm_only: bool = False) -> dict[str, dict]:
     """Aggregates per-build statistics and pairwise deltas across all metrics."""
     summary: dict[str, dict] = {}
     for metric in METRICS:
@@ -179,18 +208,58 @@ def build_summary(rounds: list[dict]) -> dict[str, dict]:
             values = [
                 r["builds"][label]["metrics"].get(metric)
                 for r in rounds
-                if label in r["builds"] and r["builds"][label]["metrics"].get(metric) is not None
+                if label in r["builds"]
+                and _is_included(r["builds"][label], calm_only)
+                and r["builds"][label]["metrics"].get(metric) is not None
             ]
             per_build[label] = summarize_samples(values)
         summary[metric] = {
             "builds": per_build,
             "deltas": {
-                "C_vs_B": compare_pair(rounds, metric, "C", "B"),
-                "C_vs_A": compare_pair(rounds, metric, "C", "A"),
-                "B_vs_A": compare_pair(rounds, metric, "B", "A"),
+                "C_vs_B": compare_pair(rounds, metric, "C", "B", calm_only=calm_only),
+                "C_vs_A": compare_pair(rounds, metric, "C", "A", calm_only=calm_only),
+                "B_vs_A": compare_pair(rounds, metric, "B", "A", calm_only=calm_only),
             },
         }
     return summary
+
+
+def missing_measurements(summary: dict[str, dict], expected_rounds: int) -> list[str]:
+    """Lists any metric/build pairs that did not complete all expected rounds."""
+    return [
+        f"{metric}:{label} (n={summary[metric]['builds'][label]['n']}/{expected_rounds})"
+        for metric in METRICS
+        for label in BUILDS
+        if summary[metric]["builds"][label]["n"] < expected_rounds
+    ]
+
+
+def commit_base_note(builds_info: dict[str, dict]) -> str:
+    """Summarizes build commit bases from install metadata so any base-commit difference is explicit."""
+    parts = []
+    for label in BUILDS:
+        info = builds_info.get(label, {})
+        sha = (info.get("head_sha") or "")[:9]
+        branch = info.get("head_branch") or ""
+        run_id = info.get("run_id")
+        if sha:
+            detail = f"commit `{sha}`"
+            if branch:
+                detail += f" on `{branch}`"
+            if run_id:
+                detail += f" (run `{run_id}`)"
+        else:
+            detail = info.get("source") or BUILD_ROLES[label]
+        parts.append(f"{label}: {detail}")
+    b_sha = (builds_info.get("B", {}).get("head_sha") or "")[:9]
+    c_sha = (builds_info.get("C", {}).get("head_sha") or "")[:9]
+    caveat = ""
+    if b_sha and c_sha and b_sha != c_sha:
+        caveat = (
+            f" Note: B (`{b_sha}`) and C (`{c_sha}`) come from different app commits, "
+            "so `C vs B` reflects both the engine upgrade and any app-commit delta between those commits."
+        )
+    return "; ".join(parts) + "." + caveat
 
 
 def _fmt(value: float | int | None, signed: bool = False) -> str:
@@ -199,24 +268,8 @@ def _fmt(value: float | int | None, signed: bool = False) -> str:
     return f"{value:+.3f}s" if signed else f"{value:.3f}s"
 
 
-def format_summary_table(builds_info: dict[str, dict], summary: dict[str, dict], rounds_count: int) -> str:
-    """Formats a readable Markdown summary table for logs and GITHUB_STEP_SUMMARY."""
-    lines = [
-        f"## 3-Way A/B/C Speed Benchmark ({rounds_count} alternating rounds)",
-        "",
-        "### Builds",
-    ]
-    for label in BUILDS:
-        info = builds_info.get(label, {})
-        ver = info.get("short_version") or "?"
-        build_num = info.get("bundle_version") or "?"
-        signing = info.get("signing") or "?"
-        source = info.get("source") or BUILD_ROLES[label]
-        lines.append(f"- **{label}**: {source} (`{ver}` build `{build_num}`, signing: `{signing}`)")
-    lines += [
-        "",
-        "### Results (median [IQR], seconds; positive delta = slower, negative = faster)",
-        "",
+def _summary_rows(summary: dict[str, dict]) -> list[str]:
+    rows = [
         "| Metric | A median (IQR) | B median (IQR) | C median (IQR) | C vs B (median / paired) | C vs A (median / paired) | B vs A (median) |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
@@ -226,18 +279,76 @@ def format_summary_table(builds_info: dict[str, dict], summary: dict[str, dict],
         cb = entry["deltas"]["C_vs_B"]
         ca = entry["deltas"]["C_vs_A"]
         ba = entry["deltas"]["B_vs_A"]
-        lines.append(
+        rows.append(
             f"| `{metric}` "
-            f"| {_fmt(a["median"])} ({_fmt(a["iqr"])}) "
-            f"| {_fmt(b["median"])} ({_fmt(b["iqr"])}) "
-            f"| {_fmt(c["median"])} ({_fmt(c["iqr"])}) "
-            f"| {_fmt(cb["median_delta_s"], True)} / {_fmt(cb["paired_median_delta_s"], True)} "
-            f"| {_fmt(ca["median_delta_s"], True)} / {_fmt(ca["paired_median_delta_s"], True)} "
-            f"| {_fmt(ba["median_delta_s"], True)} |"
+            f"| {_fmt(a['median'])} ({_fmt(a['iqr'])}) "
+            f"| {_fmt(b['median'])} ({_fmt(b['iqr'])}) "
+            f"| {_fmt(c['median'])} ({_fmt(c['iqr'])}) "
+            f"| {_fmt(cb['median_delta_s'], True)} / {_fmt(cb['paired_median_delta_s'], True)} "
+            f"| {_fmt(ca['median_delta_s'], True)} / {_fmt(ca['paired_median_delta_s'], True)} "
+            f"| {_fmt(ba['median_delta_s'], True)} |"
         )
+    return rows
+
+
+def format_summary_table(
+    builds_info: dict[str, dict],
+    summary: dict[str, dict],
+    rounds_count: int,
+    *,
+    calm_stats: dict[str, dict[str, int]] | None = None,
+    calm_only_summary: dict[str, dict] | None = None,
+    seed_chromium_versions: dict[str, str] | None = None,
+) -> str:
+    """Formats a readable Markdown summary table for logs and GITHUB_STEP_SUMMARY."""
+    lines = [
+        f"## 3-Way A/B/C Speed Benchmark ({rounds_count} alternating rounds, per-build seeds)",
+        "",
+        "### Builds & Seeds",
+    ]
+    for label in BUILDS:
+        info = builds_info.get(label, {})
+        ver = info.get("short_version") or "?"
+        build_num = info.get("bundle_version") or "?"
+        signing = info.get("signing") or "?"
+        source = info.get("source") or BUILD_ROLES[label]
+        seed_cr = (seed_chromium_versions or {}).get(label)
+        cr_text = f", seed Chromium: `{seed_cr}`" if seed_cr else ""
+        lines.append(f"- **{label}**: {source} (`{ver}` build `{build_num}`, signing: `{signing}`{cr_text})")
     lines += [
         "",
-        "### Means & Ranges (seconds)",
+        f"**Commit-base note:** {commit_base_note(builds_info)}",
+    ]
+    if calm_stats:
+        calm_parts = [
+            f"**{label}**: {calm_stats[label]['not_calm']}/{calm_stats[label]['total']} not calm"
+            for label in BUILDS
+            if label in calm_stats
+        ]
+        lines += [
+            "",
+            "**Launch calm check (`calm_after_launch == False`):** " + ", ".join(calm_parts),
+        ]
+    lines += [
+        "",
+        "### Results — All Rounds (median [IQR], seconds; positive delta = slower, negative = faster)",
+        "",
+        *_summary_rows(summary),
+    ]
+    if calm_only_summary is not None:
+        calm_n = ", ".join(
+            f"{label}: n={calm_only_summary[METRICS[0]]['builds'][label]['n']}"
+            for label in BUILDS
+        )
+        lines += [
+            "",
+            f"### Results — Calm Rounds Only ({calm_n}; median [IQR], seconds)",
+            "",
+            *_summary_rows(calm_only_summary),
+        ]
+    lines += [
+        "",
+        "### Means & Ranges — All Rounds (seconds)",
         "",
         "| Metric | A mean (min..max) | B mean (min..max) | C mean (min..max) | C vs B mean | C vs A mean |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
@@ -249,14 +360,54 @@ def format_summary_table(builds_info: dict[str, dict], summary: dict[str, dict],
         ca = entry["deltas"]["C_vs_A"]
         lines.append(
             f"| `{metric}` "
-            f"| {_fmt(a["mean"])} ({_fmt(a["min"])}..{_fmt(a["max"])}) "
-            f"| {_fmt(b["mean"])} ({_fmt(b["min"])}..{_fmt(b["max"])}) "
-            f"| {_fmt(c["mean"])} ({_fmt(c["min"])}..{_fmt(c["max"])}) "
-            f"| {_fmt(cb["mean_delta_s"], True)} "
-            f"| {_fmt(ca["mean_delta_s"], True)} |"
+            f"| {_fmt(a['mean'])} ({_fmt(a['min'])}..{_fmt(a['max'])}) "
+            f"| {_fmt(b['mean'])} ({_fmt(b['min'])}..{_fmt(b['max'])}) "
+            f"| {_fmt(c['mean'])} ({_fmt(c['min'])}..{_fmt(c['max'])}) "
+            f"| {_fmt(cb['mean_delta_s'], True)} "
+            f"| {_fmt(ca['mean_delta_s'], True)} |"
         )
     lines.append("")
     return "\n".join(lines)
+
+
+def detect_seed_chromium_version(seed_dir: Path) -> str:
+    """Reads the Chromium version recorded inside a prepared seed profile directory."""
+    chromium_dir = seed_dir / "Chromium"
+    if not chromium_dir.is_dir():
+        return "unknown"
+    versions: set[str] = set()
+    for last_version in chromium_dir.rglob("Last Version"):
+        try:
+            text = last_version.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if text:
+            versions.add(text)
+    if not versions:
+        for state_file in chromium_dir.rglob("Local State"):
+            try:
+                data = json.loads(state_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            for candidate in (
+                data.get("user_experience_metrics", {}).get("stability", {}).get("stats_version"),
+                data.get("last_version"),
+            ):
+                if isinstance(candidate, str) and candidate.strip():
+                    versions.add(candidate.strip())
+    if not versions:
+        for prefs_file in chromium_dir.rglob("Preferences"):
+            try:
+                data = json.loads(prefs_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            for candidate in (
+                data.get("profile", {}).get("created_by_version"),
+                data.get("extensions", {}).get("last_chrome_version"),
+            ):
+                if isinstance(candidate, str) and candidate.strip():
+                    versions.add(candidate.strip())
+    return ", ".join(sorted(versions)) if versions else "unknown"
 
 
 def benchmark_space(origin: str, number: int, profile: dict) -> dict:
@@ -357,8 +508,7 @@ def read_install_meta() -> dict:
 
 def inspect_app(app: Path, label: str, install_meta: dict) -> dict:
     info = toolchain.inspect_bundle(app)
-    plist_path = app / "Contents/Info.plist"
-    plist = plistlib.loads(plist_path.read_bytes())
+    plist = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     record: dict[str, object] = {
         "label": label,
         "role": BUILD_ROLES[label],
@@ -372,14 +522,22 @@ def inspect_app(app: Path, label: str, install_meta: dict) -> dict:
     elif label == "B":
         compare = install_meta.get("compare", {})
         run_id = compare.get("run")
-        sha = (compare.get("headSha") or "")[:9]
-        record["source"] = f"production unsigned run {run_id} ({sha})" if run_id else BUILD_ROLES["B"]
+        sha = compare.get("headSha") or ""
+        branch = compare.get("headBranch") or ""
+        record["run_id"] = run_id
+        record["head_sha"] = sha
+        record["head_branch"] = branch
+        record["source"] = f"production unsigned run {run_id} ({sha[:9]})" if run_id else BUILD_ROLES["B"]
         if compare:
             record["install_meta"] = compare
     else:
         run_id = install_meta.get("run")
-        sha = (install_meta.get("headSha") or "")[:9]
-        record["source"] = f"candidate unsigned run {run_id} ({sha})" if run_id else BUILD_ROLES["C"]
+        sha = install_meta.get("headSha") or ""
+        branch = install_meta.get("headBranch") or ""
+        record["run_id"] = run_id
+        record["head_sha"] = sha
+        record["head_branch"] = branch
+        record["source"] = f"candidate unsigned run {run_id} ({sha[:9]})" if run_id else BUILD_ROLES["C"]
         if install_meta:
             record["install_meta"] = {k: v for k, v in install_meta.items() if k != "compare"}
     return record
@@ -487,7 +645,7 @@ def measure_cold_launch(case: Case, first_page: str) -> dict[str, float | None]:
 
 
 class BenchmarkHarness:
-    """Manages parked A/B/C bundles and the reusable seed profile snapshot."""
+    """Manages parked A/B/C bundles and per-build warmed seed profile snapshots."""
 
     def __init__(self, browser: Browser, workspace_dir: Path):
         self.browser = browser
@@ -496,9 +654,9 @@ class BenchmarkHarness:
         self.parked = {label: self.app.with_name(name) for label, name in PARKED_NAMES.items()}
         self.active: str | None = None
         self.data_dir = browser.data_directories()[0]
-        self.seed_copy = workspace_dir / "seed-profile"
-        self.workspace_json: dict = {}
-        self.selected_pages: dict[str, list[str]] = {}
+        self.seed_copies = {label: workspace_dir / f"seed-{label}" for label in BUILDS}
+        self.seed_chromium_versions: dict[str, str] = {}
+        self.selected_pages_by_build: dict[str, dict[str, list[str]]] = {}
         self.builds_info: dict[str, dict] = {}
 
     def prepare_builds(self) -> None:
@@ -537,47 +695,58 @@ class BenchmarkHarness:
         for label in ("A", "B"):
             remove(self.parked[label])
 
-    def prepare_seed_profile(self, case: Case) -> None:
-        self.mount("A")
-        self.browser.reset_profile()
-        self.browser.launch()
-        self.browser.skip_first_run()
-        stop_fast(self.browser)
-        existing = saved_data.read_json(self.data_dir / "workspace.json")
-        made_profiles = [p["id"] for p in existing["windows"][0]["session"]["profiles"]]
-        self.workspace_json = benchmark_workspace(self.browser.site.origin, made_profiles)
-        for file in self.data_dir.glob("workspace.json*"):
-            remove(file)
-        (self.data_dir / "workspace.json").write_text(json.dumps(self.workspace_json), encoding="utf-8")
+    def _write_seed_settings(self) -> None:
         identifier = self.browser.info["CFBundleIdentifier"]
         for name, value in SEED_SETTINGS.items():
             flag = "-bool" if isinstance(value, bool) else "-string"
             val = ("YES" if value else "NO") if isinstance(value, bool) else str(value)
             subprocess.run(["defaults", "write", identifier, name, flag, val], check=True)
-        self.selected_pages = saved_data.selected_pages(self.workspace_json)
-        first_page = self.selected_pages["Space 01"][0]
-        # Warm once with A so workspace normalization is baked into the seed snapshot.
-        self.browser.site.reset()
-        launch = measure_cold_launch(case, first_page)
-        if launch["window_seconds"] is None or launch["first_page_seconds"] is None:
-            raise BrowserError(f"Seed warm-up failed on build A: {launch}")
-        time.sleep(2.0)
-        stop_fast(self.browser)
-        remove(self.seed_copy)
-        shutil.copytree(self.data_dir, self.seed_copy)
 
-    def restore_seed_profile(self) -> None:
+    def prepare_seed_profiles(self, case: Case) -> None:
+        """Creates an identical 8-Space/200-tab seed per build and warms each build twice."""
+        for label in BUILDS:
+            print(f"[speed_abc] preparing seed-{label} ({SEED_WARMUP_LAUNCHES} warm-up starts)", flush=True)
+            self.mount(label)
+            self.browser.reset_profile()
+            self.browser.launch()
+            self.browser.skip_first_run()
+            stop_fast(self.browser)
+            existing = saved_data.read_json(self.data_dir / "workspace.json")
+            made_profiles = [p["id"] for p in existing["windows"][0]["session"]["profiles"]]
+            workspace_json = benchmark_workspace(self.browser.site.origin, made_profiles)
+            for file in self.data_dir.glob("workspace.json*"):
+                remove(file)
+            (self.data_dir / "workspace.json").write_text(json.dumps(workspace_json), encoding="utf-8")
+            self._write_seed_settings()
+            selected_pages = saved_data.selected_pages(workspace_json)
+            self.selected_pages_by_build[label] = selected_pages
+            first_page = selected_pages["Space 01"][0]
+            for warmup in range(1, SEED_WARMUP_LAUNCHES + 1):
+                self.browser.site.reset()
+                launch = measure_cold_launch(case, first_page)
+                if launch["window_seconds"] is None or launch["first_page_seconds"] is None:
+                    raise BrowserError(f"Seed warm-up {warmup} failed on build {label}: {launch}")
+                time.sleep(2.0)
+                stop_fast(self.browser)
+            seed_dest = self.seed_copies[label]
+            remove(seed_dest)
+            shutil.copytree(self.data_dir, seed_dest)
+            self.seed_chromium_versions[label] = detect_seed_chromium_version(seed_dest)
+            print(f"[speed_abc] seed-{label} ready (Chromium {self.seed_chromium_versions[label]})", flush=True)
+
+    def restore_seed_profile(self, label: str) -> None:
         remove(self.data_dir)
-        shutil.copytree(self.seed_copy, self.data_dir)
+        shutil.copytree(self.seed_copies[label], self.data_dir)
 
 
 def run_one_build(case: Case, harness: BenchmarkHarness, round_num: int, label: str) -> dict:
     harness.mount(label)
-    harness.restore_seed_profile()
+    harness.restore_seed_profile(label)
     case.site.reset()
 
-    first_page = harness.selected_pages["Space 01"][0]
-    second_page = harness.selected_pages["Space 02"][0]
+    selected_pages = harness.selected_pages_by_build[label]
+    first_page = selected_pages["Space 01"][0]
+    second_page = selected_pages["Space 02"][0]
 
     cold = measure_cold_launch(case, first_page)
     if cold["window_seconds"] is None:
@@ -596,7 +765,7 @@ def run_one_build(case: Case, harness: BenchmarkHarness, round_num: int, label: 
     measure_space_switch_page(case, first_page, "[")
     time.sleep(1.0)
 
-    far = speed.far_space(window, harness.selected_pages)
+    far = speed.far_space(window, selected_pages)
     space_far = measure_far_space_switch(case, far)
     page_far = measure_page_load(case, f"r{round_num:02d}-{label}-p3")
 
@@ -638,7 +807,7 @@ def run_benchmark(case: Case) -> None:
             harness.prepare_builds()
             forget_keychain_item()
             with shared_keychain(workspace_dir, *(harness.parked[label] for label in BUILDS)):
-                harness.prepare_seed_profile(case)
+                harness.prepare_seed_profiles(case)
                 rounds_data: list[dict] = []
                 for round_index in range(ROUNDS):
                     round_num = round_index + 1
@@ -654,18 +823,35 @@ def run_benchmark(case: Case) -> None:
                         round_entry["builds"][label] = result  # type: ignore[index]
                     rounds_data.append(round_entry)
                     # Save incrementally after every round.
-                    partial_summary = build_summary(rounds_data)
                     case.save("speed_abc.json", {
                         "rounds_requested": ROUNDS,
                         "rounds_completed": len(rounds_data),
-                        "seed": {"spaces": SEED_SPACES, "tabs_per_space": SEED_TABS_PER_SPACE},
+                        "seed": {
+                            "mode": "per-build",
+                            "warmup_launches": SEED_WARMUP_LAUNCHES,
+                            "spaces": SEED_SPACES,
+                            "tabs_per_space": SEED_TABS_PER_SPACE,
+                        },
+                        "seed_chromium_versions": harness.seed_chromium_versions,
+                        "commit_base_note": commit_base_note(harness.builds_info),
                         "builds": harness.builds_info,
-                        "summary": partial_summary,
+                        "calm_after_launch": calm_counts(rounds_data),
+                        "summary": build_summary(rounds_data),
+                        "summary_calm_only": build_summary(rounds_data, calm_only=True),
                         "rounds": rounds_data,
                     })
 
                 final_summary = build_summary(rounds_data)
-                summary_md = format_summary_table(harness.builds_info, final_summary, len(rounds_data))
+                final_calm_only = build_summary(rounds_data, calm_only=True)
+                final_calm_stats = calm_counts(rounds_data)
+                summary_md = format_summary_table(
+                    harness.builds_info,
+                    final_summary,
+                    len(rounds_data),
+                    calm_stats=final_calm_stats,
+                    calm_only_summary=final_calm_only,
+                    seed_chromium_versions=harness.seed_chromium_versions,
+                )
                 case.path("").mkdir(parents=True, exist_ok=True)
                 case.path("speed_abc_summary.md").write_text(summary_md, encoding="utf-8")
                 print("\n" + summary_md, flush=True)
@@ -673,18 +859,18 @@ def run_benchmark(case: Case) -> None:
                     with open(step_summary, "a", encoding="utf-8") as handle:
                         handle.write("\n" + summary_md + "\n")
 
-                missing = [
-                    f"{metric}:{label} (n={final_summary[metric][builds][label][n]}/{ROUNDS})"
-                    for metric in METRICS
-                    for label in BUILDS
-                    if final_summary[metric]["builds"][label]["n"] < ROUNDS
-                ]
+                missing = missing_measurements(final_summary, ROUNDS)
                 case.check(
                     "all 10 rounds measured cold launch, local page loads, and Space switches for A, B, and C",
                     not missing,
-                    {"missing": missing, "deltas_C_vs_B": {
-                        m: final_summary[m]["deltas"]["C_vs_B"]["median_delta_s"] for m in METRICS
-                    }},
+                    {
+                        "missing": missing,
+                        "calm_after_launch": final_calm_stats,
+                        "seed_chromium_versions": harness.seed_chromium_versions,
+                        "deltas_C_vs_B": {
+                            m: final_summary[m]["deltas"]["C_vs_B"]["median_delta_s"] for m in METRICS
+                        },
+                    },
                 )
         finally:
             harness.cleanup_parked()

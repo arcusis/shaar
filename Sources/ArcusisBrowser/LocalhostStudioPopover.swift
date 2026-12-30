@@ -100,7 +100,9 @@ struct LocalhostStudioPopover: View {
         Label(ShellL10n.string("Development page actions"), systemImage: "ellipsis.circle")
           .foregroundStyle(.secondary)
       }
-      .menuStyle(.borderlessButton)
+      .menuStyle(.button)
+      .buttonStyle(.plain)
+      .menuIndicator(.hidden)
       .labelStyle(.iconOnly)
       .fixedSize()
     }
@@ -352,7 +354,8 @@ struct LocalhostStudioPopover: View {
         }
         .foregroundStyle(isModified ? Color.accentColor : Color.secondary)
       }
-      .menuStyle(.borderlessButton)
+      .menuStyle(.button)
+      .buttonStyle(.plain)
       .menuIndicator(.hidden)
       .fixedSize()
       .accessibilityLabel(label)
@@ -557,7 +560,8 @@ private struct EnvironmentControls: View {
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .padding(.horizontal, 8)

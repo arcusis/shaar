@@ -299,6 +299,7 @@ struct UnpackedExtensionSettings: View {
               item: item,
               icon: model.icons[item.id],
               folderURL: model.unpackedFolder(for: item.id),
+              developerMode: model.developerMode,
               reload: {
                 if let reload {
                   reload(item.id)
@@ -332,6 +333,7 @@ private struct UnpackedExtensionRow: View {
   let item: ManagedExtension
   let icon: NSImage?
   let folderURL: URL?
+  let developerMode: Bool
   let reload: () -> Void
   let openFolder: (URL) -> Void
   let remove: () -> Void
@@ -367,6 +369,12 @@ private struct UnpackedExtensionRow: View {
           Button(action: reload) {
             Label(SettingsL10n.string("Reload"), systemImage: "arrow.clockwise")
           }
+          .disabled(!developerMode)
+          .help(
+            developerMode
+              ? SettingsL10n.string("Reload")
+              : SettingsL10n.string("Turn on Developer mode to load an unpacked extension.")
+          )
           .accessibilityIdentifier("settings.extensions.unpacked.reload.\(item.id)")
           Button {
             openFolder(folderURL)

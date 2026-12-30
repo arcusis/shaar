@@ -415,6 +415,14 @@ struct SettingsPagesTests {
 
     page.press(try #require(page.element("settings.extensions.unpacked.remove.\(unpackedID)")))
     #expect(runtime.uninstalledIDs.isEmpty, "Remove must ask for confirmation before uninstalling")
+
+    model.setDeveloperMode(false)
+    #expect(
+      await settles(page) {
+        page.element("settings.extensions.unpacked.reload.\(unpackedID)")?.isEnabled == false
+      })
+    #expect(page.element("settings.extensions.unpacked.open.\(unpackedID)")?.isEnabled == true)
+    #expect(page.element("settings.extensions.unpacked.remove.\(unpackedID)")?.isEnabled == true)
   }
 
   @Test func theRulesOnThePageAreTheRulesOfTheBrowser() throws {

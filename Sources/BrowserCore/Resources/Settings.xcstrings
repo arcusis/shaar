@@ -2942,7 +2942,18 @@
           }
         }
       }
-    }
+    },
+    "%lld ports": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%lld ports"}}, "he": {"stringUnit": {"state": "translated", "value": "%lld פורטים"}}}},
+    "Automatically turn on Dev Mode for local pages": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Automatically turn on Dev Mode for local pages"}}, "he": {"stringUnit": {"state": "translated", "value": "הפעלת מצב פיתוח אוטומטית עבור דפים מקומיים"}}}},
+    "Detected hosts and ports": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Detected hosts and ports"}}, "he": {"stringUnit": {"state": "translated", "value": "מארחים ופורטים שמזוהים"}}}},
+    "Show Dev Mode in the toolbar automatically when you open a local dev server.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Show Dev Mode in the toolbar automatically when you open a local dev server."}}, "he": {"stringUnit": {"state": "translated", "value": "מציג את מצב הפיתוח בסרגל הכלים אוטומטית בעת פתיחת שרת פיתוח מקומי."}}}},
+    "Source editor & project folders": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Source editor & project folders"}}, "he": {"stringUnit": {"state": "translated", "value": "עורך קוד ותיקיות פרויקטים"}}}},
+    "Shaar opens files from these folders in your editor without asking.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Shaar opens files from these folders in your editor without asking."}}, "he": {"stringUnit": {"state": "translated", "value": "קבצים מהתיקיות האלה נפתחים בעורך שלכם בלי לשאול."}}}},
+    "Website simulations": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Website simulations"}}, "he": {"stringUnit": {"state": "translated", "value": "הדמיות לאתרים"}}}},
+    "Override device, network, place, or language for one website until you reset it.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Override device, network, place, or language for one website until you reset it."}}, "he": {"stringUnit": {"state": "translated", "value": "עוקף מכשיר, רשת, מיקום או שפה עבור אתר אחד עד לאיפוס."}}}},
+    "Extension developer mode": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Extension developer mode"}}, "he": {"stringUnit": {"state": "translated", "value": "מצב מפתח לתוספים"}}}},
+    "No unpacked extensions loaded": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No unpacked extensions loaded"}}, "he": {"stringUnit": {"state": "translated", "value": "לא נטענו תוספים לא ארוזים"}}}},
+    "Load, reload, and open folders for local Manifest V3 extensions.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Load, reload, and open folders for local Manifest V3 extensions."}}, "he": {"stringUnit": {"state": "translated", "value": "טעינה, רענון ופתיחת תיקיות עבור תוספי Manifest V3 מקומיים."}}}}
   },
   "version": "1.0"
 }

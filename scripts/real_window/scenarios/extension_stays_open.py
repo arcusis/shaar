@@ -27,14 +27,13 @@ from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.extensions import extension_list, press_either
 from scenarios.extensions_settings_pictures import (
-    accept_unpacked_consent,
+    bring_settings_front,
     enable_developer_mode,
-    open_add_menu,
+    load_unpacked_folders,
 )
 from scenarios.profiles import SECOND_PROFILE, SECOND_SPACE, create_profile, create_space, switch_space
 from scenarios.session import (Steps, close_settings, find, nodes, open_settings, press,
                                press_in_settings, text_of)
-from steps import go_to, wait_for_new_window
 
 
 VAULT_NAME = "Vault Stand-In"
@@ -146,24 +145,13 @@ def find_in_area(area: dict | None, role: str, label: str | None = None) -> dict
 def load_unpacked(steps: Steps, folder: Path, name: str) -> bool:
     browser = steps.browser
     open_settings(browser, "extensions")
+    bring_settings_front(browser)
     enable_developer_mode(browser)
-    open_add_menu(browser)
-    load_item = find(browser, "Load unpacked…", "AXMenuItem", timeout=5)
-    if not load_item:
-        browser.desktop.key("escape")
-        steps.check(f"Load unpacked menu item available for {name}", False,
-                    "Load unpacked… menu item not found after enabling Developer mode")
-        close_settings(browser)
-        return False
-    before_count = len(browser.windows())
-    wait_for_new_window(steps, lambda item=load_item: browser.desktop.click(*center(item["frame"])))
-    go_to(steps, folder)
-    time.sleep(0.25)
-    steps.desktop.key("return")
-    wait_until(lambda: len(browser.windows()) <= before_count, 10, 0.2)
-    accept_unpacked_consent(browser)
-    time.sleep(1.5)
+    load_unpacked_folders(steps, [folder])
+    wait_until(lambda: find(browser, name, timeout=0) is not None, 15, 0.3)
     close_settings(browser)
+    browser.bring_to_front()
+    time.sleep(0.5)
     extension_list(steps)
     listed = find(browser, name, timeout=10)
     extension_list(steps)
@@ -300,6 +288,10 @@ def run_activetab_checks(steps: Steps) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
+    # Boot the Chromium profile first so Developer mode & Load unpacked succeed.
+    browser.open("/darkened.html?name=seed", "seed")
+    time.sleep(2.0)
+
     with tempfile.TemporaryDirectory(prefix="shaar-4593-") as tmp:
         root = Path(tmp)
         vault_dir = write_vault_extension(root)

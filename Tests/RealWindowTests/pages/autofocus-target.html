@@ -12,4 +12,9 @@
 <input id="auto" type="text" autofocus autocomplete="off" aria-label="Auto input">
 <a id="go-scroll" href="/autofocus-scroll.html?name=scroll-target">Open scrollable page</a>
 <script src="/report.js"></script>
+<script>
+  document.getElementById("auto").addEventListener("input", event => {
+    report("typed", { value: event.target.value });
+  });
+</script>
 </html>

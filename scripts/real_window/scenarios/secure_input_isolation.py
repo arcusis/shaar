@@ -260,26 +260,28 @@ def link_navigation_restores_autofocus_and_space_scroll(case: Case) -> None:
     """Following a link restores keyboard to the new document so autofocus typing and Space scroll work without clicking."""
     case.browser.open("/autofocus-link.html?name=link-start", "link-start", "l")
     case.browser.bring_to_front()
-    tool = AgentTool(case.browser)
-    tab = tool.tab("link-start")
     started = case.browser.click_page("link-start", "go-auto")
     case.check("control: autofocus target committed", bool(case.site.wait("auto-target", "load", since=started, timeout=10)))
     time.sleep(0.4)
     case.desktop.type("after-link")
-    got = wait_until(
-        lambda: (v if (v := tool.value(tab, "document.getElementById(\x27auto\x27).value")) == "after-link" else None),
+    typed = wait_until(
+        lambda: next((e["data"]["value"] for e in reversed(case.site.events("auto-target", "typed"))
+                      if e["data"].get("value") == "after-link"), None),
         5, 0.1,
-    ) or tool.value(tab, "document.getElementById(\x27auto\x27).value")
-    case.check("typing into autofocus input works after link navigation without clicking", got == "after-link", got)
+    )
+    case.check("typing into autofocus input works after link navigation without clicking",
+               typed == "after-link", case.site.events("auto-target", "typed"))
 
     scroll_started = case.browser.click_page("auto-target", "go-scroll")
     case.check("control: scrollable target committed",
                bool(case.site.wait("scroll-target", "load", since=scroll_started, timeout=10)))
     time.sleep(0.4)
+    space_started = time.monotonic()
     case.desktop.key("space")
-    scrolled = wait_until(lambda: (tool.value(tab, "window.scrollY") or 0) > 0, 5, 0.1)
-    case.check("Space scrolls the new document after link navigation without clicking", scrolled,
-               tool.value(tab, "window.scrollY"))
+    scrolled = case.site.wait("scroll-target", "scrolled", since=space_started, timeout=5)
+    scroll_y = (scrolled or {}).get("data", {}).get("y", 0)
+    case.check("Space scrolls the new document after link navigation without clicking",
+               scroll_y > 0, scrolled)
 
 
 def background_window_agent_does_not_disturb_window_a_typing(case: Case) -> None:

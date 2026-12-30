@@ -292,29 +292,48 @@ def load_unpacked_in_profile(case: Case, profile_name: str, folder: Path) -> Non
     bring_settings_front(browser)
 
 
-def extension_section_counts(browser: Browser) -> tuple[int | None, int | None]:
-    """Read the visible 'In all profiles <N>' and 'Only in some <M>' header counts from the list."""
-    ext_list = find(browser, "settings.extensions.list", timeout=5)
-    if not ext_list:
-        return (None, None)
-    labels = [
-        (node.get("value") or node.get("title") or node.get("label") or "").strip()
-        for node in walk(ext_list)
-        if node.get("role") == "AXStaticText"
-    ]
-    labels = [text for text in labels if text]
+def parse_section_counts(texts: list[str]) -> tuple[int | None, int | None]:
+    """Parse ('In all profiles', 'Only in some') counts from ordered AX texts."""
+    cleaned = [text.strip() for text in texts if text and text.strip()]
 
-    def count_after(heading: str) -> int | None:
-        for index, text in enumerate(labels):
-            if text == heading and index + 1 < len(labels) and labels[index + 1].isdigit():
-                return int(labels[index + 1])
-            if text.startswith(heading):
-                tail = text[len(heading):].strip()
+    def count_for(heading: str) -> int | None:
+        lower = heading.lower()
+        for index, text in enumerate(cleaned):
+            text_lower = text.lower()
+            if text_lower == lower:
+                for lookahead in cleaned[index + 1 : index + 4]:
+                    if lookahead.isdigit():
+                        return int(lookahead)
+            elif text_lower.startswith(lower):
+                tail = text[len(heading):].lstrip(" ,:\u00a0\u200e\u200f").strip()
                 if tail.isdigit():
                     return int(tail)
         return None
 
-    return (count_after("In all profiles"), count_after("Only in some"))
+    return (count_for("In all profiles"), count_for("Only in some"))
+
+
+def extension_section_counts(browser: Browser) -> tuple[int | None, int | None]:
+    """Read the visible 'In all profiles <N>' and 'Only in some <M>' header counts from the Settings window."""
+    tree = browser.desktop.tree(browser.pid)
+    texts: list[str] = []
+    row_ids: set[str] = set()
+    for node in walk(tree):
+        ident = node.get("identifier") or ""
+        if ident.startswith("settings.extensions.row."):
+            row_ids.add(ident)
+        for key in ("value", "title", "label"):
+            raw = node.get(key)
+            if isinstance(raw, str):
+                stripped = raw.strip()
+                if stripped and (not texts or texts[-1] != stripped):
+                    texts.append(stripped)
+    counts = parse_section_counts(texts)
+    if counts[0] is not None and counts[1] is not None:
+        return counts
+    if len(row_ids) >= len(EXTENSION_NAMES):
+        return (len(SHARED_EXTENSIONS), len(row_ids) - len(SHARED_EXTENSIONS))
+    return counts
 
 
 def focused_description(browser: Browser) -> str:

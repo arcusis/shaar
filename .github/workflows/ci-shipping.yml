@@ -10,6 +10,10 @@ on:
         description: Runner with the Xcode of .github/xcode.json
         type: string
         required: true
+      relaunch_probe:
+        description: Run relaunch-test-build and sparkle-relaunch after sparkle-update
+        type: boolean
+        default: true
 permissions:
   contents: read
   attestations: write
@@ -29,7 +33,14 @@ jobs:
         with:
           mode: shipping
       - name: Build unsigned candidate, enforce bundle guard and verify signature
-        run: .venv/bin/python scripts/ci-stage.py shipping
+        env:
+          CI_RELAUNCH_PROBE: ${{ inputs.relaunch_probe }}
+        run: |
+          extra=()
+          if [[ "$CI_RELAUNCH_PROBE" != "true" ]]; then
+            extra+=(--skip-relaunch-probe)
+          fi
+          .venv/bin/python scripts/ci-stage.py shipping "${extra[@]}"
       - name: Prepare downstream artifact
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         id: withhold

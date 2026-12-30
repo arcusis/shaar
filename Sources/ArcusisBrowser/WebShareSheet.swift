@@ -106,6 +106,7 @@ struct WebShareSheetContent: View {
 final class WebShareAnchor {
   weak var view: NSView?
   var picker: WebShareSystemPicker?
+  var openPanel: (() -> Void)?
   let presentationGate = WebSharePresentationGate()
 
   func cancel() {

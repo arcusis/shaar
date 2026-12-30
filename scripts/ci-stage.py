@@ -21,13 +21,14 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ci_crash_reports import CrashReportCollector
+from ci_retry import record_retry
 from ci_scale import SIDEBAR_TABS, report_benchmarks
 from ci_support import (
     ISOLATED_FOCUS_TEST, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER, SERIAL_TIMING_TESTS,
     STALLED_STATUS, TEXT_READING_FILTER, TEXT_READING_TESTS, Commands, ROOT, output_file, started_processes,
 )
 from ci_engine import (
-    BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes, shard_runners,
+    BUNDLE_NAME, archive_bundle, engine_shards, private_shards, restore_bundle, shard_modes, shard_runners,
     validate_bundle_archive,
 )
 from engine_probe_runners import RUNNERS_BY_NAME, parse_runner_names
@@ -93,14 +94,29 @@ def run_swift_tests(checks: Commands, name: str, arguments: list[str], *, cwd: P
         report.unlink(missing_ok=True)
     started = time.time()
     env = {**(os.environ if env is None else env), **PRINT_AT_ONCE}
+
+    def run(attempt: str) -> int:
+        return checks.run(attempt, arguments, cwd=cwd, env=env, stall_seconds=SWIFT_TEST_STALL_SECONDS,
+                          on_stall=lambda process: sample_stalled_tests(checks.directory, process))
+
     with registered_sidebar_type():
-        status = checks.run(name, arguments, cwd=cwd, env=env, stall_seconds=SWIFT_TEST_STALL_SECONDS,
-                            on_stall=lambda process: sample_stalled_tests(checks.directory, process))
-    if status and "unexpected signal code" in (checks.directory / f"{name}.log").read_text():
-        save_swift_test_crash_reports(checks.directory, name, started)
+        status = run(name)
+        attempt = name
+        # Only a silent runner startup can be retried. Any test output, including a
+        # partial run, could carry a failure. Exit code 124 by itself is insufficient.
+        watchdog = f"No output for {SWIFT_TEST_STALL_SECONDS:g} seconds; stopping {name}.\n"
+        if (status == STALLED_STATUS and (checks.directory / f"{name}.log").read_text() == watchdog
+                and not any(checks.directory.glob("swift*.xml"))):
+            checks.results.pop()
+            attempt = f"{name}-again"
+            status = run(attempt)
+    log = checks.directory / f"{attempt}.log"
+    if status and "unexpected signal code" in log.read_text():
+        save_swift_test_crash_reports(checks.directory, attempt, started)
     reports = checks.run("test-reports", [sys.executable, str(ROOT / "scripts/ci-swift-reports.py"),
-                        "--log", str(checks.directory / f"{name}.log"),
-                        "--directory", str(checks.directory)])
+                        "--log", str(log), "--directory", str(checks.directory)])
+    if attempt != name:
+        record_retry(checks.directory, name, "Swift runner startup timeout", not (status or reports))
     return int(bool(status or reports))
 
 
@@ -120,7 +136,9 @@ def build_swift_tests(checks: Commands, name: str, options: list[str], *, cwd: P
     # The second build decides. The log and the sample of the first one stay in the evidence.
     checks.results.pop()
     print(f"::warning title=The Swift build stood still::{name} was stopped and started once more.", flush=True)
-    return build(f"{name}-again")
+    status = build(f"{name}-again")
+    record_retry(checks.directory, name, "Swift build stalled", status == 0)
+    return status
 
 
 def sample_stalled_tests(directory: Path, process: subprocess.Popen) -> None:
@@ -186,6 +204,25 @@ def swift_test_passes(serial_timing_tests: tuple[str, ...] = SERIAL_TIMING_TESTS
 
 TEST_PASSES = swift_test_passes()
 
+# Partition discovered cases across three Macs by measured test duration using
+# disjoint regex slices and their exact complement so new suites (including free
+# functions and new modules) can never fall between shards.
+UNIT_SHARDS = ("1", "2", "3")
+UNIT_FILTER_1 = r"^BrowserAppTests[./][A-H]"
+UNIT_FILTER_2 = r"^BrowserAppTests[./][I-R]"
+UNIT_FILTER_1_OR_2 = r"^BrowserAppTests[./][A-R]"
+
+
+def unit_passes(shard: str) -> tuple[SwiftPass, ...]:
+    main, focus, timing = TEST_PASSES
+    if shard == "1":
+        return main._replace(selection=[*main.selection, "--filter", UNIT_FILTER_1]), focus
+    if shard == "2":
+        return main._replace(selection=[*main.selection, "--filter", UNIT_FILTER_2]), timing
+    if shard == "3":
+        return (main._replace(selection=[*main.selection, "--skip", UNIT_FILTER_1_OR_2]),)
+    raise ValueError(f"Unknown unit shard: {shard}")
+
 
 def manifest_test_targets(root: Path) -> tuple[str, ...]:
     """Read `.testTarget(name: ...)` declarations from `Package.swift` for coverage export."""
@@ -206,6 +243,7 @@ def test_commands(
     scratch: str = ".build",
     split_targets: tuple[str, ...] = SPLIT_TEST_TARGETS,
     serial_timing_tests: tuple[str, ...] = SERIAL_TIMING_TESTS,
+    shard: str = "all",
 ) -> int:
     flags = ["--scratch-path", scratch, "--jobs", SWIFT_JOBS, "--force-resolved-versions", "--enable-code-coverage",
              *ATOMIC_COVERAGE_COUNTERS]
@@ -214,7 +252,7 @@ def test_commands(
         return 1
     coverage_path = prepare_coverage(cwd, scratch)
     earlier_profiles = []
-    passes = swift_test_passes(serial_timing_tests)
+    passes = swift_test_passes(serial_timing_tests) if shard == "all" else unit_passes(shard)
     for test_pass in passes:
         command = ["swift", "test", "--skip-build", *flags, *test_pass.selection, *xunit]
         env = {**os.environ, **dict(test_pass.environment)} if test_pass.environment else None
@@ -224,11 +262,14 @@ def test_commands(
         if test_pass.expected_cases:
             require_exact_test_cases(checks.directory, test_pass.expected_cases)
         preserve_test_reports(checks.directory, test_pass.report_prefix)
-        if test_pass is not passes[-1]:
+        if shard != "all" or test_pass is not passes[-1]:
             earlier_profiles.append(checks.directory / f"{test_pass.name}.profdata")
             shutil.copyfile(coverage_path.parent / "default.profdata", earlier_profiles[-1])
-    merge_test_coverage(coverage_path, *earlier_profiles, split_targets=split_targets)
-    shutil.copyfile(coverage_path, checks.directory / "coverage.json")
+    if shard == "all":
+        merge_test_coverage(coverage_path, *earlier_profiles, split_targets=split_targets)
+        shutil.copyfile(coverage_path, checks.directory / "coverage.json")
+    else:
+        stage_unit_profiles(checks.directory, shard, coverage_executables(coverage_path.parent.parent))
     return checks.run("resolved-pins", ["git", "diff", "--exit-code", "--", "Package.resolved"])
 
 
@@ -264,17 +305,60 @@ def merge_test_coverage(
     *earlier_profiles: Path,
     split_targets: tuple[str, ...] = SPLIT_TEST_TARGETS,
 ) -> None:
-    second_profile = coverage_path.parent / "default.profdata"
+    products = coverage_executables(coverage_path.parent.parent, split_targets=split_targets)
+    export_coverage(coverage_path, [*earlier_profiles, coverage_path.parent / "default.profdata"], products)
+
+
+def export_coverage(coverage_path: Path, profiles: list[Path], products: list[Path]) -> None:
     merged_profile = coverage_path.parent / "combined.profdata"
-    executable, *additional = coverage_executables(
-        coverage_path.parent.parent, split_targets=split_targets
-    )
+    executable, *additional = products
     objects = [argument for path in additional for argument in ("-object", str(path))]
     subprocess.run(["xcrun", "llvm-profdata", "merge", "-sparse",
-                    *map(str, earlier_profiles), str(second_profile), "-o", str(merged_profile)], check=True)
+                    *map(str, profiles), "-o", str(merged_profile)], check=True)
     with coverage_path.open("w") as output:
         subprocess.run(["xcrun", "llvm-cov", "export", "-summary-only", "-instr-profile", str(merged_profile),
                         str(executable), *objects], stdout=output, check=True)
+
+
+def unit_metadata(shard: str, products: list[str]) -> dict:
+    return dict(revision=os.environ["GITHUB_SHA"], toolchain=os.environ["CI_TOOLCHAIN_ID"],
+                source=str(ROOT), shard=shard, products=products,
+                passes=[item.name for item in unit_passes(shard)])
+
+
+def stage_unit_profiles(directory: Path, shard: str, products: list[Path]) -> None:
+    transfer = directory / "profiles"
+    transfer.mkdir()
+    for item in unit_passes(shard):
+        profile = directory / f"{item.name}.profdata"
+        shutil.copyfile(profile, transfer / profile.name)
+    if shard == "1":
+        # Extract LLVM's coverage sections only. The merge runner never executes
+        # downloaded binaries and needs no compiler objects or SwiftPM checkout.
+        for product in products:
+            subprocess.run(["xcrun", "llvm-cov", "convert-for-testing", str(product),
+                            "-o", str(transfer / f"{product.name}.covmap")], check=True)
+    metadata = unit_metadata(shard, [product.name for product in products])
+    (transfer / "metadata.json").write_text(json.dumps(metadata))
+
+
+def merge_unit_profiles(directory: Path) -> None:
+    shards = directory / "shards"
+    first = load_coverage_metadata(shards / "1/metadata.json", "shard 1")
+    products = first.get("products")
+    if products not in (list(SPLIT_TEST_TARGETS), ["ArcusisBrowserPackageTests"]):
+        raise ValueError("Incomplete set of coverage products")
+    profiles = []
+    for shard in UNIT_SHARDS:
+        metadata = load_coverage_metadata(shards / shard / "metadata.json", f"shard {shard}")
+        if metadata != unit_metadata(shard, products):
+            raise ValueError(f"Coverage metadata mismatch for shard {shard}")
+        profiles.extend(shards / shard / f"{item.name}.profdata" for item in unit_passes(shard))
+    maps = [shards / "1" / f"{name}.covmap" for name in products]
+    for path in profiles + maps:
+        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"Missing or invalid coverage input: {path.name}")
+    export_coverage(directory / "coverage.json", profiles, maps)
 
 
 def build_base_coverage(checks: Commands) -> None:
@@ -387,14 +471,30 @@ def run_basic_browsing(checks: Commands, *, reuse_local: bool = False) -> None:
 def run_probe_iterations(checks: Commands, mode: str, iterations: range) -> None:
     environment = dict(os.environ, SHAAR_PROBE_TIMEOUT_SCALE="3", ARCUSIS_PRIVATE_WINDOW_CI="1")
     for iteration in iterations:
-        flags = [] if mode == "baseline" else [f"--{mode}"]
+        if mode == "baseline":
+            flags = []
+        elif mode == "private-window":
+            flags = ["--private-window", "--private-only"]
+        elif mode == "private-window-combined":
+            flags = ["--private-window"]
+        else:
+            flags = [f"--{mode}"]
+        is_private = mode in {"private-window", "private-window-combined"}
         proof = ROOT / "build/private-window-evidence"
-        if mode == "private-window" and proof.exists():
+        if is_private and proof.exists():
             shutil.rmtree(proof)
-        # Every iteration is evaluated. A later pass never erases an earlier failure.
-        checks.run(f"{mode}-{iteration}", [sys.executable, "scripts/engine_fixture.py", *flags], env=environment)
-        if mode == "private-window" and proof.is_dir():
-            shutil.copytree(proof, checks.directory / f"private-window-{iteration}")
+        # Only the normal Find setup inside the fixture may retry, never a probe iteration.
+        name = f"{mode}-{iteration}"
+        checks.run(name, [sys.executable, "scripts/engine_fixture.py", *flags],
+                   env=dict(environment, SHAAR_RETRY_DIRECTORY=str(checks.directory), SHAAR_RETRY_PROBE=name))
+        if is_private and proof.is_dir():
+            shutil.copytree(proof, checks.directory / f"{mode}-{iteration}")
+
+
+def publish_engine_shards(iterations: int) -> None:
+    with output_file(Path(os.environ["GITHUB_OUTPUT"])).open("a") as output:
+        output.write(f"shards={json.dumps(engine_shards(iterations))}\n")
+        output.write(f"private_shards={json.dumps(private_shards(iterations))}\n")
 
 
 def build_engine_bundle(checks: Commands, iterations: int) -> None:
@@ -413,8 +513,7 @@ def build_engine_bundle(checks: Commands, iterations: int) -> None:
                 "status": 0,
                 "seconds": 0.0,
             })
-            with output_file(Path(os.environ["GITHUB_OUTPUT"])).open("a") as output:
-                output.write(f"shards={json.dumps(engine_shards(iterations))}\n")
+            publish_engine_shards(iterations)
             checks.results.append(dict(name="cached-verification-bundle", command=[],
                                         status=0, seconds=0.0))
             print("Reusing integrity-checked verification bundle for this exact source tree")
@@ -422,8 +521,7 @@ def build_engine_bundle(checks: Commands, iterations: int) -> None:
     if checks.run("verification-build", ["bash", "scripts/bundle-app.sh", "--with-engine", "--verification"]):
         return
     archive_bundle(ROOT, checks.directory)
-    with output_file(Path(os.environ["GITHUB_OUTPUT"])).open("a") as output:
-        output.write(f"shards={json.dumps(engine_shards(iterations))}\n")
+    publish_engine_shards(iterations)
 
 
 def run_probe_runner(checks: Commands, name: str) -> None:
@@ -433,10 +531,15 @@ def run_probe_runner(checks: Commands, name: str) -> None:
     checks.run(f"runner-{name}", command)
 
 
-def run_engine_shard(checks: Commands, shard: str, iterations: int, runners: list[str] | None = None) -> None:
+def run_engine_shard(
+    checks: Commands, shard: str, iterations: int, runners: list[str] | None = None,
+    *, include_combined_private: bool = False,
+) -> None:
     require_hosted_mac()
-    modes = shard_modes(shard, iterations)
-    assigned_runners = shard_runners(shard, iterations, runners or [])
+    modes = shard_modes(shard, iterations, include_combined_private=include_combined_private)
+    assigned_runners = shard_runners(
+        shard, iterations, runners or [], include_combined_private=include_combined_private
+    )
     restore_bundle(ROOT, ROOT / "build/ci/engine-build")
     if checks.run("verification-signature", ["codesign", "--verify", "--deep", "--strict", "--verbose=2",
                                             f"build/{BUNDLE_NAME}"]):
@@ -649,18 +752,23 @@ def main() -> int:
     signal.signal(signal.SIGTERM, exit_on_terminate)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=(
-        "unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build",
+        "swift-compile", "unit", "coverage-merge", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build",
         "engine-shard", "basic-browsing", "debug-tests", "visual", "text", "localization",
         "localization-captures", "shaar-engine-simulation", "shipping", "appstore", "sanitize",
         "scale-benchmark", "dead-code"))
     parser.add_argument("--reuse-local-bundle", dest="reuse_local", action="store_true")
-    parser.add_argument("--shard", choices=engine_shards(10), default="baseline-1")
+    parser.add_argument("--shard", choices=engine_shards(10) + private_shards(10), default="engine-1")
+    parser.add_argument("--unit-shard", choices=("all", *UNIT_SHARDS), default="all")
     parser.add_argument("--visual-shard", choices=("all", *VISUAL_SHARDS), default="all")
     parser.add_argument("--mode", choices=("all", *ENGINE_MODES), default="all")
     parser.add_argument("--iterations", type=int, choices=range(1, 11), default=1)
     parser.add_argument("--runners", type=parse_runner_names, default=[],
                         help="comma separated standalone probe runners selected by changed paths")
+    parser.add_argument("--include-combined-private", action="store_true",
+                        help="Also schedule the combined private-plus-general probe (nightly)")
     parser.add_argument("--sanitizer", choices=("address", "thread"), default="address")
+    parser.add_argument("--skip-relaunch-probe", action="store_true",
+                        help="Skip relaunch-test-build and sparkle-relaunch while keeping sparkle-update")
     options = parser.parse_args()
     suffix = f"-{options.mode}" if options.stage == "engine" and options.mode != "all" else ""
     if options.stage == "engine-shard":
@@ -668,10 +776,15 @@ def main() -> int:
     if options.stage == "visual" and options.visual_shard != "all":
         suffix = f"-{options.visual_shard}"
     suffix += f"-{options.sanitizer}" if options.stage == "sanitize" else ""
+    if options.stage == "coverage-merge":
+        merge_unit_profiles(ROOT / "build/ci/unit")
+        return 0
     checks = Commands(options.stage + suffix)
     try:
-        if options.stage == "unit":
-            if not test_commands(checks):
+        if options.stage == "swift-compile":
+            build_debug_tests(checks, "build")
+        elif options.stage == "unit":
+            if not test_commands(checks, shard=options.unit_shard) and options.unit_shard in ("all", "3"):
                 checks.run("sidebar-dnd-restart", [sys.executable, "scripts/sidebar-dnd-probe.py",
                            "--skip-build", "--enable-code-coverage"])
         elif options.stage == "abi-contract":
@@ -685,7 +798,10 @@ def main() -> int:
         elif options.stage == "engine-build":
             build_engine_bundle(checks, options.iterations)
         elif options.stage == "engine-shard":
-            run_engine_shard(checks, options.shard, options.iterations, options.runners)
+            run_engine_shard(
+                checks, options.shard, options.iterations, options.runners,
+                include_combined_private=options.include_combined_private,
+            )
         elif options.stage == "basic-browsing":
             run_basic_browsing(checks, reuse_local=getattr(options, "reuse_local", False))
         elif options.stage == "debug-tests":
@@ -720,8 +836,9 @@ def main() -> int:
                     # included (#3917). The budget keeps the 40-minute shipping job safe. See
                     # Notebook/Verification/Sparkle_Relaunch_Probe.md. Its test app is built last, when the
                     # candidate is already archived.
-                    if not checks.run("relaunch-test-build",
-                                      ["bash", "scripts/build-relaunch-test-app.sh"]):
+                    if not options.skip_relaunch_probe and not checks.run(
+                        "relaunch-test-build", ["bash", "scripts/build-relaunch-test-app.sh"]
+                    ):
                         checks.run("sparkle-relaunch", [
                             sys.executable, "scripts/probe-sparkle-relaunch.py",
                             "--evidence", str(checks.directory / "sparkle-relaunch"),

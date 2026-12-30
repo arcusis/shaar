@@ -1061,6 +1061,12 @@ final class EngineProbe {
         checks += try await privateProbe.run()
         try expect(
           store.session == before, "private fixture leaves normal model and selection unchanged")
+        if privateWindowOnlySuite {
+          try await waitForSessionToSettle()
+          localFixturesPassed = true
+          finish(error: nil)
+          return
+        }
       }
       if ProcessInfo.processInfo.environment["SHAAR_NATIVE_WINDOW_ONLY"] == "1" {
         checks += try await runNativeWindowOnlyProbe()
@@ -1758,6 +1764,10 @@ final class EngineProbe {
     return privateWindowMode ? 210 : 255
   }
 
+  private var privateWindowOnlySuite: Bool {
+    ProcessInfo.processInfo.environment["SHAAR_PRIVATE_WINDOW_ONLY"] == "1"
+  }
+
   private var probeMode: String {
     if storePageOnlyMode { return "web-store-page-only" }
     if libraryOnlyMode { return "library-only" }
@@ -1860,6 +1870,8 @@ final class EngineProbe {
       "externalAppConsentProbe": externalAppConsentMode,
       "externalAppConsentRunID": externalAppEvidence?.runID as Any? ?? NSNull(),
       "privateWindowOnly": privateWindowMode,
+      "privateWindowSuite": privateWindowMode
+        ? (privateWindowOnlySuite ? "private-only" : "combined") : NSNull(),
       "privateMultiTabOnly": privateMultiTabMode,
       "quitExitOnly": quitExitMode,
       "quitPendingNavigation": quitPendingNavigation,

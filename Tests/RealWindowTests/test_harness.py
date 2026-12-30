@@ -278,11 +278,12 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(shared):
                 self.assertEqual(select_runs.scenarios_for([*paths, f"Tests/RealWindowTests/{shared}"], {"downloads"}), [])
 
-    def test_unit_tests_alone_do_not_start_the_workflow(self):
-        """No chosen scenario means all of them, so the run must not begin."""
+    def test_only_manual_and_nightly_runs_start_the_window_workflow(self):
         workflow = (ROOT / ".github/workflows/real-window.yml").read_text(encoding="utf-8")
-        filters = workflow.split("    paths:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
-        self.assertTrue(filters.rstrip().endswith("- '!Tests/RealWindowTests/test_*.py'"))
+        triggers = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual([line for line in triggers.splitlines() if line.startswith("  ") and line[2:3].isalpha()],
+                         ["  workflow_dispatch:", "  workflow_call:"])
+        self.assertNotIn("pull_request", workflow)
 
     def test_a_change_to_shared_code_runs_everything(self):
         paths = [self.SCENARIOS + "downloads.py", "scripts/real_window/browser.py"]
@@ -531,6 +532,31 @@ class FirstRunTests(unittest.TestCase):
     def test_a_window_that_ignores_both_clicks_fails(self):
         with self.assertRaises(browser.BrowserError):
             self.skip(3)
+
+
+class LaunchRetryTests(unittest.TestCase):
+    def test_launch_retries_only_a_window_timeout_and_never_runs_a_scenario_twice(self):
+        timeout = browser.WindowLaunchTimeout("no first-run window")
+        for failures, count in (([timeout, None], 2), ([timeout, timeout], 2),
+                                ([browser.BrowserError("private state leaked")], 1)):
+            with (self.subTest(failures=failures), tempfile.TemporaryDirectory() as tmp,
+                  patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(Path(tmp) / "summary"))):
+                app = mock.Mock()
+                app.launch.side_effect = failures
+                if failures[-1] is None:
+                    runner.launch_for_scenario("launch", app, evidence.Evidence(Path(tmp)))
+                else:
+                    with self.assertRaises(browser.BrowserError):
+                        runner.launch_for_scenario("launch", app, evidence.Evidence(Path(tmp)))
+                self.assertEqual(app.launch.call_count, count)
+                self.assertEqual(app.stop.call_count, count - 1)
+                self.assertEqual(app.reset_profile.call_count, count - 1)
+                report = Path(tmp) / "retries.json"
+                self.assertEqual(report.exists(), count == 2)
+                if count == 2:
+                    outcome = "failed twice" if failures[-1] else "flaky"
+                    self.assertEqual(json.loads(report.read_text())[0]["outcome"], outcome)
+                    self.assertIn(outcome, (Path(tmp) / "summary").read_text())
 
 
 class UpdateCheckTests(unittest.TestCase):

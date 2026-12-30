@@ -87,6 +87,7 @@
       guard
         let dialog = inUse.answerDialog(in: tab, accepting: accepts, text: text)
       else { throw AgentError(.invalidRequest, "This tab shows no dialog.") }
+      inUse.recordAgentInput(in: tab)
       inUse.mark(tab, by: request.agent)
       return ["kind": .string(dialog.kind.rawValue), "message": .string(dialog.message)]
     }

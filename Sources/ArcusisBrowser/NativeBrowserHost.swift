@@ -2731,13 +2731,7 @@ final class NativeBrowserHost:
     personInputMonitor = NSEvent.addLocalMonitorForEvents(
       matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
     ) { [weak self] event in
-      #if !SHAAR_APPSTORE
-        if let self, let window = event.window,
-          let context = self.contexts.values.first(where: { $0.window === window })
-        {
-          AgentTabUse.shared.recordPersonInput(in: context.store.session.selectedPage?.tab.id)
-        }
-      #endif
+      self?.recordPersonInput(in: event.window)
       return event
     }
     Self.keyHost = self
@@ -2746,6 +2740,33 @@ final class NativeBrowserHost:
 
   /// The host that gets the keys. The method of the application's class is replaced only once.
   /// `classForCoder` is that class also while something observes the application.
+  /// Every tab visible in `window` (including split-view panes, HTML fullscreen page windows,
+  /// and Mini windows), so a person's click or key clears agent input before selection updates.
+  func visibleTabIDs(in window: NSWindow) -> Set<UUID> {
+    if let context = contexts.values.first(where: { $0.window === window }) {
+      return context.store.visiblePageIDs
+    }
+    if let context = contexts.values.first(where: { $0.htmlFullscreen.pageWindow === window }) {
+      if let tab = context.htmlFullscreen.pageWindowTabID { return [tab] }
+      return context.store.visiblePageIDs
+    }
+    if let mini = miniWindows.values.first(where: {
+      $0.window === window || $0.htmlFullscreen.pageWindow === window
+    }) {
+      return mini.store.visiblePageIDs
+    }
+    return []
+  }
+
+  /// Clears agent input on every tab visible in `window` and always clears the global activation
+  /// guard for any real person click or key in any Shaar window.
+  func recordPersonInput(in window: NSWindow?) {
+    #if !SHAAR_APPSTORE
+      guard let window else { return }
+      AgentTabUse.shared.recordPersonInput(in: visibleTabIDs(in: window))
+    #endif
+  }
+
   private static weak var keyHost: NativeBrowserHost?
   private static let handleKeysBeforeAppKit: Void = ARCHandleKeysBeforeAppKit(NSApp.classForCoder) {
     keyHost?.routeFullscreenShortcut($0) == true

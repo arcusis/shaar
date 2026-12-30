@@ -11,6 +11,7 @@
 
 // Chromium lets a page call window.focus() for five seconds after a click.
 static constexpr NSTimeInterval kClickCounts = 5;
+static constexpr NSTimeInterval kAgentInputCounts = 6;
 
 using ActivationIndependenceIMP = bool (*)(id, SEL);
 using NotificationResponseIMP = void (*)(id, SEL, id, id, id);
@@ -27,7 +28,7 @@ static BOOL ShaarOrNotificationIsInFront(void) {
   std::atomic<NSTimeInterval> _leftAt;
   // macOS may report this on a queue of its own.
   std::atomic<NSTimeInterval> _notificationUsedAt;
-  std::atomic<BOOL> _agentInput;
+  std::atomic<NSTimeInterval> _agentInputAt;
 }
 
 - (instancetype)init {
@@ -41,7 +42,7 @@ static BOOL ShaarOrNotificationIsInFront(void) {
     _isInFront = [isInFront copy];
     _leftAt = -INFINITY;
     _notificationUsedAt = -INFINITY;
-    _agentInput = NO;
+    _agentInputAt = -INFINITY;
   }
   return self;
 }
@@ -59,8 +60,12 @@ static BOOL ShaarOrNotificationIsInFront(void) {
   _notificationUsedAt = _clock();
 }
 
-- (void)setAgentInput:(BOOL)isAgent {
-  _agentInput = isAgent;
+- (void)recordAgentInput {
+  _agentInputAt = _clock();
+}
+
+- (void)clearAgentInput {
+  _agentInputAt = -INFINITY;
 }
 
 - (BOOL)hasRecentNotificationClick {
@@ -70,7 +75,7 @@ static BOOL ShaarOrNotificationIsInFront(void) {
 - (BOOL)keepsShaarBehind {
   const NSTimeInterval now = _clock();
   if (now - _notificationUsedAt < kClickCounts) return NO;
-  if (_agentInput.load()) return !_isInFront();
+  if (now - _agentInputAt < kAgentInputCounts) return !_isInFront();
   if (now - _leftAt >= kClickCounts) return NO;
   return !_isInFront();
 }

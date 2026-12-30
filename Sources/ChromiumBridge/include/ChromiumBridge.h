@@ -783,7 +783,8 @@ FOUNDATION_EXPORT void ARCHandleKeysBeforeAppKit(
 - (void)watchApplicationWithCenter:(NSNotificationCenter *)center;
 - (void)guardWindowClass:(nullable Class)windowClass;
 - (void)watchNotificationDelegateClass:(nullable Class)delegateClass;
-- (void)setAgentInput:(BOOL)isAgent;
+- (void)recordAgentInput;
+- (void)clearAgentInput;
 @end
 
 FOUNDATION_EXPORT ARCActivationGuard *_Nullable ARCShaarActivationGuard(void);

@@ -93,19 +93,27 @@ struct ActivationGuardTests {
     #expect(!NSObject().responds(to: NSSelectorFromString("activationIndependence")))
   }
 
-  @Test func agentInputStaysBehindWithoutTimeLimitUntilPersonReturns() {
+  @Test func agentInputStaysBehindForSixSecondsAndClearsImmediatelyOnPersonInput() {
     leaveShaar()
-    activationGuard.setAgentInput(true)
-    person.time += 600
+    person.time += 10
+    #expect(!activationGuard.keepsShaarBehind)
+    activationGuard.recordAgentInput()
     #expect(activationGuard.keepsShaarBehind)
-    activationGuard.setAgentInput(false)
+    person.time += 5.9
+    #expect(activationGuard.keepsShaarBehind)
+    person.time += 0.1
+    #expect(!activationGuard.keepsShaarBehind)
+
+    activationGuard.recordAgentInput()
+    #expect(activationGuard.keepsShaarBehind)
+    activationGuard.clearAgentInput()
     #expect(!activationGuard.keepsShaarBehind)
   }
 
   @Test func notificationClickStillComesForwardDuringAgentInput() {
     leaveShaar()
-    activationGuard.setAgentInput(true)
-    person.time += 600
+    person.time += 10
+    activationGuard.recordAgentInput()
     #expect(activationGuard.keepsShaarBehind)
     useNotification()
     #expect(activationGuard.hasRecentNotificationClick)

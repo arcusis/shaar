@@ -333,4 +333,173 @@ extension MenuActionIconsTests {
       #expect(row.actions.map(\.name).contains(title), "Missing VoiceOver action '\(title)'")
     }
   }
+
+  @Test func libraryPanelBookmarkContextMenuCoversFolderAndBookmarkActions() throws {
+    let store = BrowserStore(session: .fresh())
+    let profileID = store.session.selectedSpace.profileID
+    let barID = UUID()
+    let otherID = UUID()
+    let folderID = UUID()
+    let bookmarkID = UUID()
+    let payload: [String: Any] = [
+      "bar": [
+        "id": barID.uuidString,
+        "k": "f",
+        "t": "Bookmarks Bar",
+        "c": [
+          [
+            "id": folderID.uuidString,
+            "k": "f",
+            "t": "Reading",
+            "c": [
+              [
+                "id": bookmarkID.uuidString,
+                "k": "u",
+                "t": "Shaar",
+                "u": "https://shaar.arcusis.com/",
+              ]
+            ],
+          ]
+        ],
+      ],
+      "other": [
+        "id": otherID.uuidString,
+        "k": "f",
+        "t": "Other Bookmarks",
+        "c": [] as [[String: Any]],
+      ],
+    ]
+    store.library.onLoad = { _, _, done in done(.success(payload)) }
+    store.library.refresh(profileID, section: .bookmarks)
+
+    let page = UnseenPage(
+      LibraryPanel(store: store, profileID: profileID, section: .bookmarks),
+      size: NSSize(width: 600, height: 480))
+    defer { page.close() }
+
+    let folderRow = try #require(page.elements.first { $0.text.contains("Reading") })
+    #expect(
+      page.menuTitles(of: folderRow).filter { $0 != "-" } == [
+        PanelsL10n.string("New folder inside…"),
+        PanelsL10n.string("Add bookmark here…"),
+        PanelsL10n.string("Edit…"),
+        PanelsL10n.string("Move to folder"),
+        PanelsL10n.string("Delete…"),
+      ])
+    #expect(page.choose(PanelsL10n.string("New folder inside…"), fromMenuOf: folderRow))
+    #expect(page.choose(PanelsL10n.string("Add bookmark here…"), fromMenuOf: folderRow))
+    #expect(page.choose(PanelsL10n.string("Edit…"), fromMenuOf: folderRow))
+    #expect(
+      page.choose(
+        PanelsL10n.string("Move to folder"), "Other Bookmarks", fromMenuOf: folderRow))
+    #expect(page.choose(PanelsL10n.string("Delete…"), fromMenuOf: folderRow))
+  }
+
+  @Test func historyRowMenuActionsInvokeCallbacks() async throws {
+    let example = try HistoryExample.make(inHebrew: false)
+    let source = HistorySourceFixture()
+    source.visit("https://again.example/", "News", daysAgo: 0)
+    let text = HistoryDateText(
+      calendar: HistorySourceFixture.calendar, today: HistorySourceFixture.day(ago: 0))
+    let model = HistoryPageModel(
+      source: source, profileID: example.store.session.selectedSpace.profileID,
+      calendar: text.calendar, delays: .init(typing: .zero, undo: .seconds(60)),
+      now: { HistorySourceFixture.now })
+    model.open()
+    for _ in 0..<200 where model.pages.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let page = UnseenPage(
+      HistoryPageView(store: example.store, model: model).shellLocalization(),
+      size: NSSize(width: 1200, height: 800))
+    defer { page.close() }
+    let row = try #require(
+      page.elements.first { $0.role == .button && $0.text.contains("again.example") })
+    #expect(page.choose(PanelsL10n.string("Open"), fromMenuOf: row))
+    #expect(page.choose(PanelsL10n.string("Open in New Tab"), fromMenuOf: row))
+    #expect(page.choose(PanelsL10n.string("Copy Link"), fromMenuOf: row))
+    #expect(
+      page.choose(PanelsL10n.format("Show Only %@", .string("again.example")), fromMenuOf: row))
+    #expect(
+      page.choose(
+        PanelsL10n.format("Delete All from %@…", .string("again.example")), fromMenuOf: row))
+    #expect(page.choose(PanelsL10n.string("Delete from History"), fromMenuOf: row))
+  }
+
+  @Test func libraryDownloadsViewCoversRowActionsAndMediaFileActions() async throws {
+    let store = BrowserStore(session: .fresh())
+    let profile = store.session.selectedSpace.profileID
+    let dir = FileManager.default.temporaryDirectory.appending(path: "lib-dl-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appending(path: "photo.png")
+    let bitmap = try #require(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
+        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+        bitsPerPixel: 0))
+    let pngData = try #require(bitmap.representation(using: .png, properties: [:]))
+    try pngData.write(to: file)
+    let model = DownloadsModel(profileDirectory: { _ in dir })
+    model.changed(
+      [
+        "id": UUID().uuidString.lowercased(),
+        "filename": "photo.png",
+        "path": file.path,
+        "url": "https://example.com/photo.png",
+        "state": "finished",
+        "paused": false,
+        "dangerous": false,
+        "offTheRecord": false,
+        "received": 100.0,
+        "total": 100.0,
+        "startTime": 1_800_000_000.0,
+      ],
+      profileID: profile)
+    model.changed(
+      [
+        "id": UUID().uuidString.lowercased(),
+        "filename": "archive.zip",
+        "path": dir.appending(path: "archive.zip").path,
+        "url": "https://example.com/archive.zip",
+        "state": "downloading",
+        "paused": false,
+        "dangerous": false,
+        "offTheRecord": false,
+        "received": 50.0,
+        "total": 100.0,
+        "startTime": 1_800_000_100.0,
+      ],
+      profileID: profile)
+    for _ in 0..<200
+    where model.items(in: profile).count < 2
+      || model.items(in: profile).first(where: { $0.filename == "photo.png" }).flatMap({
+        model.previewURL(id: $0.id, profileID: profile)
+      }) == nil
+    {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+
+    let listPage = UnseenPage(
+      LibraryDownloadsView(store: store, profileID: profile, mediaOnly: false, downloads: model),
+      size: NSSize(width: 520, height: 360))
+    defer { listPage.close() }
+    #expect(listPage.elements.contains { $0.text.contains("photo.png") })
+    #expect(listPage.elements.contains { $0.text.contains("archive.zip") })
+
+    let mediaPage = UnseenPage(
+      LibraryDownloadsView(store: store, profileID: profile, mediaOnly: true, downloads: model),
+      size: NSSize(width: 400, height: 480))
+    defer { mediaPage.close() }
+    let card = try #require(mediaPage.button("photo.png"))
+    #expect(
+      mediaPage.menuTitles(of: card) == [
+        PanelsL10n.string("Quick Look"),
+        PanelsL10n.string("Show in Finder"),
+        PanelsL10n.string("Open"),
+      ])
+    #expect(card.actions.map(\.name).contains(PanelsL10n.string("Quick Look")))
+    #expect(card.actions.map(\.name).contains(PanelsL10n.string("Show in Finder")))
+    #expect(card.actions.map(\.name).contains(PanelsL10n.string("Open")))
+  }
 }

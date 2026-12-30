@@ -48,6 +48,7 @@ public struct SleepingTabFacts: Equatable, Sendable {
 public struct SleepingTabsPolicy: Equatable, Sendable {
   public static let defaultTimeout: TimeInterval = 2 * 60 * 60
   public static let defaultFreezeTimeout: TimeInterval = 5 * 60
+  public static let aggressiveFreezeTimeout: TimeInterval = 60
   public static let memoryPressureLimit = 4
 
   public var enabled: Bool
@@ -126,7 +127,11 @@ public struct SleepingTabsPolicy: Equatable, Sendable {
   public func freezableTabs(
     _ tabs: [SleepingTabFacts], now: Date, freezeTimeout: TimeInterval = defaultFreezeTimeout
   ) -> [UUID] {
-    tabs.filter { !isExempt($0) && now.timeIntervalSince($0.lastActive) >= freezeTimeout }
+    let effectiveTimeout =
+      FeatureSwitches.isEnabled(.aggressiveTabFreeze)
+      ? min(freezeTimeout, Self.aggressiveFreezeTimeout)
+      : freezeTimeout
+    return tabs.filter { !isExempt($0) && now.timeIntervalSince($0.lastActive) >= effectiveTimeout }
       .map(\.id)
   }
 

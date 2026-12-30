@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserCore
 import SwiftUI
 
 struct InspectorAuditView: View {
@@ -12,13 +13,23 @@ struct InspectorAuditView: View {
 
   private let impacts = ["critical", "serious", "moderate", "minor", "unknown"]
 
+  static func auditSummary(
+    violations: Int,
+    elements: Int,
+    language: BrowserLanguage = BrowserLanguage.currentLaunchLanguage
+  ) -> String {
+    let violationsText = InspectorDetailsL10n.plural(
+      "%d violations", count: violations, language: language)
+    let elementsText = InspectorDetailsL10n.plural(
+      "%d elements", count: elements, language: language)
+    return InspectorDetailsL10n.format(
+      "%1$@ · %2$@", language: language,
+      arguments: [.string(violationsText), .string(elementsText)])
+  }
+
   private var summary: String {
     guard let report = model.report else { return InspectorL10n.string("Not run") }
-    return InspectorDetailsL10n.format(
-      "%1$@ violations · %2$@ elements",
-      arguments: [
-        .string(String(report.violations)), .string(String(report.findings.count)),
-      ])
+    return Self.auditSummary(violations: report.violations, elements: report.findings.count)
   }
 
   var body: some View {
@@ -74,14 +85,8 @@ struct InspectorAuditView: View {
           ? InspectorDetailsL10n.string("Lock an element before auditing this selection.")
           : InspectorDetailsL10n.string("Run audit"))
       if let report = model.report {
-        Text(
-          InspectorDetailsL10n.format(
-            "%1$@ violations · %2$@ elements",
-            arguments: [
-              .string(String(report.violations)), .string(String(report.findings.count)),
-            ])
-        )
-        .font(.system(size: 10)).foregroundStyle(.secondary)
+        Text(Self.auditSummary(violations: report.violations, elements: report.findings.count))
+          .font(.system(size: 10)).foregroundStyle(.secondary)
       }
     }
   }

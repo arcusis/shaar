@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import Foundation
 import SwiftUI
 import Testing
@@ -809,5 +810,30 @@ struct CalmerInspectorCoverageTests {
       .assets(truncatedAssets),
       selectionID: selection.id, generation: model.documentGeneration, requireActiveTab: false)
     _ = hostOffscreen(InspectorPanel(model: model), scheme: .light, direction: .leftToRight)
+  }
+
+  @Test func auditSummaryUsesProperSingularDualAndPluralForms() {
+    #expect(
+      InspectorAuditView.auditSummary(violations: 1, elements: 1, language: .english)
+        == "1 violation · 1 element")
+    #expect(
+      InspectorAuditView.auditSummary(violations: 2, elements: 2, language: .english)
+        == "2 violations · 2 elements")
+    #expect(
+      InspectorAuditView.auditSummary(violations: 1, elements: 3, language: .english)
+        == "1 violation · 3 elements")
+    #expect(
+      InspectorAuditView.auditSummary(violations: 0, elements: 0, language: .english)
+        == "0 violations · 0 elements")
+
+    #expect(
+      InspectorAuditView.auditSummary(violations: 1, elements: 1, language: .hebrew)
+        == "\u{2068}הפרה אחת\u{2069} · \u{2068}אלמנט אחד\u{2069}")
+    #expect(
+      InspectorAuditView.auditSummary(violations: 2, elements: 2, language: .hebrew)
+        == "\u{2068}שתי הפרות\u{2069} · \u{2068}שני אלמנטים\u{2069}")
+    #expect(
+      InspectorAuditView.auditSummary(violations: 3, elements: 5, language: .hebrew)
+        == "\u{2068}3 הפרות\u{2069} · \u{2068}5 אלמנטים\u{2069}")
   }
 }

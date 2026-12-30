@@ -288,7 +288,7 @@ def opened_again(case: Case) -> None:
     before = tabs(case.browser)
     quit_app(case)
     case.browser.launch()
-    wait_until(lambda: len(tabs(case.browser)) == len(before), 3.0, 0.2)
+    wait_until(lambda: without_sign(tabs(case.browser)) == without_sign(before), 3.0, 0.2)
     case.look("restarted")
     after = tabs(case.browser)
     case.check("a restart keeps the tabs", without_sign(after) == without_sign(before),

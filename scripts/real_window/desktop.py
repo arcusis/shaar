@@ -456,10 +456,7 @@ class Desktop:
         """
         app = subprocess.Popen([self.helper, "other-app", mode, *map(str, fullscreen_delay)])
         try:
-            if mode == "space" or fullscreen_delay:
-                time.sleep(2)
-            else:
-                wait_until(lambda: bool(self.windows(app.pid)), 2.0, 0.1)
+            time.sleep(2)
             yield app
         finally:
             app.terminate()

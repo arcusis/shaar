@@ -99,7 +99,7 @@ class Browser:
         self.pid = wait_until(self.running, 30)
         if not self.pid or not wait_until(self.window, 60):
             raise BrowserError("The app showed no window")
-        wait_until(self.has_keyboard, 2.0)
+        time.sleep(2)
 
     def quit(self, require_frontmost: bool = True) -> bool:
         if require_frontmost and self.desktop.session()["frontmostPID"] != self.pid:
@@ -250,8 +250,8 @@ class Browser:
                                      if item["id"] not in before and item["layer"] == 0], 10)
         if not opened:
             raise BrowserError(f"{modifiers} and N opened no window")
+        time.sleep(1)
         self.window_id = opened[0]["id"]
-        wait_until(lambda: self.window_is_front(self.window_id), 1.0)
 
     def first_run_closes(self) -> bool:
         place = center(self.control("Skip Setup")["frame"])
@@ -280,7 +280,7 @@ class Browser:
             time.sleep(1)
             if self.element("Skip Setup") and not self.first_run_closes():
                 raise BrowserError("The first-run window did not close")
-        wait_until(lambda: bool(self.element("browser.chrome.address")), 1.0)
+        time.sleep(1)
 
     # Pages
 
@@ -346,7 +346,7 @@ class Browser:
         loaded = self.site.wait(page, "load", since=started, timeout=20 + self.patience)
         if not loaded:
             raise BrowserError(f"{page} did not load")
-        self.site.wait(page, "state", since=loaded["received"], timeout=1.0)
+        time.sleep(1)
         return loaded["state"]
 
     def origin(self, page: str, around: tuple[float, float]) -> tuple[float, float] | None:
@@ -448,7 +448,7 @@ class Browser:
             raise BrowserError("The app has no window")
         frame = window["frame"]
         self.desktop.click(frame["x"] + frame["width"] - 40, frame["y"] + frame["height"] / 2)
-        wait_until(self.has_keyboard, 0.5)
+        time.sleep(0.5)
 
     def close_tab(self) -> None:
         self.desktop.key("w", "cmd")

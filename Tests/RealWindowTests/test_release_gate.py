@@ -339,12 +339,6 @@ class GateTests(unittest.TestCase):
             self.assertEqual(status, 1, output)
             self.assertIn("expected production or release/v0.3.7", output)
 
-    def test_reused_baseline_metadata_is_validated(self):
-        self.result["builds"]["baseline"]["reused_from"] = {"run": 99, "suite_version": "abc123"}
-        self.assertEqual(self.run_gate()[0], 0)
-        self.result["builds"]["baseline"]["reused_from"] = {"run": 99}
-        self.assert_stops("reused baseline is missing source run or suite_version")
-
 
 class CompareTests(unittest.TestCase):
     def compare(self, built, tested=TOOLCHAIN):

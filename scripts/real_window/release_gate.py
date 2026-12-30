@@ -98,11 +98,6 @@ def result_problems(result: dict, run: dict, commit: str) -> list[str]:
         found.append("the SHA-256 of the tested package is not recorded")
     if tested_engine(candidate) is None:
         found.append("nobody knows which engine the tested app has")
-    baseline = result["builds"].get("baseline", {})
-    reused = baseline.get("reused_from")
-    if reused is not None:
-        if not isinstance(reused, dict) or not reused.get("run") or not reused.get("suite_version"):
-            found.append("reused baseline is missing source run or suite_version")
     return found + [f"{name}: {problem}" for name, build in result["builds"].items() for problem in build["problems"]]
 
 

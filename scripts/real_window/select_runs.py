@@ -20,7 +20,6 @@ from pathlib import Path
 import re
 import subprocess
 
-from baseline_cache import BaselineCacheError, cache_key, load_snapshot, suite_version
 from install_build import candidate_metadata, candidate_run
 from toolchain import engine_number, engine_tag
 
@@ -226,7 +225,6 @@ def main() -> None:
     parser.add_argument("--runner", default="")
     parser.add_argument("--release", default="")
     parser.add_argument("--candidate-run", default="")
-    parser.add_argument("--baseline-cache", default="")
     options = parser.parse_args()
     release = options.release == "true"
     if release and (options.scenarios or options.build not in ("", "both")):
@@ -248,20 +246,6 @@ def main() -> None:
     runner = runner_for(options.runner)
     records = json.loads(BUILDS.read_text())
     builds = [options.build] if options.build not in ("", "both") else list(records)
-    baseline_record = records.get("baseline", {})
-    baseline_release = baseline_record.get("release", "unknown")
-    version = suite_version(ROOT, runner, baseline_record)
-    key = cache_key(baseline_release, runner, version)
-    baseline_reused = False
-    if options.baseline_cache and "baseline" in builds and "candidate" in builds:
-        try:
-            load_snapshot(Path(options.baseline_cache), expected_version=version,
-                          expected_release=baseline_release, expected_runner=runner,
-                          expected_shards=[item["name"] for item in shards])
-            builds = [name for name in builds if name != "baseline"]
-            baseline_reused = True
-        except BaselineCacheError as reason:
-            print(f"::notice::Baseline cache not reused: {reason}")
     candidate = (candidate_run(os.environ["GITHUB_REPOSITORY"], records["candidate"], options.candidate_run)
                  if "candidate" in builds else "")
     if candidate and any(path.startswith(APP_SOURCES) for path in changed):
@@ -273,8 +257,6 @@ def main() -> None:
         f"full_run={'true' if full_run else 'false'}",
         f"runner={runner}",
         f"candidate_run={candidate}",
-        f"baseline_cache_key={key}",
-        f"baseline_reused={'true' if baseline_reused else 'false'}",
     ]
     print("\n".join(lines))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

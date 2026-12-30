@@ -23,11 +23,10 @@ from desktop import KEYS, wait_until
 from evidence import Evidence
 from scenarios.close_window_question import QUESTION, STAY, TEXT, has_text, write
 from scenarios.dialogs import PromptCase
-from scenarios.long_sidebar import new_id, start_saved
 from site_server import Site
 from steps import Case, run_cases, with_new_profile
 from tabs import comes_on_screen, open_page
-from two_spaces import add_second, with_two_spaces
+from two_spaces import with_two_spaces
 
 
 SHORT_ROUNDS, MANY = 5, (100, 300)
@@ -49,31 +48,6 @@ def open_pages(site: Site) -> set[str]:
     """The pages that have loaded and have not ended."""
     loaded, ended = site.latest("load"), site.latest("pagehide")
     return {page for page, when in loaded.items() if ended.get(page, 0) < when}
-
-
-def with_open_tabs(session: dict, origin: str, count: int, kind: str = TITLED,
-                   two_spaces: bool = False) -> dict:
-    """A saved session with `count` tabs marked keepAlive so Shaar loads them all at launch."""
-    if two_spaces:
-        session = add_second(session)
-    space = next(item for item in session["spaces"] if item["id"] == session["selectedSpaceID"])
-    template = space["tabs"][0]
-    tabs = [
-        {**template, "id": new_id(), "title": f"Page open-{number}",
-         "url": f"{origin}{kind}name=open-{number}", "keepAlive": True}
-        for number in range(count)
-    ]
-    space.update(tabs=tabs, selectedTabID=tabs[0]["id"])
-    return session
-
-
-def open_saved_many(case: Case, count: int, kind: str = TITLED, two_spaces: bool = False) -> None:
-    """Starts Shaar from a saved profile with `count` keepAlive tabs and waits until every page loads."""
-    start_saved(case, lambda session: with_open_tabs(session, case.site.origin, count, kind, two_spaces=two_spaces),
-                "open-0")
-    wanted = {f"open-{number}" for number in range(count)}
-    if not wait_until(lambda: wanted <= open_pages(case.site), 90, 0.5):
-        raise BrowserError(f"{len(wanted & open_pages(case.site))} of {count} pages are open")
 
 
 def open_many(case: Case, count: int, kind: str = TITLED) -> None:
@@ -179,7 +153,7 @@ def one_page(case: Case) -> None:
 
 def many_pages(count: int) -> Callable[[Case], None]:
     def action(case: Case) -> None:
-        open_saved_many(case, count)
+        open_many(case, count)
         case.look("before")
         taken = closing_time(case)
         case.save("times.json", taken)
@@ -244,7 +218,7 @@ def require_last(count: int, taken: dict) -> None:
 def quit_and_cancel(count: int, thinks: int) -> Callable[[PromptCase], None]:
     def action(case: PromptCase) -> None:
         if count > 1:  # The others hear that they are to end, and do not ask.
-            open_saved_many(case, count - 1, f"/leave.html?wait={thinks}&", two_spaces=True)
+            open_many(case, count - 1, f"/leave.html?wait={thinks}&")
         open_page_that_asks(case)
         if len(open_pages(case.site)) != count:
             raise BrowserError(f"{len(open_pages(case.site))} of {count} pages are open")
@@ -280,8 +254,7 @@ def check_cancel(case: PromptCase) -> None:
 def run(browser: Browser, evidence: Evidence) -> None:
     # First, because each of these cases forgets the reports of its pages at its end.
     quits = {f"Command-Q with {count} open page{'s' if count > 1 else ''}":
-             (quit_and_cancel(count, thinks) if count > 1 else with_two_spaces(quit_and_cancel(count, thinks)))
-             for count, thinks in QUITS.items()}
+             with_two_spaces(quit_and_cancel(count, thinks)) for count, thinks in QUITS.items()}
     run_cases(browser, evidence, quits, PromptCase)
     run_cases(browser, evidence, {"one open page": with_new_profile(one_page)}
-              | {f"{count} open pages": many_pages(count) for count in MANY})
+              | {f"{count} open pages": with_new_profile(many_pages(count)) for count in MANY})

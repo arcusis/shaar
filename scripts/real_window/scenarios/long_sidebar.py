@@ -22,7 +22,7 @@ import time
 import uuid
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until, walk
+from desktop import center, walk
 from evidence import Evidence
 from reduce_motion import reduce_motion
 from steps import Case, run_cases
@@ -100,7 +100,7 @@ def start_saved(case: Case, change: Callable[[dict], dict], shown: str) -> None:
     case.browser.launch()
     if not comes_on_screen(case, shown, 20):
         raise BrowserError(f"The app did not start with Page {shown}")
-    wait_until(case.browser.has_keyboard, 1.0, 0.1)
+    time.sleep(1)
 
 
 class List:

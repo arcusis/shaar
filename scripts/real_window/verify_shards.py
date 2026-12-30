@@ -27,11 +27,10 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from baseline_cache import BaselineCacheError, build_snapshot, load_snapshot, save_snapshot, suite_version
 from evidence import (FAILED_FULLSCREEN, FIRST_CLICK, KNOWN_FAILURE, NOT_TESTED, PASS, Check, expected_failures,
                       issue_for, problems, round_n, short_report)
 from scenarios.public_sites import ENTERS, HOLDS, SITES
-from select_runs import DEFAULT_RUNNER, ENGINE_PIN
+from select_runs import ENGINE_PIN
 from toolchain import UNKNOWN, engine_tag, format_toolchain_lines, tested_engine
 
 
@@ -120,20 +119,12 @@ def compared_name(item: Check) -> str:
     return FIRST_CLICK if item.name == FIRST_CLICK else round_n(item.key)
 
 
-def tested_check_names(checks: list[Check]) -> list[str]:
-    return sorted({compared_name(item) for item in checks
-                   if item.status != NOT_TESTED and not any(text in item.name for text in AFTER_A_FAILURE)})
-
-
 def missing_checks(released: list[Check], candidate: list[Check]) -> list[str]:
     """What gave a result for the last release and is not even mentioned for the candidate."""
     present = {compared_name(item) for item in candidate}
-    return sorted(set(tested_check_names(released)) - present)
-
-
-def missing_from_cached(checked_names: Collection[str], candidate: list[Check]) -> list[str]:
-    present = {compared_name(item) for item in candidate}
-    return sorted(set(checked_names) - present)
+    tested = {compared_name(item) for item in released
+              if item.status != NOT_TESTED and not any(text in item.name for text in AFTER_A_FAILURE)}
+    return sorted(tested - present)
 
 
 def toolchain_comparison(builds_info: dict[str, dict | None]) -> str:
@@ -217,9 +208,6 @@ def main() -> int:
     parser.add_argument("--candidate-run", default="",
                         help="the Source checks run that somebody chose as the candidate")
     parser.add_argument("--output", type=Path, help="write the result file for the release here")
-    parser.add_argument("--runner", default=DEFAULT_RUNNER, help="runner label used for baseline cache keying")
-    parser.add_argument("--baseline-cache", type=Path, help="reuse a verified baseline snapshot from this file")
-    parser.add_argument("--save-baseline", type=Path, help="write a verified baseline snapshot to this file")
     options = parser.parse_args()
 
     builds: list[str] = json.loads(options.builds)
@@ -261,60 +249,12 @@ def main() -> int:
             print(f"[{build}] All {len(merged)} merged checks across {len(shard_names)} shards gave the expected result.")
         check_sections.append(short_report(f"Real window merged ({build})", jobs))
 
-    baseline_record = records.get("baseline", {})
-    baseline_release = baseline_record.get("release", "unknown")
-    cached_checked_names: list[str] | None = None
-
-    if "baseline" not in builds and options.baseline_cache:
-        version = suite_version(ROOT, options.runner, baseline_record)
-        try:
-            snapshot = load_snapshot(options.baseline_cache, expected_version=version,
-                                     expected_release=baseline_release, expected_runner=options.runner,
-                                     expected_shards=shard_names)
-            results["baseline"] = {
-                **snapshot["build"],
-                "reused_from": {
-                    "run": snapshot["source_run"],
-                    "attempt": snapshot["source_attempt"],
-                    "commit": snapshot["source_commit"],
-                    "suite_version": snapshot["suite_version"],
-                },
-            }
-            cached_checked_names = snapshot["checked_names"]
-            print(f"[baseline] Reused verified snapshot from run {snapshot['source_run']} "
-                  f"({len(cached_checked_names)} checks).")
-        except BaselineCacheError as error:
-            any_problem = True
-            results["baseline"] = {"package": {}, "toolchain": {}, "counts": {}, "not_tested": {},
-                                   "known_failures": {}, "proven_sites": [],
-                                   "problems": [f"baseline cache invalid: {error}"]}
-            print(f"[baseline] Problems:\n  - baseline cache invalid: {error}")
-
-    if "baseline" in builds and options.save_baseline and full_run and not results["baseline"]["problems"]:
-        version = suite_version(ROOT, options.runner, baseline_record)
-        snapshot = build_snapshot(
-            version=version,
-            baseline_release=baseline_release,
-            runner=options.runner,
-            source_run=int(os.environ.get("GITHUB_RUN_ID", "0")),
-            source_attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
-            source_commit=os.environ.get("GITHUB_SHA", ""),
-            shards=shard_names,
-            build_result=results["baseline"],
-            checked_names=tested_check_names(checks.get("baseline", [])),
-        )
-        save_snapshot(options.save_baseline, snapshot)
-
-    missing = (missing_from_cached(cached_checked_names, checks.get("candidate", []))
-               if cached_checked_names is not None
-               else missing_checks(checks.get("baseline", []), checks.get("candidate", [])))
-
     if options.output:
         write_result(options.output, {
             "commit": os.environ["GITHUB_SHA"], "run": int(os.environ["GITHUB_RUN_ID"]),
             "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]), "full_run": full_run, "release": release,
             "test_jobs": options.test_jobs, "builds": results,
-            "missing_from_candidate": missing})
+            "missing_from_candidate": missing_checks(checks.get("baseline", []), checks.get("candidate", []))})
     summary_parts = [announce(difference, bool(options.candidate_run)), toolchain_comparison(builds_info),
                      *check_sections]
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

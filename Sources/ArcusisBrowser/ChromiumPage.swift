@@ -52,10 +52,16 @@ struct ChromiumPage: NSViewRepresentable {
     view.dismantle()
   }
 
-  static func contextMenuActions(
-    engine: BrowserEngine, tabID: UUID, pasteboard: NSPasteboard = .general,
-    zermReadAloud: ZermReadAloudService = .live
-  ) -> ChromiumPageContextMenuActions {
+  #if !SHAAR_APPSTORE
+    static func contextMenuActions(
+      engine: BrowserEngine, tabID: UUID, pasteboard: NSPasteboard = .general,
+      zermReadAloud: ZermReadAloudService = .live
+    ) -> ChromiumPageContextMenuActions {
+  #else
+    static func contextMenuActions(
+      engine: BrowserEngine, tabID: UUID, pasteboard: NSPasteboard = .general
+    ) -> ChromiumPageContextMenuActions {
+  #endif
     ChromiumPageContextMenuActions(
       canGoBack: { [weak engine] in engine?.pages[tabID]?.canGoBack == true },
       goBack: { [weak engine] in engine?.goBack(tabID) },
@@ -108,9 +114,14 @@ struct ChromiumPage: NSViewRepresentable {
       focusPage: { [weak engine] in engine?.focusPage(tabID) },
       pageContext: { [weak engine] source in
         guard let engine else { return nil }
-        return PageContextActions(
-          engine: engine, tabID: tabID, source: source, pasteboard: pasteboard,
-          zermReadAloud: zermReadAloud)
+        #if !SHAAR_APPSTORE
+          return PageContextActions(
+            engine: engine, tabID: tabID, source: source, pasteboard: pasteboard,
+            zermReadAloud: zermReadAloud)
+        #else
+          return PageContextActions(
+            engine: engine, tabID: tabID, source: source, pasteboard: pasteboard)
+        #endif
       }
     )
   }

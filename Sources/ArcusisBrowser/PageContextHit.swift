@@ -181,9 +181,11 @@ struct PageContextHit {
       items.add("Copy as Plain Text") { copy(selection) }
       items.add("Copy as Markdown") { copy(markdown) }
       items.add("Copy Quote with Source") { copy(quote) }
-      if let readAloud {
-        items.add(ZermReadAloudService.serviceName) { readAloud(selection) }
-      }
+      #if !SHAAR_APPSTORE
+        if let readAloud {
+          items.add(ZermReadAloudService.serviceName) { readAloud(selection) }
+        }
+      #endif
       if !augmentNativeMenu { menu.addItem(.separator()) }
     }
     if let link {

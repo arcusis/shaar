@@ -88,6 +88,30 @@ struct SettingsScrollbarTests {
     #expect(atEnd.canScrollLeading)
     #expect(!atEnd.canScrollTrailing)
     #expect(atEnd.targetOffsetX(forward: false) < 790)
+
+    let rtlAtStart = ProfileStripScrollState(
+      ScrollGeometry(
+        contentOffset: CGPoint(x: 790, y: 0),
+        contentSize: CGSize(width: 1200, height: 40),
+        contentInsets: EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10),
+        containerSize: CGSize(width: 420, height: 40)),
+      layoutDirection: .rightToLeft)
+    #expect(rtlAtStart.hasOverflow)
+    #expect(!rtlAtStart.canScrollLeading)
+    #expect(rtlAtStart.canScrollTrailing)
+    #expect(rtlAtStart.targetOffsetX(forward: true) < 790)
+
+    let rtlAtEnd = ProfileStripScrollState(
+      ScrollGeometry(
+        contentOffset: CGPoint(x: -10, y: 0),
+        contentSize: CGSize(width: 1200, height: 40),
+        contentInsets: EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10),
+        containerSize: CGSize(width: 420, height: 40)),
+      layoutDirection: .rightToLeft)
+    #expect(rtlAtEnd.hasOverflow)
+    #expect(rtlAtEnd.canScrollLeading)
+    #expect(!rtlAtEnd.canScrollTrailing)
+    #expect(rtlAtEnd.targetOffsetX(forward: false) > -10)
   }
 
   @Test(arguments: [1, 6, 12])
@@ -138,6 +162,9 @@ struct SettingsScrollbarTests {
 
       let forward = try #require(page.element("settings.profiles.scrollForward"))
       #expect(forward.isEnabled)
+      #expect(forward.text == SettingsL10n.string("More profiles"))
+      let initialBackward = try #require(page.element("settings.profiles.scrollBackward"))
+      #expect(initialBackward.text == SettingsL10n.string("Previous profiles"))
       page.press(forward) {
         page.element("settings.profiles.scrollBackward")?.isEnabled == true
       }
@@ -151,6 +178,133 @@ struct SettingsScrollbarTests {
       #expect(
         page.element("settings.profiles.scrollBackward")?.isEnabled == false,
         "Backward button must scroll back to the start")
+    }
+  }
+
+  @Test func overflowingProfileStripCanBeScrolledWithClickButtonsInRTL() throws {
+    try Self.withAlwaysShowScrollBars {
+      let state = try SettingsFixture.fullState(profiles: 12)
+      state.navigation.show(.profiles)
+      let page = openSettings(
+        state, size: SettingsWindowShell.minimumSize, direction: .rightToLeft)
+      defer { page.close() }
+      settle(page)
+
+      let forward = try #require(page.element("settings.profiles.scrollForward"))
+      let initialBackward = try #require(page.element("settings.profiles.scrollBackward"))
+      #expect(forward.text == SettingsL10n.string("More profiles"))
+      #expect(initialBackward.text == SettingsL10n.string("Previous profiles"))
+      #expect(
+        forward.frame.minX < initialBackward.frame.minX,
+        "Forward button sits on the left in RTL")
+      #expect(forward.isEnabled, "Forward button must start enabled in RTL")
+      #expect(!initialBackward.isEnabled, "Backward button must start disabled in RTL")
+
+      let stripScrollView = try #require(
+        allScrollViews(in: page.host).first {
+          guard let doc = $0.documentView else { return false }
+          return doc.bounds.width > $0.contentView.bounds.width + 10
+        }, "Expected overflowing horizontal profile strip NSScrollView")
+      let xBefore = stripScrollView.documentVisibleRect.origin.x
+      #expect(xBefore <= 0, "RTL strip must start at the leading (right) edge")
+
+      page.press(forward) {
+        page.element("settings.profiles.scrollBackward")?.isEnabled == true
+      }
+      let backward = try #require(page.element("settings.profiles.scrollBackward"))
+      #expect(
+        backward.isEnabled,
+        "Forward button in RTL must scroll toward the left so backward becomes enabled")
+
+      let xAfterForward = stripScrollView.documentVisibleRect.origin.x
+      #expect(
+        xAfterForward > xBefore,
+        "Forward button in RTL must advance scroll offset to bring profiles on the left into view")
+
+      page.press(backward) {
+        page.element("settings.profiles.scrollBackward")?.isEnabled == false
+      }
+      #expect(
+        page.element("settings.profiles.scrollBackward")?.isEnabled == false,
+        "Backward button in RTL must scroll back to the right edge")
+      #expect(
+        stripScrollView.documentVisibleRect.origin.x < xAfterForward,
+        "Backward button in RTL must return logical scroll offset back toward the start")
+    }
+  }
+
+  @Test func captureRealWindowProofsUnderAlwaysShowScrollBars() throws {
+    guard let captureDir = ProcessInfo.processInfo.environment["SHAAR_4611_CAPTURE_DIR"],
+      !captureDir.isEmpty
+    else { return }
+    let folder = URL(fileURLWithPath: captureDir, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+    try Self.withAlwaysShowScrollBars {
+      struct Spec {
+        let filename: String
+        let profiles: Int
+        let size: CGSize
+        let appearance: NSAppearance.Name
+        let colorScheme: ColorScheme
+        let direction: LayoutDirection
+        let scrollToMiddle: Bool
+      }
+      let specs: [Spec] = [
+        Spec(
+          filename: "4611-profiles-5-usual-light.png", profiles: 5,
+          size: SettingsWindowShell.size, appearance: .aqua, colorScheme: .light,
+          direction: .leftToRight, scrollToMiddle: false),
+        Spec(
+          filename: "4611-profiles-5-usual-dark.png", profiles: 5,
+          size: SettingsWindowShell.size, appearance: .darkAqua, colorScheme: .dark,
+          direction: .leftToRight, scrollToMiddle: false),
+        Spec(
+          filename: "4611-profiles-5-min-light.png", profiles: 5,
+          size: SettingsWindowShell.minimumSize, appearance: .aqua, colorScheme: .light,
+          direction: .leftToRight, scrollToMiddle: false),
+        Spec(
+          filename: "4611-profiles-12-usual-light.png", profiles: 12,
+          size: SettingsWindowShell.size, appearance: .aqua, colorScheme: .light,
+          direction: .leftToRight, scrollToMiddle: false),
+        Spec(
+          filename: "4611-profiles-12-usual-dark.png", profiles: 12,
+          size: SettingsWindowShell.size, appearance: .darkAqua, colorScheme: .dark,
+          direction: .leftToRight, scrollToMiddle: false),
+        Spec(
+          filename: "4611-profiles-12-min-light.png", profiles: 12,
+          size: SettingsWindowShell.minimumSize, appearance: .aqua, colorScheme: .light,
+          direction: .leftToRight, scrollToMiddle: false),
+        Spec(
+          filename: "4611-profiles-12-min-dark.png", profiles: 12,
+          size: SettingsWindowShell.minimumSize, appearance: .darkAqua, colorScheme: .dark,
+          direction: .leftToRight, scrollToMiddle: false),
+        Spec(
+          filename: "4611-profiles-12-hebrew-middle-light.png", profiles: 12,
+          size: SettingsWindowShell.size, appearance: .aqua, colorScheme: .light,
+          direction: .rightToLeft, scrollToMiddle: true),
+        Spec(
+          filename: "4611-profiles-12-hebrew-middle-dark.png", profiles: 12,
+          size: SettingsWindowShell.size, appearance: .darkAqua, colorScheme: .dark,
+          direction: .rightToLeft, scrollToMiddle: true),
+      ]
+      for spec in specs {
+        let state = try SettingsFixture.fullState(profiles: spec.profiles)
+        state.navigation.show(.profiles)
+        if spec.scrollToMiddle {
+          state.selectProfile(state.profiles[spec.profiles / 2].id)
+        }
+        let view = BrowserSettingsView(state: state)
+          .environment(\.layoutDirection, spec.direction)
+          .environment(\.colorScheme, spec.colorScheme)
+        let capture = TitledWindowCapture(view, size: spec.size, appearance: spec.appearance)
+        defer { capture.close() }
+        for _ in 0..<5 {
+          capture.host.layoutSubtreeIfNeeded()
+          RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        }
+        _ = try capture.render(to: folder.appending(path: spec.filename))
+      }
     }
   }
 

@@ -89,32 +89,45 @@ struct ProfileStripScrollState: Equatable {
   var offsetX: CGFloat = 0
   var leadingInset: CGFloat = 0
   var trailingInset: CGFloat = 0
+  var layoutDirection: LayoutDirection = .leftToRight
 
   var hasOverflow: Bool { canScrollLeading || canScrollTrailing }
 
   init() {}
 
-  init(_ geometry: ScrollGeometry) {
-    let leadingInset = geometry.contentInsets.leading
-    let trailingInset = geometry.contentInsets.trailing
+  init(_ geometry: ScrollGeometry, layoutDirection: LayoutDirection = .leftToRight) {
+    let leftInset =
+      layoutDirection == .rightToLeft
+      ? geometry.contentInsets.trailing : geometry.contentInsets.leading
+    let rightInset =
+      layoutDirection == .rightToLeft
+      ? geometry.contentInsets.leading : geometry.contentInsets.trailing
     let contentWidth = geometry.contentSize.width
-    let viewportWidth = max(0, geometry.containerSize.width - leadingInset - trailingInset)
-    let offsetX = geometry.contentOffset.x + leadingInset
+    let viewportWidth = max(0, geometry.containerSize.width - leftInset - rightInset)
+    let offsetX = geometry.contentOffset.x + leftInset
+    let maxOffset = max(0, contentWidth - viewportWidth)
     self.contentWidth = contentWidth
     self.viewportWidth = viewportWidth
     self.offsetX = offsetX
-    self.leadingInset = leadingInset
-    self.trailingInset = trailingInset
-    self.canScrollLeading = offsetX > Self.tolerance
-    self.canScrollTrailing = contentWidth - viewportWidth - offsetX > Self.tolerance
+    self.leadingInset = leftInset
+    self.trailingInset = rightInset
+    self.layoutDirection = layoutDirection
+    if layoutDirection == .rightToLeft {
+      self.canScrollLeading = maxOffset - offsetX > Self.tolerance
+      self.canScrollTrailing = offsetX > Self.tolerance
+    } else {
+      self.canScrollLeading = offsetX > Self.tolerance
+      self.canScrollTrailing = maxOffset - offsetX > Self.tolerance
+    }
   }
 
   /// Target raw `contentOffset.x` to advance one page backward or forward.
   func targetOffsetX(forward: Bool) -> CGFloat {
     let step = max(120, viewportWidth * 0.75)
     let maxOffset = max(0, contentWidth - viewportWidth)
-    let nextLogical = forward ? min(maxOffset, offsetX + step) : max(0, offsetX - step)
-    return nextLogical - leadingInset
+    let movesRight = layoutDirection == .rightToLeft ? !forward : forward
+    let nextX = movesRight ? min(maxOffset, offsetX + step) : max(0, offsetX - step)
+    return nextX - leadingInset
   }
 }
 
@@ -138,7 +151,7 @@ private struct ProfileStrip: View {
       if scrollState.hasOverflow {
         scrollStepButton(
           systemImage: "chevron.backward",
-          label: SettingsL10n.string("Back"),
+          label: SettingsL10n.string("Previous profiles"),
           identifier: "settings.profiles.scrollBackward",
           enabled: scrollState.canScrollLeading
         ) {
@@ -155,13 +168,15 @@ private struct ProfileStrip: View {
         .contentMargins(.horizontal, Self.fade, for: .scrollContent)
         .scrollIndicators(.never)
         .onScrollGeometryChange(for: ProfileStripScrollState.self) {
-          ProfileStripScrollState($0)
+          ProfileStripScrollState($0, layoutDirection: layoutDirection)
         } action: { _, newState in
           scrollState = newState
         }
         .mask { fadingEdges }
         .padding(.horizontal, -Self.fade)
-        .onChange(of: selectedProfileID, initial: true) { _, id in
+        .onChange(of: selectedProfileID, initial: true) { oldID, id in
+          guard let id else { return }
+          if oldID == id && id == profiles.first?.id { return }
           withAnimation(reduceMotion ? nil : .smooth) { strip.scrollTo(id, anchor: .center) }
         }
         .onChange(of: focusedProfileID) { _, id in
@@ -175,7 +190,7 @@ private struct ProfileStrip: View {
       if scrollState.hasOverflow {
         scrollStepButton(
           systemImage: "chevron.forward",
-          label: SettingsL10n.string("Forward"),
+          label: SettingsL10n.string("More profiles"),
           identifier: "settings.profiles.scrollForward",
           enabled: scrollState.canScrollTrailing
         ) {
@@ -237,19 +252,26 @@ private struct ProfileStrip: View {
   }
 
   private var fadingEdges: some View {
-    HStack(spacing: 0) {
+    let fadeLeft =
+      layoutDirection == .rightToLeft
+      ? scrollState.canScrollTrailing : scrollState.canScrollLeading
+    let fadeRight =
+      layoutDirection == .rightToLeft
+      ? scrollState.canScrollLeading : scrollState.canScrollTrailing
+    return HStack(spacing: 0) {
       LinearGradient(
-        colors: [scrollState.canScrollLeading ? .clear : .black, .black],
+        colors: [fadeLeft ? .clear : .black, .black],
         startPoint: .leading, endPoint: .trailing
       )
       .frame(width: Self.fade)
       Rectangle()
       LinearGradient(
-        colors: [.black, scrollState.canScrollTrailing ? .clear : .black],
+        colors: [.black, fadeRight ? .clear : .black],
         startPoint: .leading, endPoint: .trailing
       )
       .frame(width: Self.fade)
     }
+    .environment(\.layoutDirection, .leftToRight)
   }
 
   @ViewBuilder

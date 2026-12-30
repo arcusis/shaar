@@ -2738,8 +2738,6 @@ final class NativeBrowserHost:
     Self.handleKeysBeforeAppKit
   }
 
-  /// The host that gets the keys. The method of the application's class is replaced only once.
-  /// `classForCoder` is that class also while something observes the application.
   /// Every tab visible in `window` (including split-view panes, HTML fullscreen page windows,
   /// and Mini windows), so a person's click or key clears agent input before selection updates.
   func visibleTabIDs(in window: NSWindow) -> Set<UUID> {
@@ -2767,6 +2765,8 @@ final class NativeBrowserHost:
     #endif
   }
 
+  /// The host that gets the keys. The method of the application's class is replaced only once.
+  /// `classForCoder` is that class also while something observes the application.
   private static weak var keyHost: NativeBrowserHost?
   private static let handleKeysBeforeAppKit: Void = ARCHandleKeysBeforeAppKit(NSApp.classForCoder) {
     keyHost?.routeFullscreenShortcut($0) == true

@@ -68,6 +68,7 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored var developmentProbeRequests: [UUID: UUID] = [:]
   @ObservationIgnored var developmentProbeTasks: [UUID: Task<Void, Never>] = [:]
   let downloads: DownloadsModel
+  let fileViewerPane: FileViewerPaneController
   @ObservationIgnored let webKitTabs: WebKitTabs
   @ObservationIgnored var tabEngines: [UUID: TabEngineState] = [:]
   @ObservationIgnored var longestArrivalWait = PageArrival.longestWait
@@ -337,12 +338,14 @@ final class BrowserEngine: PageKeyboard {
       store?.preferences.downloadDirectory(for: profileID)
         ?? runtime?.downloadsDirectory(forProfileID: profileID.uuidString)
     })
+    fileViewerPane = FileViewerPaneController()
     self.presentsNativePanels = presentsNativePanels
     allowedSavePromptKinds = savePromptKinds
     self.lazyPinnedTabs = lazyPinnedTabs
     setWindowNotice(runtime.startupNotice)
     try events.router.register(callbacks)
     store.engine = self
+    fileViewerPane.attach(to: self)
     connectWebKitTabs()
     store.onReloadPage = { [weak self] tab, profile, mode in
       self?.reloadPage(tab, profile: profile, mode: mode) ?? false
@@ -424,6 +427,7 @@ final class BrowserEngine: PageKeyboard {
       for state in self.localhostErrorPills.values { state.lease?.cancel() }
       self.localhostErrorPills.removeAll()
       self.extensionPanel = nil
+      self.fileViewerPane.handleWindowClosed()
       self.store?.dismissPageFind()
       self.webKitTabs.closeWindow()
       self.store?.fileAccess.release(keeping: [])
@@ -472,6 +476,9 @@ final class BrowserEngine: PageKeyboard {
       guard let self, self.runtime.windowID(forTabID: identity) == self.windowID,
         let tab = UUID(uuidString: identity), let profile = UUID(uuidString: owner)
       else { return }
+      if self.fileViewerPane.handleRendererGone(tabID: tab, status: status, exitCode: Int(code)) {
+        return
+      }
       // Closing the document can report the renderer exiting with it.
       // The close request stays in force and a saved pin archives.
       // A window close is the same teardown: recording it would make the host
@@ -730,6 +737,7 @@ final class BrowserEngine: PageKeyboard {
     }
     callbacks.onDesktopCaptureRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
+      if self.fileViewerPane.handleDesktopCaptureRequest(payload) { return }
       guard let request = DesktopCaptureRequest(payload: payload),
         let store = self.store, store.requestDesktopCapture(request)
       else {
@@ -742,6 +750,7 @@ final class BrowserEngine: PageKeyboard {
     }
     callbacks.onWebShareRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
+      if self.fileViewerPane.handleWebShareRequest(payload) { return }
       guard let request = WebShareRequest(payload: payload), let store = self.store else {
         self.events.resolveWebShare(id, windowID: self.windowID, outcome: .cancelled)
         return
@@ -756,6 +765,7 @@ final class BrowserEngine: PageKeyboard {
     }
     callbacks.onPrintRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
+      if self.fileViewerPane.handlePrintRequest(payload) { return }
       guard let request = PrintRequest(payload: payload), let store = self.store else {
         self.events.resolvePrint(id, windowID: self.windowID, accepted: false)
         return
@@ -769,6 +779,7 @@ final class BrowserEngine: PageKeyboard {
       }
     }
     callbacks.onJavaScriptDialogRequest = { [weak self] payload in
+      if self?.fileViewerPane.handleJavaScriptDialogRequest(payload) == true { return }
       guard let self, let id = payload["id"] as? String,
         var request = JavaScriptDialogRequest(payload: payload), let store = self.store
       else {
@@ -811,6 +822,7 @@ final class BrowserEngine: PageKeyboard {
       self?.leaveDialogDismissed(id)
     }
     callbacks.onWebsiteMediaRequest = { [weak self] payload in
+      if self?.fileViewerPane.handleWebsitePermissionRequest(payload) == true { return }
       self?.requestWebsitePermission(payload)
     }
     callbacks.onWebsiteMediaDismissed = { [weak self] id in
@@ -820,6 +832,7 @@ final class BrowserEngine: PageKeyboard {
       self?.store?.resolveWebsitePermission(id, accepted: false)
     }
     callbacks.onSavePromptRequest = { [weak self] payload in
+      if self?.fileViewerPane.handleSavePromptRequest(payload) == true { return }
       self?.requestSavePrompt(payload)
     }
     callbacks.onSavePromptDismissed = { [weak self] id in
@@ -838,10 +851,12 @@ final class BrowserEngine: PageKeyboard {
       self?.events.resolveHTTPAuth(request, username: username, password: password)
     }
     callbacks.onDeviceChooserEvent = { [weak self] payload in
+      if self?.fileViewerPane.handleDeviceChooserEvent(payload) == true { return }
       self?.receiveDeviceChooser(payload)
     }
     callbacks.onHTTPAuthRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
+      if self.fileViewerPane.handleHTTPAuthRequest(payload) { return }
       guard let request = HTTPAuthRequest(payload: payload),
         let store = self.store, store.requestHTTPAuth(request)
       else {
@@ -854,7 +869,10 @@ final class BrowserEngine: PageKeyboard {
       }
     }
     callbacks.onHTTPAuthDismissed = { [weak store] id in store?.dismissHTTPAuth(id) }
-    callbacks.onExternalAppRequest = { [weak self] payload in self?.requestExternalApp(payload) }
+    callbacks.onExternalAppRequest = { [weak self] payload in
+      if self?.fileViewerPane.handleExternalAppRequest(payload) == true { return }
+      self?.requestExternalApp(payload)
+    }
     callbacks.onExternalAppDismissed = { [weak self] id in
       self?.store?.resolveExternalApp(id, accepted: false)
     }
@@ -875,9 +893,19 @@ final class BrowserEngine: PageKeyboard {
       self?.performMedia(command, tabID: tab) ?? false
     }
     callbacks.onPictureInPictureChanged = { [weak self] identity, active in
+      if let id = UUID(uuidString: identity),
+        self?.fileViewerPane.handlePictureInPictureChanged(tabID: id, active: active) == true
+      {
+        return
+      }
       self?.receivePictureInPicture(identity, active: active)
     }
     callbacks.onTabFullscreenChanged = { [weak self] identity, active in
+      if let id = UUID(uuidString: identity),
+        self?.fileViewerPane.handleTabFullscreenChanged(tabID: id, active: active) == true
+      {
+        return
+      }
       self?.receiveTabFullscreen(identity, active: active)
     }
     pictureInPictureControls.onCommand = { [weak self] tab, command in
@@ -1006,6 +1034,7 @@ final class BrowserEngine: PageKeyboard {
         self.events.router.tabOwnerWindowID(for: identity) == nil,
         let id = UUID(uuidString: identity)
       else { return }
+      if self.fileViewerPane.handleTabClosed(tabID: id) { return }
       self.tabsClosingChromiumNewTab.remove(id)
       self.store?.dismissHTTPAuth(forTabID: id)
       if self.tabsAwaitingProfileReassignment.remove(id) != nil {
@@ -1069,11 +1098,15 @@ final class BrowserEngine: PageKeyboard {
         self.tabsMutedByUser.remove(id)
       }
       self.scheduleReloadRecreation(id)
+      if let previewProfile = self.fileViewerPane.activeProfileID {
+        self.fileViewerPane.closeIfProfileHasNoNormalTabs(profileID: previewProfile)
+      }
     }
     callbacks.onTabActivated = { [weak self] identity, owner in
       guard let self, self.runtime.windowID(forTabID: identity) == self.windowID,
         let id = UUID(uuidString: identity), let profile = UUID(uuidString: owner)
       else { return }
+      if self.fileViewerPane.handleTabActivated(tabID: id) { return }
       if self.tabsRestartingRenderer.contains(id) { return }
       if self.reconciling || self.receivingNativeSelection {
         guard !self.isClosed, self.liveTabs.contains(id),
@@ -1096,9 +1129,11 @@ final class BrowserEngine: PageKeyboard {
       }
       self.liveTabs.insert(id)
       let openerID = opener.flatMap(UUID.init(uuidString:))
-      let isKeptBehind = foreground && openerID.map(self.isUsedBehind) == true
+      let openedFromPreview = self.fileViewerPane.isPreviewOpener(openerID)
+      let effectiveOpenerID = openedFromPreview ? nil : openerID
+      let isKeptBehind = foreground && effectiveOpenerID.map(self.isUsedBehind) == true
       if isKeptBehind { self.tabsKeptBehind.insert(id) }
-      if let opener = openerID.flatMap({ self.tabEngines[$0] }) {
+      if let opener = effectiveOpenerID.flatMap({ self.tabEngines[$0] }) {
         self.tabEngines[id, default: .init()].visit.opens(from: opener.visit)
         self.tabEngines[id]?.refusesLocalNetwork = opener.refusesLocalNetwork
       }
@@ -1107,7 +1142,7 @@ final class BrowserEngine: PageKeyboard {
       self.adoptingEngineTab = true
       let accepted =
         self.store?.nativeTabOpened(
-          BrowserTab(id: id, url: url), profileID: profile, openerID: openerID,
+          BrowserTab(id: id, url: url), profileID: profile, openerID: effectiveOpenerID,
           foreground: foreground && !isKeptBehind) ?? false
       self.adoptingEngineTab = false
       if accepted {
@@ -1731,6 +1766,9 @@ final class BrowserEngine: PageKeyboard {
     // on hide, and a paused video is skipped. PiP confirmation, enter failure, or
     // a short fallback activates the next tab. A switch that is not leaving a playing
     // video does not wait. Re-entrant reconciles for the same target preserve the wait.
+    if let previewProfile = fileViewerPane.activeProfileID {
+      fileViewerPane.closeIfProfileHasNoNormalTabs(profileID: previewProfile)
+    }
     store.syncHTMLFullscreen()
     webKitTabs.playback.pagesOnScreenChanged(to: store.selectedPageIDs)
     let targetVisiblePageIDs = store.visiblePageIDs

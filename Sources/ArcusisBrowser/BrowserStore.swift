@@ -554,6 +554,8 @@ final class BrowserStore {
     if section != .spaces {
       library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
       engine?.runtime.refreshDownloads(forProfileID: session.selectedSpace.profileID.uuidString)
+    } else {
+      engine?.fileViewerPane.close()
     }
     return true
   }
@@ -561,6 +563,7 @@ final class BrowserStore {
   func closeLibraryDrawer() {
     if libraryDrawerSection != nil { libraryDrawerSection = nil }
     if libraryDrawerProfileID != nil { libraryDrawerProfileID = nil }
+    engine?.fileViewerPane.close()
   }
 
   @discardableResult

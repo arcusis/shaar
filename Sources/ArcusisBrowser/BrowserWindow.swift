@@ -84,10 +84,21 @@ struct BrowserWindow: View {
             windowWidth: geometry.size.width, leadingWidth: leadingWidth,
             preferredWidth: store.engine?.extensionPopupSize.width ?? 380)
           : 0
+        let fileViewerWidth: CGFloat =
+          !store.htmlFullscreenFillsWindow && !store.isPrivate && libraryIsOpen
+            && store.libraryDrawerSection != .spaces
+            && store.engine?.fileViewerPane.isOpen == true
+          ? FileViewerPaneLayout.paneWidth(
+            windowWidth: geometry.size.width, leadingWidth: leadingWidth,
+            trailingWidth: extensionDrawerWidth,
+            preferredWidth: store.engine?.fileViewerPane.preferredWidth
+              ?? FileViewerPaneLayout.defaultWidth)
+          : 0
         let pageWidth = max(
           0,
           BrowserChromeLayout.pageWidth(
-            windowWidth: geometry.size.width, leadingWidth: leadingWidth) - extensionDrawerWidth)
+            windowWidth: geometry.size.width, leadingWidth: leadingWidth) - extensionDrawerWidth
+            - fileViewerWidth)
         HStack(spacing: 0) {
           ZStack(alignment: .leading) {
             if libraryIsOpen {
@@ -105,6 +116,9 @@ struct BrowserWindow: View {
             }
           }
           .frame(width: leadingWidth)
+          if fileViewerWidth > 0, let engine = store.engine {
+            FileViewerPaneHost(engine: engine, width: fileViewerWidth)
+          }
           page
             .padding(store.htmlFullscreenFillsWindow ? 0 : BrowserChromeLayout.pageCardInset)
             .frame(width: pageWidth)

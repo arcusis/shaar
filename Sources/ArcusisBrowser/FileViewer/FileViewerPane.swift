@@ -1,0 +1,620 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import Quartz
+import SwiftUI
+
+/// Minimal mount wrapper used in `BrowserWindow` between the Library drawer and the page card.
+struct FileViewerPaneHost: View {
+  let engine: BrowserEngine
+  let width: CGFloat
+
+  var body: some View {
+    FileViewerPane(controller: engine.fileViewerPane)
+      .frame(width: width)
+  }
+}
+
+/// Variant A Library File Viewer Pane: sits between Library and the narrowed page card, with one
+/// pair of prev/next arrows in the bottom bar and a draggable trailing resize handle.
+struct FileViewerPane: View {
+  @Bindable var controller: FileViewerPaneController
+  @Environment(\.layoutDirection) private var layoutDirection
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var dragStartWidth: CGFloat?
+
+  var body: some View {
+    HStack(spacing: 0) {
+      VStack(spacing: 0) {
+        headerBar
+        Divider().opacity(0.45)
+        banners
+        viewerContent
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Divider().opacity(0.45)
+        bottomBar
+      }
+      .background(Color(nsColor: .textBackgroundColor))
+      .clipShape(RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius))
+      .overlay(
+        RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
+          .strokeBorder(
+            colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08)
+          )
+          .allowsHitTesting(false)
+      )
+      .padding(.top, BrowserChromeLayout.pageCardInset)
+      .padding(.bottom, BrowserChromeLayout.pageCardInset)
+      .padding(.leading, BrowserChromeLayout.pageCardInset)
+
+      resizeHandle
+    }
+    .focusable()
+    .focusEffectDisabled()
+    .onKeyPress(.upArrow) {
+      controller.step(-1) ? .handled : .ignored
+    }
+    .onKeyPress(.downArrow) {
+      controller.step(1) ? .handled : .ignored
+    }
+    .onKeyPress(.leftArrow) {
+      let delta = layoutDirection == .rightToLeft ? 1 : -1
+      return controller.step(delta) ? .handled : .ignored
+    }
+    .onKeyPress(.rightArrow) {
+      let delta = layoutDirection == .rightToLeft ? -1 : 1
+      return controller.step(delta) ? .handled : .ignored
+    }
+    .onKeyPress(.escape) {
+      if controller.isPreviewFullscreen {
+        controller.exitPreviewFullscreen()
+      } else {
+        controller.close()
+      }
+      return .handled
+    }
+    .onKeyPress(characters: CharacterSet(charactersIn: "fF"), phases: .down) { press in
+      guard press.modifiers == .command else { return .ignored }
+      return controller.handleFindShortcut() ? .handled : .ignored
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(PanelsL10n.string("File viewer"))
+  }
+
+  // MARK: - Header
+
+  private var headerBar: some View {
+    HStack(spacing: 10) {
+      if let item = controller.currentItem {
+        Image(nsImage: fileIcon(for: item))
+          .resizable()
+          .scaledToFit()
+          .frame(width: 24, height: 24)
+          .padding(4)
+          .background(
+            Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7)
+          )
+          .accessibilityHidden(true)
+
+        VStack(alignment: .leading, spacing: 1) {
+          Text(item.filename)
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .truncationMode(.middle)
+          Text(metadataSubtitle(for: item))
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      } else {
+        Spacer()
+      }
+
+      HStack(spacing: 4) {
+        headerIconButton(
+          symbol: "arrow.up.right.square",
+          help: PanelsL10n.string("Open as tab"),
+          action: { _ = controller.openCurrentAsTab() }
+        )
+        headerIconButton(
+          symbol: "folder",
+          help: PanelsL10n.string("Show in Finder"),
+          action: { controller.showCurrentInFinder() }
+        )
+        if let url = controller.state.resolution?.url ?? controller.currentItem?.url {
+          FileViewerShareButton(url: url, help: PanelsL10n.string("Share"))
+        }
+      }
+
+      Rectangle()
+        .fill(Color.primary.opacity(0.14))
+        .frame(width: 1, height: 16)
+        .padding(.horizontal, 2)
+
+      headerIconButton(
+        symbol: "xmark",
+        help: PanelsL10n.string("Close preview"),
+        action: { controller.close() }
+      )
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 9)
+    .background(Color(nsColor: .windowBackgroundColor).opacity(0.65))
+  }
+
+  private func headerIconButton(
+    symbol: String, help: String, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.system(size: 13, weight: .medium))
+        .frame(width: 28, height: 28)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(RoundedRectangle(cornerRadius: 7))
+    }
+    .buttonStyle(.plain)
+    .help(help)
+    .accessibilityLabel(help)
+  }
+
+  // MARK: - Banners
+
+  @ViewBuilder
+  private var banners: some View {
+    if controller.isPreviewFullscreen {
+      bannerRow(
+        icon: "arrow.down.right.and.arrow.up.left",
+        text: PanelsL10n.string("Preview is in full screen."),
+        actionTitle: PanelsL10n.string("Exit Full Screen"),
+        action: { controller.exitPreviewFullscreen() },
+        onDismiss: nil
+      )
+    }
+    if let resolution = controller.state.resolution, resolution.isCSVTruncatedPreview {
+      bannerRow(
+        icon: "doc.text.magnifyingglass",
+        text: PanelsL10n.string("Only the first part is shown"),
+        actionTitle: openInAppTitle(for: resolution),
+        action: { controller.openCurrentInDefaultApp() },
+        onDismiss: nil
+      )
+    }
+    if controller.showQuickLookFindNotice, case .quickLook(_, let resolution) = controller.state {
+      bannerRow(
+        icon: "magnifyingglass",
+        text: PanelsL10n.string("Searching and copying are unavailable in this preview."),
+        actionTitle: openInAppTitle(for: resolution),
+        action: { controller.openCurrentInDefaultApp() },
+        onDismiss: { controller.showQuickLookFindNotice = false }
+      )
+    }
+  }
+
+  private func bannerRow(
+    icon: String,
+    text: String,
+    actionTitle: String,
+    action: @escaping () -> Void,
+    onDismiss: (() -> Void)?
+  ) -> some View {
+    HStack(spacing: 8) {
+      Image(systemName: icon)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
+      Text(text)
+        .font(.system(size: 12))
+        .foregroundStyle(.primary)
+        .lineLimit(2)
+      Spacer(minLength: 4)
+      Button(actionTitle, action: action)
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+      if let onDismiss {
+        Button {
+          onDismiss()
+        } label: {
+          Image(systemName: "xmark")
+            .font(.system(size: 10, weight: .semibold))
+            .frame(width: 20, height: 20)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(PanelsL10n.string("Dismiss"))
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 7)
+    .background(Color.accentColor.opacity(0.08))
+    .overlay(alignment: .bottom) {
+      Divider().opacity(0.35)
+    }
+  }
+
+  // MARK: - Viewer Content
+
+  @ViewBuilder
+  private var viewerContent: some View {
+    switch controller.state {
+    case .idle, .loading:
+      VStack {
+        ProgressView()
+          .controlSize(.regular)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+    case .chromium(_, let tabID, _):
+      FileViewerChromiumView(controller: controller, tabID: tabID)
+        .id(tabID)
+
+    case .quickLook(_, let resolution):
+      FileViewerQuickLookView(url: resolution.url)
+        .id(resolution.url)
+
+    case .message(let item, let resolution):
+      messageView(item: item, resolution: resolution)
+
+    case .crashed(let item, let resolution, _, _):
+      crashedView(item: item, resolution: resolution)
+    }
+  }
+
+  private func messageView(item: FileViewerItem, resolution: FileViewerResolution) -> some View {
+    ScrollView {
+      VStack(spacing: 14) {
+        Image(nsImage: fileIcon(for: item))
+          .resizable()
+          .scaledToFit()
+          .frame(width: 56, height: 56)
+          .accessibilityHidden(true)
+
+        VStack(spacing: 6) {
+          Text(messageTitle(for: resolution))
+            .font(.system(size: 15, weight: .semibold))
+            .multilineTextAlignment(.center)
+          Text(messageDescription(for: resolution))
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 320)
+        }
+
+        HStack(spacing: 10) {
+          if case .message(.missing) = resolution.engine {
+            Button(PanelsL10n.string("Show in Finder")) {
+              controller.showCurrentInFinder()
+            }
+            .buttonStyle(.borderedProminent)
+          } else {
+            Button(openInAppTitle(for: resolution)) {
+              controller.openCurrentInDefaultApp()
+            }
+            .buttonStyle(.borderedProminent)
+            Button(PanelsL10n.string("Show in Finder")) {
+              controller.showCurrentInFinder()
+            }
+            .buttonStyle(.bordered)
+          }
+        }
+      }
+      .padding(28)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .scrollIndicators(.never)
+  }
+
+  private func crashedView(item: FileViewerItem, resolution: FileViewerResolution) -> some View {
+    ScrollView {
+      VStack(spacing: 14) {
+        Image(systemName: "exclamationmark.triangle")
+          .font(.system(size: 36, weight: .regular))
+          .foregroundStyle(.secondary)
+          .accessibilityHidden(true)
+
+        VStack(spacing: 6) {
+          Text(PanelsL10n.string("Preview stopped unexpectedly"))
+            .font(.system(size: 15, weight: .semibold))
+            .multilineTextAlignment(.center)
+          Text(
+            PanelsL10n.format(
+              "Could not keep %@ open in the preview pane.", .string(item.filename))
+          )
+          .font(.system(size: 13))
+          .foregroundStyle(.secondary)
+          .multilineTextAlignment(.center)
+          .frame(maxWidth: 320)
+        }
+
+        HStack(spacing: 10) {
+          Button(PanelsL10n.string("Retry")) {
+            controller.retryCurrentFile()
+          }
+          .buttonStyle(.borderedProminent)
+          Button(openInAppTitle(for: resolution)) {
+            controller.openCurrentInDefaultApp()
+          }
+          .buttonStyle(.bordered)
+        }
+      }
+      .padding(28)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .scrollIndicators(.never)
+  }
+
+  // MARK: - Bottom Bar (ONE pair of prev/next arrows)
+
+  private var bottomBar: some View {
+    HStack(spacing: 10) {
+      HStack(spacing: 2) {
+        Button {
+          _ = controller.step(-1)
+        } label: {
+          Image(systemName: "chevron.up")
+            .font(.system(size: 12, weight: .medium))
+            .frame(width: 26, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!controller.canGoPrevious)
+        .help(PanelsL10n.string("Previous file"))
+        .accessibilityLabel(PanelsL10n.string("Previous file"))
+
+        Button {
+          _ = controller.step(1)
+        } label: {
+          Image(systemName: "chevron.down")
+            .font(.system(size: 12, weight: .medium))
+            .frame(width: 26, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!controller.canGoNext)
+        .help(PanelsL10n.string("Next file"))
+        .accessibilityLabel(PanelsL10n.string("Next file"))
+      }
+      .padding(2)
+      .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+
+      if !controller.items.isEmpty {
+        Text(
+          PanelsL10n.format(
+            "%d of %d", .integer(controller.currentIndex + 1), .integer(controller.items.count))
+        )
+        .font(.system(size: 12).monospacedDigit())
+        .foregroundStyle(.secondary)
+      }
+
+      Spacer()
+
+      if case .quickLook(_, let resolution) = controller.state, resolution.isOfficeOrIWork {
+        Button(openInAppTitle(for: resolution)) {
+          controller.openCurrentInDefaultApp()
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+    .background(Color(nsColor: .windowBackgroundColor).opacity(0.65))
+  }
+
+  // MARK: - Resize Handle
+
+  private var resizeHandle: some View {
+    Rectangle()
+      .fill(Color.clear)
+      .frame(width: 8)
+      .contentShape(Rectangle())
+      .overlay {
+        Capsule()
+          .fill(Color.primary.opacity(0.18))
+          .frame(width: 3, height: 32)
+      }
+      .onHover { hovering in
+        if hovering {
+          NSCursor.resizeLeftRight.push()
+        } else {
+          NSCursor.pop()
+        }
+      }
+      .gesture(
+        DragGesture(minimumDistance: 1)
+          .onChanged { value in
+            let start = dragStartWidth ?? controller.preferredWidth
+            if dragStartWidth == nil { dragStartWidth = start }
+            let delta =
+              layoutDirection == .rightToLeft ? -value.translation.width : value.translation.width
+            let next = start + delta
+            controller.preferredWidth = min(
+              FileViewerPaneLayout.maxWidth, max(FileViewerPaneLayout.minWidth, next))
+          }
+          .onEnded { _ in
+            dragStartWidth = nil
+          }
+      )
+      .accessibilityLabel(PanelsL10n.string("Resize file viewer"))
+  }
+
+  // MARK: - Formatting Helpers
+
+  private func fileIcon(for item: FileViewerItem) -> NSImage {
+    NSWorkspace.shared.icon(forFile: item.url.path)
+  }
+
+  private func openInAppTitle(for resolution: FileViewerResolution) -> String {
+    if let appName = resolution.defaultAppName, !appName.isEmpty {
+      return PanelsL10n.format("Open in %@", .string(appName))
+    }
+    return PanelsL10n.string("Open in default app")
+  }
+
+  private func metadataSubtitle(for item: FileViewerItem) -> String {
+    var parts: [String] = []
+    let ext = item.url.pathExtension.uppercased()
+    if !ext.isEmpty { parts.append(ext) }
+    if let size = controller.state.resolution?.byteCount ?? item.fileSize, size >= 0 {
+      parts.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+    }
+    if let date = item.date {
+      parts.append(LibraryDownloadQuery.relativeDay(date))
+    }
+    return parts.joined(separator: " · ")
+  }
+
+  private func messageTitle(for resolution: FileViewerResolution) -> String {
+    switch resolution.engine {
+    case .message(.missing):
+      return PanelsL10n.string("File not found")
+    case .message(.unreadable):
+      return PanelsL10n.string("Cannot read this file")
+    case .message(.tooLarge):
+      return PanelsL10n.string("File is too large to preview")
+    case .message(.unsupported), .chromium, .quickLook:
+      return PanelsL10n.string("Preview unavailable")
+    }
+  }
+
+  private func messageDescription(for resolution: FileViewerResolution) -> String {
+    switch resolution.engine {
+    case .message(.missing):
+      return PanelsL10n.string("This file may have been moved or deleted.")
+    case .message(.unreadable):
+      return PanelsL10n.string("Shaar could not read this file. Open it in its own app instead.")
+    case .message(.tooLarge(let byteCount, let limitBytes)):
+      let sizeText = ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)
+      let limitText = ByteCountFormatter.string(fromByteCount: limitBytes, countStyle: .file)
+      return PanelsL10n.format(
+        "This file is %@ (preview limit is %@). Open it in its own app instead.",
+        .string(sizeText), .string(limitText))
+    case .message(.unsupported), .chromium, .quickLook:
+      return PanelsL10n.string(
+        "Shaar cannot show this file type in the preview pane. Open it in its own app instead.")
+    }
+  }
+}
+
+// MARK: - Viewer 1: Ephemeral Chromium NSView Host
+
+private struct FileViewerChromiumView: NSViewRepresentable {
+  let controller: FileViewerPaneController
+  let tabID: UUID
+
+  func makeNSView(context: Context) -> FileViewerChromiumContainerView {
+    FileViewerChromiumContainerView()
+  }
+
+  func updateNSView(_ container: FileViewerChromiumContainerView, context: Context) {
+    let pageView = controller.chromiumPreviewView(for: tabID)
+    container.mount(pageView)
+  }
+
+  static func dismantleNSView(_ container: FileViewerChromiumContainerView, coordinator: ()) {
+    container.unmount()
+  }
+}
+
+private final class FileViewerChromiumContainerView: NSView {
+  private weak var mountedView: NSView?
+
+  func mount(_ view: NSView?) {
+    guard mountedView !== view else { return }
+    unmount()
+    guard let view else { return }
+    view.removeFromSuperview()
+    view.frame = bounds
+    view.autoresizingMask = [.width, .height]
+    addSubview(view)
+    mountedView = view
+  }
+
+  func unmount() {
+    if let mountedView, mountedView.superview === self {
+      mountedView.removeFromSuperview()
+    }
+    mountedView = nil
+  }
+
+  override func layout() {
+    super.layout()
+    mountedView?.frame = bounds
+  }
+}
+
+// MARK: - Viewer 2: Quick Look Preview (autostarts = false)
+
+struct FileViewerQuickLookView: NSViewRepresentable {
+  let url: URL
+
+  func makeNSView(context: Context) -> QLPreviewView {
+    let preview = QLPreviewView(frame: .zero, style: .normal) ?? QLPreviewView()
+    preview.autostarts = false
+    preview.shouldCloseWithWindow = false
+    preview.previewItem = url as NSURL
+    return preview
+  }
+
+  func updateNSView(_ preview: QLPreviewView, context: Context) {
+    preview.autostarts = false
+    let target = url as NSURL
+    if preview.previewItem?.previewItemURL != url {
+      preview.previewItem = target
+    }
+  }
+
+  static func dismantleNSView(_ preview: QLPreviewView, coordinator: ()) {
+    preview.previewItem = nil
+    preview.close()
+  }
+}
+
+// MARK: - Share Button (NSSharingServicePicker)
+
+private struct FileViewerShareButton: NSViewRepresentable {
+  let url: URL
+  let help: String
+
+  func makeNSView(context: Context) -> NSButton {
+    let button = NSButton()
+    button.bezelStyle = .regularSquare
+    button.isBordered = false
+    button.image = NSImage(
+      systemSymbolName: "square.and.arrow.up", accessibilityDescription: help)
+    button.toolTip = help
+    button.target = context.coordinator
+    button.action = #selector(Coordinator.share(_:))
+    button.wantsLayer = true
+    button.layer?.cornerRadius = 7
+    button.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+    button.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      button.widthAnchor.constraint(equalToConstant: 28),
+      button.heightAnchor.constraint(equalToConstant: 28),
+    ])
+    return button
+  }
+
+  func updateNSView(_ button: NSButton, context: Context) {
+    context.coordinator.url = url
+    button.toolTip = help
+    button.setAccessibilityLabel(help)
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+  @MainActor
+  final class Coordinator: NSObject {
+    var url: URL
+
+    init(url: URL) { self.url = url }
+
+    @objc func share(_ sender: NSButton) {
+      let picker = NSSharingServicePicker(items: [url])
+      picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+    }
+  }
+}

@@ -955,10 +955,28 @@ jobs:
           echo "::error::The shipping bundle failed, so this change cannot merge. The rest of the run was stopped."
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
+  nightly-health:
+    name: Nightly health
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require green Nightly, Swift security and scheduled Source checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_nightly_health.py
+
   required:
     name: CI required
     if: always()
-    needs: [plan, fast, python-tests, swift-compile, dependency-review, build, text, coverage, localization, private-window, shaar-engine-simulation, shipping, shipping-probe-guard, appstore, codeql, inspector-contracts, website, sanitizers, scale-benchmark, dead-code]
+    needs: [plan, nightly-health, fast, python-tests, swift-compile, dependency-review, build, text, coverage, localization, private-window, shaar-engine-simulation, shipping, shipping-probe-guard, appstore, codeql, inspector-contracts, website, sanitizers, scale-benchmark, dead-code]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -971,6 +989,7 @@ jobs:
           CI_QUICK: ${{ needs.plan.outputs.quick }}
           CI_FULL: ${{ needs.plan.outputs.full }}
           CI_QUEUE_VERIFIED: ${{ needs.plan.outputs.queue_verified }}
+          CI_MERGE_GROUP: ${{ github.event_name == 'merge_group' }}
           CI_WEBSITE: ${{ needs.plan.outputs.website }}
           CI_BROWSING: ${{ needs.plan.outputs.full == 'true' && contains(fromJSON('["pull_request", "merge_group", "workflow_dispatch"]'), github.event_name) }}
           CI_SHIPPING_GUARD: ${{ needs.plan.outputs.shipping_guard == 'true' }}

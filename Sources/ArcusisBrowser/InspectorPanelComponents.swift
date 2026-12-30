@@ -233,8 +233,8 @@ struct InspectorProperty: View {
       .help(InspectorL10n.format("Copy %@", arguments: [.string(copyLabel)]))
     }
     .frame(minHeight: 24).contentShape(Rectangle())
-      .onTapGesture { copy(value) }
-      .onHover { hovered = $0 }.help(value)
+    .onTapGesture { copy(value) }
+    .onHover { hovered = $0 }.help(value)
   }
 }
 

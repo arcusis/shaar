@@ -23,40 +23,45 @@ struct InspectorDetailsView: View {
     ScrollViewReader { proxy in
       ScrollView {
         VStack(spacing: 0) {
-        if hasActiveOverlayOutput {
-          InspectorOverlayControls(inspector: inspector, model: model.overlays, showTrigger: false)
-          Divider()
-        }
-        if model.overlays.panel == .listeners {
-          InspectorEventListenersView(inspector: inspector, model: model.listeners)
-        } else if model.overlays.panel == .coverage {
-          InspectorCoverageView(model: model.coverage, isPrivate: inspector.isPrivate)
-        }
-        if inspector.selection?.locked != true {
-          InspectorDetailsL10n.text("Click an element to lock its details.").font(.system(size: 12))
-            .foregroundStyle(.secondary).padding(24)
-        } else if model.selectedID != inspector.selection?.id || model.activeTab != inspector.tab {
-          ProgressView(InspectorDetailsL10n.string("Reading details…")).controlSize(.small)
-            .font(.system(size: 11)).padding(24)
-        } else {
-          switch inspector.tab {
-          case .component: component
-          case .accessibility: accessibility
-          case .assets: assets
-          default: EmptyView()
+          if hasActiveOverlayOutput {
+            InspectorOverlayControls(
+              inspector: inspector, model: model.overlays, showTrigger: false)
+            Divider()
           }
-        }
-        if inspector.tab == .accessibility {
-          InspectorAuditView(model: model.audit, inspector: inspector)
-        }
-        if let failure = model.failure {
-          Text(failure).font(.system(size: 11)).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-        }
+          if model.overlays.panel == .listeners {
+            InspectorEventListenersView(inspector: inspector, model: model.listeners)
+          } else if model.overlays.panel == .coverage {
+            InspectorCoverageView(model: model.coverage, isPrivate: inspector.isPrivate)
+          }
+          if inspector.selection?.locked != true {
+            InspectorDetailsL10n.text("Click an element to lock its details.").font(
+              .system(size: 12)
+            )
+            .foregroundStyle(.secondary).padding(24)
+          } else if model.selectedID != inspector.selection?.id || model.activeTab != inspector.tab
+          {
+            ProgressView(InspectorDetailsL10n.string("Reading details…")).controlSize(.small)
+              .font(.system(size: 11)).padding(24)
+          } else {
+            switch inspector.tab {
+            case .component: component
+            case .accessibility: accessibility
+            case .assets: assets
+            default: EmptyView()
+            }
+          }
+          if inspector.tab == .accessibility {
+            InspectorAuditView(model: model.audit, inspector: inspector)
+          }
+          if let failure = model.failure {
+            Text(failure).font(.system(size: 11)).foregroundStyle(.secondary)
+              .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+          }
         }
       }.scrollBounceBehavior(.basedOnSize)
         .inspectorScrollToTarget(
-          presentation: inspector.presentation, proxy: proxy, trigger: model.selectedID ?? -1)
+          presentation: inspector.presentation, proxy: proxy, trigger: model.selectedID ?? -1
+        )
         .task(id: inspector.documentGeneration) {
           while !Task.isCancelled {
             await model.overlays.refresh()

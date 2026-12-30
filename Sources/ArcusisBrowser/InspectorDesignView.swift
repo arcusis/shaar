@@ -65,100 +65,101 @@ struct InspectorDesignView: View {
     ScrollViewReader { proxy in
       ScrollView {
         VStack(spacing: 0) {
-        InspectorSection(
-          InspectorL10n.string("Layout"), id: "Layout",
-          searchTerms: InspectorSearch.layoutTerms(selection: selection),
-          copy: { model.copy(layoutCSS, label: "layout") },
-          code: layoutCSS
-        ) {
-          VStack(spacing: 2) {
-            if let display = selection.display {
-              InspectorProperty(
-                InspectorL10n.string("Display"), value: display
-              ) { model.copy($0, label: "display") }
-            }
-            InspectorProperty(
-              InspectorL10n.string("Size"), value: sizeValue
-            ) { model.copy($0, label: "size") }
-            InspectorProperty(
-              InspectorL10n.string("Padding"), value: paddingValue
-            ) { model.copy($0, label: "padding") }
-            InspectorBoxModel(box: selection.box, edit: boxEdit) { region, index, active in
-              model.highlightEdge(region, index, active: active)
-            }.padding(.top, 6)
-            if let failure = model.styles.failure {
-              Text(InspectorL10n.display(failure)).font(.system(size: 11)).foregroundStyle(
-                .secondary
-              )
-              .frame(maxWidth: .infinity, alignment: .leading)
-            }
-          }
-        }
-        if !selection.typography.preview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           InspectorSection(
-            InspectorL10n.string("Typography"), id: "Typography",
-            searchTerms: InspectorSearch.typographyTerms(selection: selection),
-            copy: { model.copy(typographyCSS, label: "typography") },
-            code: typographyCSS
-          ) {
-            VStack(spacing: 4) {
-              Text(selection.typography.preview)
-                .font(.custom(previewFont, size: 16).weight(previewWeight)).lineLimit(2)
-                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading).padding(8)
-                .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 5))
-                .padding(.bottom, 4)
-              InspectorProperty(InspectorL10n.string("Font"), value: fontName) {
-                model.copy($0, label: "Font")
-              }
-              InspectorProperty(
-                InspectorL10n.string("Size / Weight"),
-                value: "\(selection.typography.size) · \(selection.typography.weight)"
-              ) { model.copy($0, label: "Size / Weight") }
-              InspectorProperty(
-                InspectorL10n.string("Line height"), value: selection.typography.lineHeight
-              ) { model.copy($0, label: "Line height") }
-              if selection.typography.letterSpacing != "normal",
-                selection.typography.letterSpacing != "0px"
-              {
-                InspectorProperty(
-                  InspectorL10n.string("Letter spacing"), value: selection.typography.letterSpacing
-                ) { model.copy($0, label: "Letter spacing") }
-              }
-            }
-          }
-        }
-        if !selection.colors.isEmpty {
-          InspectorSection(
-            InspectorL10n.string("Colors"), id: "Colors",
-            searchTerms: InspectorSearch.colorTerms(
-              selection: selection, format: model.colorFormat),
-            copy: { model.copy(colorsCSS, label: "colors") },
-            code: colorsCSS,
-            format: $model.colorFormat
+            InspectorL10n.string("Layout"), id: "Layout",
+            searchTerms: InspectorSearch.layoutTerms(selection: selection),
+            copy: { model.copy(layoutCSS, label: "layout") },
+            code: layoutCSS
           ) {
             VStack(spacing: 2) {
-              ForEach(selection.colors) { swatch in
-                InspectorSwatch(swatch: swatch, format: model.colorFormat) {
-                  model.copy($0, label: "color")
-                }
+              if let display = selection.display {
+                InspectorProperty(
+                  InspectorL10n.string("Display"), value: display
+                ) { model.copy($0, label: "display") }
               }
-              if !selection.typography.preview.isEmpty {
-                InspectorContrastLine(selection: selection).padding(.top, 4)
+              InspectorProperty(
+                InspectorL10n.string("Size"), value: sizeValue
+              ) { model.copy($0, label: "size") }
+              InspectorProperty(
+                InspectorL10n.string("Padding"), value: paddingValue
+              ) { model.copy($0, label: "padding") }
+              InspectorBoxModel(box: selection.box, edit: boxEdit) { region, index, active in
+                model.highlightEdge(region, index, active: active)
+              }.padding(.top, 6)
+              if let failure = model.styles.failure {
+                Text(InspectorL10n.display(failure)).font(.system(size: 11)).foregroundStyle(
+                  .secondary
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
               }
             }
           }
-        }
-        InspectorLayoutSection(
-          model: model.layout, styles: model.styles, selection: selection,
-          generation: model.documentGeneration)
-        InspectorSection(
-          InspectorDetailsL10n.string("Visual overlays"), id: "Visual overlays",
-          summary: overlaysSummary,
-          searchTerms: InspectorSearch.visualOverlayTerms()
-        ) {
-          InspectorOverlayControls(inspector: model, model: model.details.overlays)
-            .padding(.horizontal, -12).padding(.vertical, -8)
-        }
+          if !selection.typography.preview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            InspectorSection(
+              InspectorL10n.string("Typography"), id: "Typography",
+              searchTerms: InspectorSearch.typographyTerms(selection: selection),
+              copy: { model.copy(typographyCSS, label: "typography") },
+              code: typographyCSS
+            ) {
+              VStack(spacing: 4) {
+                Text(selection.typography.preview)
+                  .font(.custom(previewFont, size: 16).weight(previewWeight)).lineLimit(2)
+                  .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading).padding(8)
+                  .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 5))
+                  .padding(.bottom, 4)
+                InspectorProperty(InspectorL10n.string("Font"), value: fontName) {
+                  model.copy($0, label: "Font")
+                }
+                InspectorProperty(
+                  InspectorL10n.string("Size / Weight"),
+                  value: "\(selection.typography.size) · \(selection.typography.weight)"
+                ) { model.copy($0, label: "Size / Weight") }
+                InspectorProperty(
+                  InspectorL10n.string("Line height"), value: selection.typography.lineHeight
+                ) { model.copy($0, label: "Line height") }
+                if selection.typography.letterSpacing != "normal",
+                  selection.typography.letterSpacing != "0px"
+                {
+                  InspectorProperty(
+                    InspectorL10n.string("Letter spacing"),
+                    value: selection.typography.letterSpacing
+                  ) { model.copy($0, label: "Letter spacing") }
+                }
+              }
+            }
+          }
+          if !selection.colors.isEmpty {
+            InspectorSection(
+              InspectorL10n.string("Colors"), id: "Colors",
+              searchTerms: InspectorSearch.colorTerms(
+                selection: selection, format: model.colorFormat),
+              copy: { model.copy(colorsCSS, label: "colors") },
+              code: colorsCSS,
+              format: $model.colorFormat
+            ) {
+              VStack(spacing: 2) {
+                ForEach(selection.colors) { swatch in
+                  InspectorSwatch(swatch: swatch, format: model.colorFormat) {
+                    model.copy($0, label: "color")
+                  }
+                }
+                if !selection.typography.preview.isEmpty {
+                  InspectorContrastLine(selection: selection).padding(.top, 4)
+                }
+              }
+            }
+          }
+          InspectorLayoutSection(
+            model: model.layout, styles: model.styles, selection: selection,
+            generation: model.documentGeneration)
+          InspectorSection(
+            InspectorDetailsL10n.string("Visual overlays"), id: "Visual overlays",
+            summary: overlaysSummary,
+            searchTerms: InspectorSearch.visualOverlayTerms()
+          ) {
+            InspectorOverlayControls(inspector: model, model: model.details.overlays)
+              .padding(.horizontal, -12).padding(.vertical, -8)
+          }
         }
       }.scrollBounceBehavior(.basedOnSize)
         .inspectorScrollToTarget(presentation: model.presentation, proxy: proxy)

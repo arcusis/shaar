@@ -197,8 +197,9 @@ final class InspectorDetailsModel {
       !changed && next.nodes.contains(where: { $0.id == selectedComponent })
       ? selectedComponent : next.selected
     let data: InspectorComponentData? =
-      if let chosen { try await packet("componentData(\(chosen))", inspector: inspector) } else
-      { nil }
+      if let chosen { try await packet("componentData(\(chosen))", inspector: inspector) } else {
+        nil
+      }
     guard matchesSelection(inspector, id: selection.id, generation: generation) else { return }
     if requireActiveTab, inspector.tab != .component { return }
     if !changed && selectedComponent != chosen { return }

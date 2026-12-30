@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- Local page for floating Find mouse-click tests: repeated target text plus a top-right trap button directly underneath the floating capsule. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Find Mouse</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; padding: 120px 24px 24px; background: #eef3f7; font: 16px/1.6 system-ui; color: #1a2430; }
+  #underneath {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 400px;
+    height: 80px;
+    border: 2px solid #b55;
+    background: #f9e4e4;
+    font: 600 14px system-ui;
+    cursor: pointer;
+  }
+  p { margin: 0 0 28px; }
+</style>
+<button id="underneath" type="button">Underneath trap</button>
+<main>
+  <p>First harbour note: the albatross glides past the breakwater.</p>
+  <p>Second harbour note: the albatross circles above the lighthouse.</p>
+  <p>Third harbour note: the albatross settles beyond the pier.</p>
+</main>
+<script src="/report.js"></script>
+<script>
+  document.title = 'Page ' + pageName;
+  document.getElementById('underneath').addEventListener('click', () => report('underneath'));
+</script>
+</html>

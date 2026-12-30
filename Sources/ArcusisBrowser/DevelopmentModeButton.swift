@@ -115,11 +115,12 @@ struct DevelopmentModeLabel: View {
             .font(.system(size: 12, weight: .medium))
           if let framework = page.detectedFramework {
             let label = page.port.map { "\(framework.rawValue) :\($0)" } ?? framework.rawValue
-            Text(verbatim: label).monospacedDigit().environment(\.layoutDirection, .leftToRight)
+            Text(verbatim: InspectorDetailsL10n.ltr(label)).monospacedDigit().environment(
+              \.layoutDirection, .leftToRight)
           } else {
             Text(ShellL10n.string("Dev Mode"))
             if let port = page.port {
-              Text(verbatim: ":\(port)").monospacedDigit().environment(
+              Text(verbatim: InspectorDetailsL10n.ltr(":\(port)")).monospacedDigit().environment(
                 \.layoutDirection, .leftToRight)
             }
           }

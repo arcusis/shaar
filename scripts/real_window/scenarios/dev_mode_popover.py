@@ -83,21 +83,31 @@ def scroll_settings_down(case: Case) -> None:
 
 
 def accept_install_consent(case: Case) -> None:
+    confirm = wait_until(
+        lambda: next((node for node in app_nodes(case) if node.get("role") == "AXCheckBox"
+                      and "frame" in node
+                      and "I understand" in str(node.get("label") or node.get("title") or "")), None),
+        3,
+    )
+    if confirm:
+        case.desktop.click(*center(confirm["frame"]))
+        time.sleep(0.4)
     button = wait_until(
         lambda: next((node for node in app_nodes(case) if node.get("role") == "AXButton"
-                      and "frame" in node and node.get("label") == "Add extension"), None),
+                      and "frame" in node and node.get("enabled")
+                      and node.get("label") == "Add extension"), None),
         10,
     )
     if button:
         case.desktop.click(*center(button["frame"]))
-        time.sleep(1.2)
+        time.sleep(1.5)
 
 
 def normal_and_active_simulation(case: Case) -> None:
     open_page(case, PATH, PAGE, "l")
     node = open_dev_popover(case)
     case.look("popover-normal")
-    toggle, _ = entry(node, "Disable cache")
+    toggle, _ = entry(node, "Disable cache", "AXCheckBox")
     case.desktop.click(*center(toggle))
     time.sleep(0.8)
     case.look("popover-active-simulation")

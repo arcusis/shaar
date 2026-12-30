@@ -14,7 +14,7 @@ import time
 
 from agent_tool import SETTING, AgentTool
 from browser import Browser, BrowserError
-from desktop import center, wait_until, walk
+from desktop import center, wait_until
 from evidence import Evidence
 from scenarios.panel_typing import SEARCH, field_text, open_field
 from steps import Case, run_cases, with_new_profile
@@ -62,25 +62,25 @@ def install_agent_controls(tool: AgentTool, tab: str, case: Case, index: int) ->
     """Adds an input, button, target=_blank link, and window.open trigger to an agent tab."""
     linked = titled_url(case, f"linked-{index}")
     popup = titled_url(case, f"popup-{index}")
-    open_script = f"window.open({json.dumps(popup)}, '', 'width=500,height=400')"
+    open_script = f"window.__popupOpened = Boolean(window.open('{popup}', '', 'width=500,height=400'))"
     html = (
         f'<div id="work-{index}">'
-        f'<input id="box" aria-label="Agent input {index}" type="text">'
-        f'<button id="act" type="button" onclick="console.log(\'agent-click-{index}\')">Act {index}</button>'
-        f'<a id="blank" target="_blank" href="{linked}">Blank {index}</a>'
-        f'<button id="popup" type="button" onclick="{open_script}">Popup {index}</button>'
+        f'<p><input id="box" aria-label="Agent input {index}" type="text"></p>'
+        f'<p><button id="act" type="button" onclick="window.__actClicks = (window.__actClicks || 0) + 1">Act {index}</button></p>'
+        f'<p><a id="blank" target="_blank" href="{linked}">Blank {index}</a></p>'
+        f'<p><button id="popup" type="button" onclick="{open_script}">Popup {index}</button></p>'
         f'</div>'
     )
     tool.value(tab, f"document.body.insertAdjacentHTML('beforeend', {json.dumps(html)})")
 
 
-def click_by_id(tool: AgentTool, tab: str, element_id: str) -> None:
+def click_by_id(tool: AgentTool, tab: str, element_id: str) -> dict:
     coords = tool.value(
         tab,
         f"(() => {{ const box = document.getElementById({json.dumps(element_id)}).getBoundingClientRect();"
         " return [box.x + box.width / 2, box.y + box.height / 2]; })()",
     )
-    tool.ask("click", "--tab", tab, "--point", f"{round(coords[0])},{round(coords[1])}")
+    return tool.ask("click", "--tab", tab, "--point", f"{round(coords[0])},{round(coords[1])}")
 
 
 def snapshot_ref(tool: AgentTool, tab: str, label: str) -> str:
@@ -107,14 +107,63 @@ def run_agent_worker(
     barrier.wait(timeout=30)
 
     tool.ask("fill", "--tab", tab, "--ref", box_ref, f"seed-{index}")
+    after_fill = tool.value(tab, "document.getElementById('box').value")
     tool.ask("type", "--tab", tab, "--ref", box_ref, f"-typed-{index}")
+    after_type = tool.value(tab, "document.getElementById('box').value")
     tool.ask("press", "--tab", tab, "Enter")
+
     click_by_id(tool, tab, "act")
-    # Open a new window (including from the visible tab index 0) and a target=_blank tab.
-    click_by_id(tool, tab, "popup")
-    click_by_id(tool, tab, "blank")
+    act_clicks = tool.value(tab, "window.__actClicks || 0")
+
+    popup_reply = click_by_id(tool, tab, "popup")
+    popup_opened = bool(tool.value(tab, "Boolean(window.__popupOpened)")) or bool(popup_reply.get("openedTabs"))
+
+    blank_reply = click_by_id(tool, tab, "blank")
+    blank_opened = bool(blank_reply.get("openedTabs"))
+
     tool.ask("goto", "--tab", tab, titled_url(case, f"done-{index}"))
-    return {"agent": index, "tab": tab, "ok": True}
+    return {
+        "agent": index,
+        "tab": tab,
+        "ok": True,
+        "filled": after_fill == f"seed-{index}",
+        "typed": after_type == f"seed-{index}-typed-{index}",
+        "pressed": True,
+        "clicked": act_clicks == 1,
+        "popupOpened": popup_opened,
+        "blankOpened": blank_opened,
+        "gotoDone": True,
+    }
+
+
+def summarize_agents(results: list[dict], windows_before: int, windows_after: int) -> dict:
+    """Action counts across all 8 agent connections, included in every case check."""
+    return {
+        "agentsOk": sum(1 for item in results if item.get("ok")),
+        "fills": sum(1 for item in results if item.get("filled")),
+        "types": sum(1 for item in results if item.get("typed")),
+        "presses": sum(1 for item in results if item.get("pressed")),
+        "clicks": sum(1 for item in results if item.get("clicked")),
+        "popupsOpened": sum(1 for item in results if item.get("popupOpened")),
+        "blanksOpened": sum(1 for item in results if item.get("blankOpened")),
+        "gotos": sum(1 for item in results if item.get("gotoDone")),
+        "windowsBefore": windows_before,
+        "windowsAfter": windows_after,
+    }
+
+
+def all_actions_reached(summary: dict) -> bool:
+    return (
+        summary["agentsOk"] == AGENTS
+        and summary["fills"] == AGENTS
+        and summary["types"] == AGENTS
+        and summary["presses"] == AGENTS
+        and summary["clicks"] == AGENTS
+        and summary["popupsOpened"] == AGENTS
+        and summary["blanksOpened"] == AGENTS
+        and summary["gotos"] == AGENTS
+        and summary["windowsAfter"] > summary["windowsBefore"]
+    )
 
 
 def open_agent_tabs(case: Case, include_visible: bool) -> list[str]:
@@ -123,7 +172,7 @@ def open_agent_tabs(case: Case, include_visible: bool) -> list[str]:
     tabs: list[str] = []
     start_index = 0
     if include_visible:
-        case.browser.open(f"/agent.html?name=agent-0", "agent-0", "l")
+        case.browser.open("/agent.html?name=agent-0", "agent-0", "l")
         tabs.append(tool.tab("agent-0"))
         start_index = 1
     for index in range(start_index, AGENTS):
@@ -160,6 +209,9 @@ def run_parallel_agents(
 def other_app_typing(case: Case) -> None:
     """Another app sits in front receiving continuous typing while 8 agents work, including the visible tab."""
     tabs = open_agent_tabs(case, include_visible=True)
+    visible_tab = tabs[0]
+    shaar_window_before = case.browser.window()["id"]
+    windows_before = len(case.browser.large_windows())
     log = case.path("frontmost.jsonl")
     with case.desktop.other_app("side") as other:
         field = wait_until(lambda: case.desktop.find(other.pid, identifier="other-app-field"), 8)
@@ -191,23 +243,38 @@ def other_app_typing(case: Case) -> None:
         typed = (after_field or {}).get("value", "")
         activated = activated_apps(log)
         drift = pointer_drift(pointer_before, pointer_samples)
+        shaar_windows = [w["id"] for w in case.browser.large_windows()]
+        summary = summarize_agents(results, windows_before, len(shaar_windows))
+        visible_still_selected = next(
+            (item["isSelected"] for item in AgentTool(case.browser, "check-agent").ask("tab", "list")
+             if item["id"] == visible_tab),
+            False,
+        )
         case.save("other-app-results.json", {
+            "summary": summary,
             "agents": results,
             "typed": typed,
             "expected": EXPECTED_TEXT,
             "otherPID": other.pid,
             "frontSamples": front_samples,
             "activated": activated,
+            "shaarWindowBefore": shaar_window_before,
+            "shaarWindowsAfter": shaar_windows,
+            "visibleTabStillSelected": visible_still_selected,
             "pointerBefore": pointer_before,
             "pointerDrift": drift,
         })
-        case.check("all eight agents complete their actions",
-                   all(item.get("ok") for item in results), results)
+        case.check("all eight agents complete fill, type, click, popup, blank, and goto",
+                   all_actions_reached(summary), summary)
         case.check("every typed character arrives in the other app in order",
                    typed == EXPECTED_TEXT, {"expected": EXPECTED_TEXT, "typed": typed})
         case.check("the other app stays frontmost the whole time",
                    all(pid == other.pid for pid in front_samples) and not activated,
                    {"otherPID": other.pid, "frontSamples": front_samples, "activated": activated})
+        case.check("agent popups and tabs from the visible tab stay behind Shaar's window and selection",
+                   bool(shaar_windows) and shaar_windows[0] == shaar_window_before and visible_still_selected,
+                   {"shaarWindowBefore": shaar_window_before, "shaarWindowsAfter": shaar_windows,
+                    "visibleTabStillSelected": visible_still_selected})
         case.check("the real pointer never moves",
                    drift <= POINTER_TOLERANCE, {"before": pointer_before, "drift": drift})
 
@@ -217,6 +284,7 @@ def user_tab_typing(case: Case) -> None:
     case.browser.open("/controls.html?name=user-tab", "user-tab", "l")
     tabs = open_agent_tabs(case, include_visible=False)
     front_window = case.browser.window()["id"]
+    windows_before = len(case.browser.large_windows())
     case.browser.click_page("user-tab", "field")
     time.sleep(0.3)
     pointer_before = case.desktop.pointer()
@@ -244,7 +312,9 @@ def user_tab_typing(case: Case) -> None:
     typed_events = case.site.events("user-tab", "typed")
     typed = typed_events[-1]["data"]["value"] if typed_events else ""
     drift = pointer_drift(pointer_before, pointer_samples)
+    summary = summarize_agents(results, windows_before, len(large))
     case.save("user-tab-results.json", {
+        "summary": summary,
         "agents": results,
         "typed": typed,
         "expected": EXPECTED_TEXT,
@@ -254,8 +324,8 @@ def user_tab_typing(case: Case) -> None:
         "pointerBefore": pointer_before,
         "pointerDrift": drift,
     })
-    case.check("all eight agents complete their actions",
-               all(item.get("ok") for item in results), results)
+    case.check("all eight agents complete fill, type, click, popup, blank, and goto",
+               all_actions_reached(summary), summary)
     case.check("every typed character arrives in the user tab in order",
                typed == EXPECTED_TEXT, {"expected": EXPECTED_TEXT, "typed": typed})
     case.check("the user window and Shaar stay in front",
@@ -272,6 +342,7 @@ def address_field_typing(case: Case) -> None:
     case.browser.open("/titled.html?name=user-front", "user-front", "l")
     tabs = open_agent_tabs(case, include_visible=False)
     front_window = case.browser.window()["id"]
+    windows_before = len(case.browser.large_windows())
     open_field(case, "user-front", "l", SEARCH)
     case.desktop.key("a", "cmd")
     case.desktop.key("backspace")
@@ -300,7 +371,9 @@ def address_field_typing(case: Case) -> None:
     case.look("address-field-after-agents")
     typed = field_text(case, "user-front", SEARCH)
     drift = pointer_drift(pointer_before, pointer_samples)
+    summary = summarize_agents(results, windows_before, len(large))
     case.save("address-field-results.json", {
+        "summary": summary,
         "agents": results,
         "typed": typed,
         "expected": EXPECTED_TEXT,
@@ -310,8 +383,8 @@ def address_field_typing(case: Case) -> None:
         "pointerBefore": pointer_before,
         "pointerDrift": drift,
     })
-    case.check("all eight agents complete their actions",
-               all(item.get("ok") for item in results), results)
+    case.check("all eight agents complete fill, type, click, popup, blank, and goto",
+               all_actions_reached(summary), summary)
     case.check("every typed character arrives in the address field in order",
                typed == EXPECTED_TEXT, {"expected": EXPECTED_TEXT, "typed": typed})
     case.check("the user window and Shaar stay in front",

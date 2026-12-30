@@ -18,6 +18,13 @@ struct LocalhostStudioPopover: View {
   @State private var confirmClear = false
   @State private var busy = false
   @State private var failure: String?
+  @State private var personaDraft = PersonaDraft()
+  @State private var environmentDraft = EnvironmentDraft()
+  private let personaStore = LocalhostPersonaStore.shared
+
+  private var personaScope: LocalhostPersonaStore.Scope? {
+    LocalhostPersonaStore.Scope(target: target, isPrivate: store.isPrivate)
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -28,16 +35,19 @@ struct LocalhostStudioPopover: View {
           pageActionsSection
           Divider()
           simulationsSection
-          if let scope = LocalhostPersonaStore.Scope(target: target, isPrivate: store.isPrivate) {
+          if let scope = personaScope {
             Divider()
-            PersonaControls(scope: scope, model: model, busy: $busy, failure: $failure)
+            PersonaControls(
+              scope: scope, model: model, store: personaStore, draft: $personaDraft,
+              busy: $busy, failure: $failure, refreshPersonas: { await refreshPersonas(in: scope) })
           }
           if let group = store.preferences.environmentGroup(for: target)
             ?? LocalhostEnvironmentGroup(localURL: target.url)
           {
             Divider()
             EnvironmentControls(
-              group: group, engine: engine, store: store, target: target, failure: $failure)
+              group: group, engine: engine, store: store, target: target,
+              draft: $environmentDraft, failure: $failure)
           }
         }
       }
@@ -53,6 +63,9 @@ struct LocalhostStudioPopover: View {
     .frame(width: 320)
     .frame(maxHeight: maxHeight)
     .fixedSize(horizontal: false, vertical: true)
+    .task(id: target) {
+      if let scope = personaScope { await refreshPersonas(in: scope) }
+    }
     .confirmationDialog(
       ShellL10n.string("Clear site data for this page?"), isPresented: $confirmClear
     ) {
@@ -60,6 +73,44 @@ struct LocalhostStudioPopover: View {
         run { try await engine.perform(.clearSiteData, for: target) }
       }
       Button(ShellL10n.string("Cancel"), role: .cancel) {}
+    }
+    .confirmationDialog(
+      InspectorToolsL10n.string("Delete saved persona?"),
+      isPresented: Binding(
+        get: { personaDraft.deleting != nil },
+        set: { if !$0 { personaDraft.deleting = nil } }),
+      presenting: personaDraft.deleting
+    ) { persona in
+      Button(InspectorToolsL10n.string("Delete"), role: .destructive) {
+        guard let scope = personaScope else { return }
+        deletePersona(persona, in: scope)
+      }
+      Button(ShellL10n.string("Cancel"), role: .cancel) {}
+    }
+  }
+
+  private func refreshPersonas(in scope: LocalhostPersonaStore.Scope) async {
+    do {
+      personaDraft.personas = try await personaStore.personas(in: scope)
+    } catch {
+      failure = InspectorToolsL10n.string("Could not load saved personas.")
+    }
+  }
+
+  private func deletePersona(
+    _ persona: LocalhostPersonaStore.Persona, in scope: LocalhostPersonaStore.Scope
+  ) {
+    busy = true
+    failure = nil
+    Task {
+      defer { busy = false }
+      do {
+        try await personaStore.delete(persona, in: scope)
+        await refreshPersonas(in: scope)
+      } catch {
+        failure = InspectorToolsL10n.string(
+          "Could not complete the persona action. Check the page and try again.")
+      }
     }
   }
 
@@ -378,6 +429,9 @@ struct LocalhostStudioPopover: View {
 
 /// Shows popover sections without a scroll view when they fit vertically, avoiding macOS RTL
 /// scroll-view edge shifts, and falls back to vertical scrolling only when constrained.
+///
+/// Because `ViewThatFits` evaluates both branches, `content` must not own `@State`; lift
+/// interactive state (and dialogs or tasks that must survive height changes) above this container.
 struct PopoverFittingScroll<Content: View>: View {
   @ViewBuilder let content: () -> Content
 
@@ -425,28 +479,34 @@ private struct DevPopoverChip: View {
   }
 }
 
+private struct PersonaDraft {
+  var personas: [LocalhostPersonaStore.Persona] = []
+  var name = ""
+  var naming = false
+  var deleting: LocalhostPersonaStore.Persona?
+}
+
 private struct PersonaControls: View {
   let scope: LocalhostPersonaStore.Scope
   let model: DeveloperPageModel
+  let store: LocalhostPersonaStore
+  @Binding var draft: PersonaDraft
   @Binding var busy: Bool
   @Binding var failure: String?
-  @State private var personas: [LocalhostPersonaStore.Persona] = []
-  @State private var name = ""
-  @State private var naming = false
-  @State private var deleting: LocalhostPersonaStore.Persona?
-  private let store = LocalhostPersonaStore.shared
+  let refreshPersonas: @MainActor () async -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack {
         DevPopoverSectionTitle(InspectorToolsL10n.string("Auth & Storage"))
         Spacer(minLength: 0)
-        if !naming {
-          Button(InspectorToolsL10n.string("Save state")) { naming = true }
+        if !draft.naming {
+          Button(InspectorToolsL10n.string("Save state")) { draft.naming = true }
             .buttonStyle(.plain)
             .font(.caption.weight(.medium))
             .foregroundStyle(Color.accentColor)
             .padding(.horizontal, 8)
+            .accessibilityIdentifier("dev.saveState")
         }
       }
       ScrollView(.horizontal) {
@@ -454,7 +514,7 @@ private struct PersonaControls: View {
           DevPopoverChip(title: InspectorToolsL10n.string("Logged Out")) {
             run { try await scope.restore(.init(), on: model) }
           }
-          ForEach(personas) { persona in
+          ForEach(draft.personas) { persona in
             HStack(spacing: 4) {
               DevPopoverChip(title: persona.name) {
                 run {
@@ -463,7 +523,7 @@ private struct PersonaControls: View {
                 }
               }
               Button {
-                deleting = persona
+                draft.deleting = persona
               } label: {
                 Image(systemName: "xmark.circle.fill")
                   .font(.caption)
@@ -480,24 +540,26 @@ private struct PersonaControls: View {
       }
       .scrollIndicators(.never)
       .fixedSize(horizontal: false, vertical: true)
-      if naming {
+      if draft.naming {
         VStack(alignment: .leading, spacing: 6) {
           HStack(spacing: 6) {
-            TextField(InspectorToolsL10n.string("Persona name"), text: $name)
+            TextField(InspectorToolsL10n.string("Persona name"), text: $draft.name)
               .textFieldStyle(.roundedBorder)
               .controlSize(.small)
-            Button(ShellL10n.string("Cancel")) { naming = false }
+              .accessibilityIdentifier("dev.personaName")
+            Button(ShellL10n.string("Cancel")) { draft.naming = false }
               .controlSize(.small)
             Button(InspectorToolsL10n.string("Save")) {
+              let savedName = draft.name
               run {
                 let snapshot = try await scope.capture(from: model)
-                _ = try await store.save(snapshot, named: name, in: scope)
-                name = ""
-                naming = false
+                _ = try await store.save(snapshot, named: savedName, in: scope)
+                draft.name = ""
+                draft.naming = false
               }
             }
             .controlSize(.small)
-            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }
           Text(
             InspectorToolsL10n.string(
@@ -511,25 +573,6 @@ private struct PersonaControls: View {
       }
     }
     .padding(8)
-    .task { await refresh() }
-    .confirmationDialog(
-      InspectorToolsL10n.string("Delete saved persona?"),
-      isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-      presenting: deleting
-    ) { persona in
-      Button(InspectorToolsL10n.string("Delete"), role: .destructive) {
-        run { try await store.delete(persona, in: scope) }
-      }
-      Button(ShellL10n.string("Cancel"), role: .cancel) {}
-    }
-  }
-
-  private func refresh() async {
-    do {
-      personas = try await store.personas(in: scope)
-    } catch {
-      failure = InspectorToolsL10n.string("Could not load saved personas.")
-    }
   }
 
   private func run(_ operation: @escaping @MainActor () async throws -> Void) {
@@ -539,7 +582,7 @@ private struct PersonaControls: View {
       defer { busy = false }
       do {
         try await operation()
-        await refresh()
+        await refreshPersonas()
       } catch {
         failure = InspectorToolsL10n.string(
           "Could not complete the persona action. Check the page and try again.")
@@ -548,16 +591,20 @@ private struct PersonaControls: View {
   }
 }
 
+private struct EnvironmentDraft {
+  var editing: LocalhostEnvironmentGroup.Label?
+  var address = ""
+}
+
 private struct EnvironmentControls: View {
   typealias Destination = LocalhostEnvironmentGroup.Label
   let group: LocalhostEnvironmentGroup
   let engine: BrowserEngine
   let store: BrowserStore
   let target: SiteControlTarget
+  @Binding var draft: EnvironmentDraft
   @Binding var failure: String?
   @Environment(\.dismiss) private var dismiss
-  @State private var editing: Destination?
-  @State private var address = ""
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -578,6 +625,7 @@ private struct EnvironmentControls: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .padding(.horizontal, 8)
+        .accessibilityIdentifier("dev.editOrigins")
       }
       HStack(spacing: 6) {
         ForEach(Destination.allCases, id: \.self) { item in
@@ -594,17 +642,18 @@ private struct EnvironmentControls: View {
         }
       }
       .padding(.horizontal, 8)
-      if let editing {
+      if let editing = draft.editing {
         VStack(alignment: .leading, spacing: 6) {
-          TextField(editing.title, text: $address, prompt: Text(verbatim: "https://…"))
+          TextField(editing.title, text: $draft.address, prompt: Text(verbatim: "https://…"))
             .textFieldStyle(.roundedBorder)
             .controlSize(.small)
             .environment(\.layoutDirection, .leftToRight)
             .monospacedDigit()
+            .accessibilityIdentifier("dev.originAddress")
           HStack {
             Text(editing.title).font(.caption).foregroundStyle(.secondary)
             Spacer()
-            Button(ShellL10n.string("Cancel")) { self.editing = nil }.controlSize(.small)
+            Button(ShellL10n.string("Cancel")) { draft.editing = nil }.controlSize(.small)
             Button(InspectorToolsL10n.string("Save")) { save(editing) }.controlSize(.small)
           }
         }
@@ -620,14 +669,14 @@ private struct EnvironmentControls: View {
   }
 
   private func edit(_ item: Destination) {
-    editing = item
-    address = group[item] ?? ""
+    draft.editing = item
+    draft.address = group[item] ?? ""
     failure = nil
   }
 
   private func save(_ item: Destination) {
     var next = group
-    guard next.set(address, for: item),
+    guard next.set(draft.address, for: item),
       store.preferences.saveEnvironmentGroup(next, for: target.profileID)
     else {
       failure =
@@ -636,7 +685,7 @@ private struct EnvironmentControls: View {
       return
     }
     failure = nil
-    editing = nil
+    draft.editing = nil
   }
 
   private func navigate(_ origin: String) {

@@ -335,21 +335,31 @@ extension AutoPictureInPicture.Engine {
         }
         let reply: @Sendable (Bool) -> Void = { finish($0, nil) }
         guard let controller = store?.separateFullscreen, controller.pageWindowTabID == page
-        else { return runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply) }
+        else {
+          store?.separateFullscreen?.cancelPictureInPicture(for: page, keepingAlreadyOpen: true)
+          return runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply)
+        }
         guard controller.pageWindow?.isOnActiveSpace == true else {
           controller.cancelPictureInPicture(for: page)
+          controller.holdPageWindowForFloatingVideo(for: page)
           return runtime.enterPictureInPicture(inTabID: page.uuidString) {
             [weak controller] requested in
             finish(requested) { controller?.dismissForFloatingVideo(for: page) }
           }
         }
-        controller.preparePictureInPicture(for: page) { [weak store] ready in
+        controller.preparePictureInPicture(for: page) { [weak store, weak controller] ready in
+          guard ready else { return reply(false) }
           // The user may already be back, or the tab may have moved or stopped playing.
-          guard ready, let engine = store?.engine, !engine.isClosed,
+          guard let engine = store?.engine, !engine.isClosed,
             engine.liveTabs.contains(page), !engine.events.router.isWindowClosing(engine.windowID),
             !engine.autoPictureInPicture.visiblePages.contains(page), engine.wouldFloat(page)
-          else { return reply(false) }
-          runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply)
+          else {
+            controller?.dismissForFloatingVideo(for: page)
+            return reply(false)
+          }
+          runtime.enterPictureInPicture(inTabID: page.uuidString) { [weak controller] requested in
+            finish(requested) { controller?.dismissForFloatingVideo(for: page) }
+          }
         }
       },
       exit: { runtime.exitPictureInPicture(inTabID: $0.uuidString) },

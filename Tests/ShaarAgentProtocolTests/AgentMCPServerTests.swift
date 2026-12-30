@@ -86,8 +86,68 @@ import Testing
       to: server())
     let result = program.answers.first?["result"]
     #expect(result?["protocolVersion"] == "2025-06-18")
+    #expect(result?["capabilities"] == ["tools": ["listChanged": true]])
     #expect(result?["serverInfo"] == ["name": "shaar", "version": "1.2"])
     #expect(result?["instructions"] == "Short")
+  }
+
+  @Test func restoresHandoffStateAndEmitsToolsListChanged() async {
+    let first = server()
+    await say(
+      #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"Codex"}}}"#,
+      to: first)
+    let state = await first.handoffState
+    #expect(
+      state
+        == AgentMCPServer.HandoffState(
+          agent: "Codex", protocolVersion: "2025-06-18", initialized: true))
+
+    let secondProgram = Program()
+    let second = AgentMCPServer(
+      version: "1.3", instructions: "Short", guide: "Guide",
+      send: { secondProgram.take($0) },
+      execute: { AgentResponse(["agent": .string($0.agent ?? "")]) },
+      handoff: state)
+    await second.notifyToolsListChanged()
+    await say(
+      #"{"id":2,"method":"tools/call","params":{"name":"shaar_status"}}"#,
+      to: second)
+    #expect(
+      secondProgram.answers.first
+        == ["jsonrpc": "2.0", "method": "notifications/tools/list_changed"])
+    #expect(secondProgram.answers.last?["id"] == 2)
+    #expect(secondProgram.answers.last?["result"]?["content"]?[0]?["text"] == "agent: Codex")
+  }
+
+  @Test func resolvesLegacy036ToolNames() async throws {
+    let requests = Mutex<[AgentRequest]>([])
+    let server = self.server { request in
+      requests.withLock { $0.append(request) }
+      return AgentResponse("done")
+    }
+    let legacyCases: [(String, AgentMethod)] = [
+      ("shaar_folder_create", .folderCreate),
+      ("shaar_folder_delete", .folderDelete),
+      ("shaar_folder_rename", .folderRename),
+      ("shaar_space_create", .spaceCreate),
+      ("shaar_space_delete", .spaceDelete),
+      ("shaar_space_change", .spaceChange),
+      ("shaar_favorite_add", .favoriteAdd),
+      ("shaar_favorite_move", .favoriteMove),
+      ("shaar_favorite_remove", .favoriteRemove),
+    ]
+    for (index, (toolName, expectedMethod)) in legacyCases.enumerated() {
+      let call: JSONValue = [
+        "id": .int(Int64(index + 1)),
+        "method": "tools/call",
+        "params": ["name": .string(toolName), "arguments": [:]],
+      ]
+      await server.receive(try JSONEncoder().encode(call))
+      await server.waitForCalls()
+      let last = try #require(requests.withLock { $0.last })
+      #expect(last.method == expectedMethod)
+      #expect(program.answers.last?["error"] == nil)
+    }
   }
 
   @Test func offersTheNewestVersionToAnUnknownOne() async {

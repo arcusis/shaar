@@ -247,6 +247,51 @@ struct LocalhostQuickControlsTests {
     #expect(docHeight > scroll.contentView.bounds.height)
   }
 
+  @Test func editOriginsAndSaveStateSurvivePopoverGrowthAcrossMaxHeight() throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let basePopover = LocalhostStudioPopover(
+      engine: fixture.engine, store: fixture.store, model: fixture.model,
+      target: fixture.model.target,
+      servers: [LocalhostServer(port: 3000)],
+      reportSiteActionFailure: {})
+    let baseHeight = NSHostingView(rootView: basePopover).fittingSize.height
+    let constrainedHeight = baseHeight + 10
+    let popover = LocalhostStudioPopover(
+      engine: fixture.engine, store: fixture.store, model: fixture.model,
+      target: fixture.model.target,
+      servers: [LocalhostServer(port: 3000)],
+      maxHeight: constrainedHeight,
+      reportSiteActionFailure: {})
+    let page = UnseenPage(
+      popover.background(Color.white), size: NSSize(width: 320, height: constrainedHeight))
+    defer { page.close() }
+
+    page.press(try #require(page.element("dev.saveState"))) {
+      page.element("dev.personaName") != nil
+    }
+    page.type("Admin")
+    #expect(page.element("dev.personaName")?.value as? String == "Admin")
+
+    page.press(try #require(page.button(InspectorToolsL10n.string("Preview")))) {
+      page.element("dev.originAddress") != nil
+    }
+    func textFields(in view: NSView) -> [NSTextField] {
+      let own = (view as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? []
+      return own + view.subviews.flatMap(textFields(in:))
+    }
+    let originField = try #require(
+      textFields(in: page.host).first { $0.stringValue != "Admin" })
+    if originField.currentEditor() == nil { originField.window?.makeFirstResponder(originField) }
+    if let editor = originField.currentEditor() as? NSTextView {
+      editor.selectAll(nil)
+      editor.insertText("https://preview.example", replacementRange: editor.selectedRange())
+      page.settle()
+    }
+    #expect(page.element("dev.personaName")?.value as? String == "Admin")
+    #expect(page.element("dev.originAddress")?.value as? String == "https://preview.example")
+  }
+
   @Test func storageClearWaitsForAllRequestsAndReportsFailure() throws {
     let context = try #require(JSContext())
     let script = BrowserEngine.pageStorageScript(origin: "http://localhost")

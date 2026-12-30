@@ -70,7 +70,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("long_sidebar", ("long_sidebar",)),
     ("spaces_overview", ("spaces_overview",)),
     ("panels", ("command_panel_clicks",)),
-    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen")),
+    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen", "share_panel")),
     ("dev_mode", ("dev_mode_popover",)),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard", "early_keys")),
     ("temporary_pages", ("temporary_pages",)),

@@ -16,6 +16,7 @@ struct ShaarTool: Sendable {
   let answer: @Sendable (AgentRequest) async -> AgentResponse
   let version: String
   let serve: @Sendable () async -> Void
+  var serveHandoff: (@Sendable (Int32) async -> Void)?
   var environment = ProcessInfo.processInfo.environment
   var folder = FileManager.default.currentDirectoryPath
 
@@ -28,7 +29,11 @@ struct ShaarTool: Sendable {
     case nil, "help", "--help", "-h": return Output(text: ToolHelp.text(for: rest))
     case "version", "--version", "-v": return Output(text: version)
     case "mcp":
-      await serve()
+      if rest.count == 2, rest[0] == "--handoff-fd", let fd = Int32(rest[1]), let serveHandoff {
+        await serveHandoff(fd)
+      } else {
+        await serve()
+      }
       return Output()
     case "skills": return Output(text: AgentGuide.text)
     case "setup": return AgentSetup.run(rest)

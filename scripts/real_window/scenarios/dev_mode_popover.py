@@ -16,7 +16,7 @@ from browser import Browser, BrowserError
 from desktop import center, remove, wait_until, walk
 from evidence import Evidence
 from scenarios.private_settings import SECTION, open_settings, settings_window, window_texts
-from site_controls import body, entry, panel
+from site_controls import body, entry, inside, panel, scroll_to, shown_panel
 from steps import Case, app_nodes, go_to, run_cases, wait_for_control, wait_for_new_window, with_new_profile
 from tabs import open_page, quit_app
 
@@ -24,6 +24,9 @@ from tabs import open_page, quit_app
 PAGE = "dev-mode"
 PATH = f"/titled.html?name={PAGE}"
 DEV_BUTTON = "browser.developmentMode"
+SHARE_BUTTON = "browser.chrome.share"
+SMALL_WINDOW = {"width": 760, "height": 520}
+SHOWN_AT_THE_LOWER_EDGE = 100
 EXT_FOLDER = Path.home() / "Shaar unpacked dev ext"
 
 
@@ -191,10 +194,52 @@ def settings_unpacked_reload(case: Case) -> None:
         remove(EXT_FOLDER)
 
 
+def low_screen_edit_origins_and_hebrew_share(case: Case) -> None:
+    open_page(case, PATH, PAGE, "l")
+    screen = case.desktop.visible_area()
+    lower_edge = screen["y"] + screen["height"]
+    target = {"x": screen["x"] + 100, "y": lower_edge - SHOWN_AT_THE_LOWER_EDGE, **SMALL_WINDOW}
+    case.desktop.place_window(case.browser.pid, case.browser.window()["frame"], target)
+    time.sleep(0.8)
+    open_dev_popover(case)
+    preview, _ = scroll_to(case, "Preview")
+    case.desktop.click(*center(preview))
+    time.sleep(0.6)
+    address_open = wait_until(
+        lambda: any(item.get("identifier") == "dev.originAddress" for item in walk(shown_panel(case))),
+        5,
+    )
+    case.look("low-screen-edit-origins")
+    case.check("Edit origins field stays open after low-screen popover growth", address_open)
+    case.desktop.key("escape")
+    time.sleep(0.4)
+
+    quit_app(case)
+    subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"],
+                    "BrowserLanguage.selection", "he"], check=True)
+    case.browser.launch()
+    open_page(case, PATH, PAGE)
+    case.desktop.place_window(case.browser.pid, case.browser.window()["frame"], target)
+    time.sleep(0.8)
+    wait_for_control(case, SHARE_BUTTON)
+    case.browser.click_control(SHARE_BUTTON)
+    if not wait_until(lambda: panel(case), 8):
+        raise BrowserError("The Share button did not open the Share panel on a low screen")
+    time.sleep(0.8)
+    share_node = shown_panel(case)
+    seen = body(share_node)
+    case.look("low-screen-share-hebrew")
+    case.check("Hebrew Share panel fits on low screen", inside(seen, screen),
+               {"screen": screen, "panel": seen})
+    has_scroller = any(item.get("role") == "AXScrollBar" for item in walk(share_node))
+    case.check("Hebrew Share panel fits without scrolling", not has_scroller)
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {name: with_new_profile(action) for name, action in {
         "Dev Mode popover normal and active simulation": normal_and_active_simulation,
         "Dev Mode popover in dark mode": dark_mode_popover,
         "Dev Mode popover in Hebrew": hebrew_popover,
+        "Low screen Dev Mode edit origins and Hebrew Share panel": low_screen_edit_origins_and_hebrew_share,
         "Settings Developer unpacked extension reload": settings_unpacked_reload,
     }.items()})

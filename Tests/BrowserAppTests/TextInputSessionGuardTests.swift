@@ -341,4 +341,120 @@ final class TextInputSessionGuardTests: XCTestCase {
     unblock.signal()
     XCTAssertLessThan(elapsed, .milliseconds(600), "200ms cap must prevent hang")
   }
+
+  func testInstallAppLifecycleObserversRoutesPrivateNotificationCenterEvents() {
+    let env = FakeTextInputEnvironment()
+    env.allWindows = [makeWindow()]
+    let guardObj = TextInputSessionGuard(environment: env)
+    let center = NotificationCenter()
+
+    guardObj.installAppLifecycleObservers(in: center)
+    // Calling twice is idempotent and does not register duplicate observers.
+    guardObj.installAppLifecycleObservers(in: center)
+
+    env.isAppActive = false
+    center.post(name: NSApplication.didResignActiveNotification, object: nil)
+    XCTAssertEqual(env.events, ["deactivate"])
+
+    env.isAppActive = true
+    center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+    XCTAssertEqual(env.events, ["deactivate", "activate"])
+
+    center.post(name: NSApplication.willTerminateNotification, object: nil)
+    XCTAssertEqual(
+      env.events,
+      [
+        "deactivate", "activate",
+        "endEditing", "makeFirstResponder(nil)", "discardMarkedText", "deactivate", "updateWindows",
+      ])
+  }
+
+  func testGuardEdgeBranchesForResignBecomeClosingWindowAndBackgroundDefense() {
+    let env = FakeTextInputEnvironment()
+    let guardObj = TextInputSessionGuard(environment: env)
+
+    // Resign when no input context is active -> becomeActive is a no-op.
+    env.hasCurrentInputContext = false
+    env.isAppActive = false
+    guardObj.handleApplicationDidResignActive()
+    env.isAppActive = true
+    guardObj.handleApplicationDidBecomeActive()
+    XCTAssertTrue(env.events.isEmpty)
+
+    // Background defense: no holder PID or unrelated PID -> does not fire.
+    env.isAppActive = false
+    env.secureInputSnapshot = SecureInputSnapshot(
+      isEnabled: true, holderPID: nil, autoFillPanelPIDs: [])
+    XCTAssertFalse(guardObj.enforceBackgroundSecureInputGuard(reason: "no-pid"))
+    env.secureInputSnapshot = SecureInputSnapshot(
+      isEnabled: true, holderPID: 7777, autoFillPanelPIDs: [8888])
+    XCTAssertFalse(guardObj.enforceBackgroundSecureInputGuard(reason: "other-pid"))
+    XCTAssertTrue(env.events.isEmpty)
+
+    // Background defense: held by Shaar PID directly -> deactivates once and logs.
+    env.secureInputSnapshot = SecureInputSnapshot(
+      isEnabled: true, holderPID: env.currentPID, autoFillPanelPIDs: [])
+    XCTAssertTrue(guardObj.enforceBackgroundSecureInputGuard(reason: "shaar-pid"))
+    XCTAssertEqual(env.events, ["deactivate"])
+    XCTAssertEqual(env.loggedWarnings.count, 1)
+
+    // Closing nil window is a no-op; closing window that owns input context discards & deactivates.
+    env.events.removeAll()
+    guardObj.endSessionForClosingWindow(nil, reason: "nil-window")
+    XCTAssertTrue(env.events.isEmpty)
+
+    let closingWindow = makeWindow()
+    env.inputContextOwnerWindow = closingWindow
+    guardObj.endSessionForClosingWindow(closingWindow, reason: "owned-window")
+    XCTAssertEqual(
+      env.events,
+      ["endEditing", "makeFirstResponder(nil)", "discardMarkedText", "deactivate", "updateWindows"])
+
+    // Departing page owns input context without being first responder -> cleans context only.
+    env.events.removeAll()
+    let pageView = NSView()
+    env.firstResponderOwner = nil
+    env.inputContextOwnerView = pageView
+    let hadKeyboard = guardObj.endSessionForDepartingPage(
+      pageView, in: closingWindow, reason: "tab-close")
+    XCTAssertFalse(hadKeyboard)
+    XCTAssertEqual(env.events, ["discardMarkedText", "deactivate", "updateWindows"])
+  }
+
+  func testLiveTextInputSessionEnvironmentOffscreenSurface() {
+    let env = LiveTextInputSessionEnvironment()
+    XCTAssertEqual(env.currentPID, getpid())
+    _ = env.isAppActive
+    _ = env.isSecureInputEnabled
+    _ = env.hasCurrentInputContext
+    _ = env.allWindows
+
+    let window = makeWindow()
+    let pageView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    let childView = NSTextField(frame: NSRect(x: 10, y: 10, width: 80, height: 24))
+    let otherView = NSTextField(frame: NSRect(x: 10, y: 50, width: 80, height: 24))
+    pageView.addSubview(childView)
+    window.contentView?.addSubview(pageView)
+    window.contentView?.addSubview(otherView)
+
+    XCTAssertTrue(window.makeFirstResponder(childView))
+    XCTAssertTrue(env.isFirstResponderOwned(by: pageView, in: window))
+    XCTAssertFalse(env.isFirstResponderOwned(by: otherView, in: window))
+
+    _ = env.currentInputContextBelongs(to: pageView)
+    _ = env.currentInputContextBelongs(to: window)
+
+    env.endEditing(in: window)
+    env.resignFirstResponder(in: window)
+    XCTAssertFalse(env.isFirstResponderOwned(by: pageView, in: window))
+
+    env.discardMarkedTextInCurrentInputContext()
+    env.deactivateCurrentInputContext()
+    env.activateCurrentInputContext()
+    env.updateWindows()
+
+    let snapshot = env.readSecureInputSnapshot()
+    XCTAssertNotNil(snapshot.autoFillPanelPIDs)
+    env.logWarning("TextInputSessionGuard unit test log check")
+  }
 }

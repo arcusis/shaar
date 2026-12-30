@@ -18,7 +18,7 @@ import subprocess
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until
+from desktop import center, wait_until, walk
 from evidence import Evidence
 from site_controls import BUTTON, click_entry, entry, inside, open_panel, shown_panel
 from steps import Case, run_cases, wait_for_control, with_new_profile
@@ -61,6 +61,16 @@ def place(case: Case, target: dict) -> None:
     time.sleep(0.8)
 
 
+def inspector_tabs(case: Case) -> list[dict]:
+    tree = case.desktop.window_tree(case.browser.pid)
+    buttons = [
+        node for node in walk(tree)
+        if node.get("role") == "AXButton" and node.get("label") == "Inspector section"
+        and node.get("frame")
+    ]
+    return sorted(buttons, key=lambda node: node["frame"]["x"])
+
+
 def design_styles_search_audit_light(case: Case) -> None:
     open_page(case, PATH, PAGE, "l")
     place(case, NARROW_DOCK_WINDOW)
@@ -71,9 +81,9 @@ def design_styles_search_audit_light(case: Case) -> None:
     place(case, WIDE_INSPECTOR_WINDOW)
     case.look("design-wide-light")
 
-    styles_tab = wait_until(lambda: case.browser.element("Styles"), 6)
-    if case.check("Styles tab is present", styles_tab):
-        case.desktop.click(*center(styles_tab["frame"]))
+    tabs = wait_until(lambda: (found := inspector_tabs(case)) if len(found) == 6 else None, 6)
+    if case.check("all 6 Inspector tabs are present", bool(tabs)):
+        case.desktop.click(*center(tabs[1]["frame"]))
         time.sleep(1.5)
         case.look("styles-wide-light")
 
@@ -89,10 +99,10 @@ def design_styles_search_audit_light(case: Case) -> None:
             case.desktop.click(*center(clear["frame"]))
             time.sleep(0.5)
 
-    a11y_tab = wait_until(lambda: case.browser.element("Accessibility"), 6)
-    if case.check("Accessibility tab is present", a11y_tab):
-        case.desktop.click(*center(a11y_tab["frame"]))
-        time.sleep(1.0)
+    tabs = inspector_tabs(case)
+    if case.check("Accessibility tab is present", len(tabs) == 6):
+        case.desktop.click(*center(tabs[3]["frame"]))
+        time.sleep(1.2)
         audit_header = wait_until(lambda: case.browser.element("Accessibility audit"), 6)
         if audit_header:
             case.desktop.click(*center(audit_header["frame"]))

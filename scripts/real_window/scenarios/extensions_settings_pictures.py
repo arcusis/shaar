@@ -320,7 +320,7 @@ def capture_all(case: Case) -> None:
         # 30 extensions in Personal
         load_unpacked_folders(case, folders[1:])
         many_loaded = wait_until(
-            lambda: find(browser, "Momentum", timeout=0) is not None, 15, 0.3,
+            lambda: find(browser, "MetaMask", timeout=0) is not None, 15, 0.3,
         )
         case.check("30 extensions loaded in Extensions list", bool(many_loaded))
 

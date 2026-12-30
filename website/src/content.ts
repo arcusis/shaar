@@ -13,19 +13,19 @@ export const commandInterfaceName = "Nativ";
 
 // Current public release. Asset names follow scripts/release_feed.py: Shaar_<version>_aarch64.dmg and Shaar-<version>-macos.zip.
 // Sizes and sums are those that GitHub shows for the files of the release.
-const version = "0.3.6";
+const version = "0.3.7";
 export const release = {
   version,
   url: `${repository}/releases/tag/v${version}`,
   dmg: {
     url: `${repository}/releases/download/v${version}/Shaar_${version}_aarch64.dmg`,
-    size: "180 MB",
-    sha256: "1220e62a7f5d70e04da173a91e6fa644ff6834916b65709ff6ac2c148be0d842",
+    size: "178 MB",
+    sha256: "b514f435556f84575760493ac3981ca830a4e038f7003a2b27dac247339be391",
   },
   zip: {
     url: `${repository}/releases/download/v${version}/Shaar-${version}-macos.zip`,
     size: "166 MB",
-    sha256: "41b25098d6df8c9950765f777c0e45a3e0900f12faabe14df7390655c0970fc3",
+    sha256: "97242a89b28a75c05e64e476b65325a274a2fffc64f30ee8b5caeb60e4093eea",
   },
 };
 
@@ -39,52 +39,23 @@ export const appStore = {
 export const streamingNotice = `Shaar ${release.version} does not include Google Widevine. Some protected audio and video may not play.`;
 export const passkeyNotice = `The Bitwarden extension can open its own passkey prompt. Shaar ${release.version} does not support passkeys from iCloud Keychain.`;
 
-// Keep the preview separate from the signed downloads until GitHub publishes both assets.
-export const releasePreview = {
-  version: "0.3.7",
-  groups: [
-    {
-      heading: "On your Mac",
-      items: [
-        "Engine 74 brings Chromium 157 to Apple silicon with profile-guided optimization (PGO) and ThinLTO.",
-        "The sidebar, window resizing and Space switching target 120 Hz on supported displays. Shaar adjusts how many tabs it keeps awake to suit your Mac, from an 8 GB MacBook Air to a 128 GB Mac Studio.",
-        "Opus Settings and onboarding give you a four-step setup and searchable settings. Press Command-F in Settings to jump to a control in English or Hebrew.",
-        "Hebrew layouts follow right-to-left reading order while addresses and shortcuts stay readable. CoreSpotlight lets you find saved Spaces, Favorites and tabs in Spotlight. Private windows stay out of the index.",
-      ],
-    },
-    {
-      heading: "Next-generation F12 DevTools",
-      items: [
-        "Try API mocking to see how your app handles a timeout or a failed request. Use the Event Scrubber to trace what happened before the failure.",
-        "Watch the Vitals HUD as the page loads. Turn on Visual Overlays to see what shifted or repainted, then compare phone, tablet and desktop layouts in Multi-Viewport.",
-        "Inspect IndexedDB, caches and service workers for the current site in the Storage Cockpit.",
-        "Edit a style in Inspector and review the Live CSS Diff. Send to Agent copies your changes, the selected element or a redacted bundle to the clipboard.",
-      ],
-    },
-    {
-      heading: "AI agent automation",
-      items: [
-        "Agents can batch actions and ask for just the changes since the last snapshot. Developers report 4.6–6× faster automation on selected workflows in development builds. Results vary by page and task.",
-        "The goal is 100% coverage of regular browser controls through the CLI and MCP. Agents can manage nested folders, pinned tabs, profiles and supported settings. You choose whether to turn on access. Private windows remain off limits.",
-      ],
-    },
-  ],
-};
-
 // Release-note groups for the current public beta. The download itself is `release`.
 export const releaseNotes = {
   highlights: [
-    "Come from Arc, Chrome, Firefox or Edge with your tabs, bookmarks and history. Shaar shows what it found before anything is copied, and you leave out what you do not want.",
-    "History is now a page. Press Command-Y. You see the last year day by day, search it, and delete a page, a day or a whole website.",
-    "Shaar now keeps history for one year instead of 90 days. You can choose 3 months or forever in Settings, Privacy & Security.",
-    "In private windows, websites can now keep cookies and data until the last private window closes. You can block this in Settings, Privacy & Security.",
-    "Private windows no longer have pinned tabs or Favorites. They have folders and Spaces.",
-    "Give a pinned tab your own name. Choose Rename Tab… in its menu.",
-    "Export your bookmarks to one file with Bookmarks > Export Bookmarks….",
-    "Settings lists every extension once, and you choose for each profile whether it is on. The Extensions button shows large icons.",
-    "If you let AI agents use Shaar, they can now open it, and keep your tabs, folders, Favorites and Spaces in order. A pointer shows where an agent works on the page you look at.",
-    "Website notifications arrive again after you opened Privacy & Security in Settings.",
-    "If a download is running when you quit, Shaar asks you first.",
+    "Shaar shows your windows right away without the startup animation or sound. In our tests, windows with 100 and with 300 tabs closed in less than half a second.",
+    "Search in Settings with Command-F in English or Hebrew. Setup now has four short steps, and you can skip each of them.",
+    "One import for six browsers: choose File > Import from Another Browser… for Arc, Chrome, Safari, Firefox, Edge or Brave. History from Arc now comes along too.",
+    "Undo Import also works while history is still being copied, and keeps history that was already in an existing profile. If a history import was interrupted, Shaar tells you at the next start and skips visits you already have when you import again.",
+    "Share a page from the toolbar or File > Share Page…. Shaar removes known tracking parts from the link first.",
+    "Select a download in Downloads and press Space for Quick Look, or read bundled licenses offline under Shaar > About Shaar > Acknowledgements.",
+    "VoiceOver reads both sides of a Split View, reports when a tab plays sound, announces whether a folder is open or closed, and reads dates, filters and the calendar in History.",
+    "In Hebrew, web addresses and keyboard shortcuts keep their order inside Hebrew text.",
+    "When a website asks to open another app such as Mail or Zoom, Return no longer opens it; click Open Once instead. Local addresses (localhost, 127.0.0.1, .local and .test) open with http unless you type https:// in front.",
+    "Private windows have a newer list of trackers to block, and the address bar no longer completes an address to another website whose name only starts the same way.",
+    "An AI agent connected in Settings > AI Agents can now also work with folders inside folders, profiles and some settings, run several steps with one command, and read only what changed on a page.",
+    "For developers: press Command-T to see local servers running on your Mac under Local Servers, and see an error count in the corner of local pages (click-to-open works on macOS 27; on macOS 26 open Console in View > Inspect Element). View > Inspect Element also adds Storage and visual overlays for overflow and Tab key order.",
+    "A tab with a page from a server on your Mac no longer goes to sleep.",
+    "Repaired: sign-in windows keep keyboard focus across redirects, Escape closes the address panel with one press, interrupted Space swipes no longer get stuck, and slow or unresponsive pages get more time or ask before closing.",
     "macOS 27 keeps other apps out of the data of browsers such as Chrome, Edge and Firefox. Shaar then shows what you can do: choose the folder, or allow Shaar in System Settings, Privacy & Security, Files & Folders. You can also choose a bookmarks file that you exported in the other browser.",
     "Private windows do not offer websites the camera, the microphone or screen sharing.",
     streamingNotice,

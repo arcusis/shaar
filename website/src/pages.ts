@@ -8,7 +8,6 @@ import {
   appStore,
   release,
   releaseNotes,
-  releasePreview,
   repository,
   type SitePage,
   streamingNotice,
@@ -58,7 +57,7 @@ export function Pages(license: string, notice: string, thirdPartyNotices: string
         <h2 id="check-the-file">Check the file</h2><p>To make sure that a download is complete and unchanged, compare its SHA-256 sum. In Terminal, run <code>shasum -a 256</code> with the file.</p><pre tabindex="0"><code>${checksums}</code></pre>
         <h2>Updates</h2><p>Release builds use Sparkle for automatic updates. The update feed remains at <a href="${appcast}">${appcast}</a>.</p><p>Before you update from Shaar 0.3.3 or earlier, save your work and close every page with unsaved changes. If Shaar stays open after <strong>Install and Relaunch</strong> and its menus are empty, press Option-Command-Escape, select Shaar and choose <strong>Force Quit</strong>. The update then finishes, and Shaar opens again by itself.</p>
         <h2>Questions</h2>${questionList(commonQuestions)}
-        <div class="related-links"><a href="/handbook/">Read the Shaar Handbook ↗</a><a href="/changelog/">Preview Shaar ${releasePreview.version} and read release notes ↗</a><a href="/#spaces">Explore Shaar ${release.version} ↗</a><a href="/arc-alternative/">Coming from Arc ↗</a><a href="/verification/">Security & verification ↗</a><a href="/building/">Build from source ↗</a><a href="${repository}/releases">All published releases ↗</a></div>`,
+        <div class="related-links"><a href="/handbook/">Read the Shaar Handbook ↗</a><a href="/changelog/#current">What’s new in Shaar ${release.version} ↗</a><a href="/#spaces">Explore Shaar ${release.version} ↗</a><a href="/arc-alternative/">Coming from Arc ↗</a><a href="/verification/">Security & verification ↗</a><a href="/building/">Build from source ↗</a><a href="${repository}/releases">All published releases ↗</a></div>`,
     },
     handbookPage(),
     arcPage(),
@@ -66,13 +65,8 @@ export function Pages(license: string, notice: string, thirdPartyNotices: string
       path: "/changelog/",
       title: "Changelog and release notes",
       heading: "Changelog",
-      description: `Preview Shaar ${releasePreview.version} for Mac and read the release notes for the current ${release.version} beta.`,
-      body: `<article id="preview" class="release-notes">
-        <div class="release-heading"><h2>${releasePreview.version} <span class="tag">Release preview</span></h2></div>
-        <p>Here’s what we’re preparing for Shaar ${releasePreview.version}. The <a href="/download/">current download is Shaar ${release.version}</a>.</p>
-        ${noteGroups(releasePreview.groups)}
-      </article>
-      <article id="current" class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/handbook/">Read the Shaar Handbook</a> or <a href="/#spaces">see it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${releaseNotesHtml}</article><p class="source-note">The <a href="/privacy/">Privacy Policy</a> changed on ${privacyEffective}. It now describes <a href="/privacy/#ai-control">what else AI programs can do in Shaar</a> after you let them in, <a href="/privacy/#private-windows">what websites can save in a private window</a>, and <a href="/privacy/#on-your-mac">how long history is kept</a>.</p><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
+      description: `Release notes for Shaar ${release.version} for Mac, public beta.`,
+      body: `<article id="current" class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/handbook/">Read the Shaar Handbook</a> or <a href="/#spaces">see it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${releaseNotesHtml}</article><p class="source-note">The <a href="/privacy/">Privacy Policy</a> changed on ${privacyEffective}. It now describes <a href="/privacy/#ai-control">what else AI programs can do in Shaar</a> after you let them in, <a href="/privacy/#private-windows">what websites can save in a private window</a>, and <a href="/privacy/#on-your-mac">how long history is kept</a>.</p><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
     },
     {
       path: "/building/",

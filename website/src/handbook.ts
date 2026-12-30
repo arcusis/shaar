@@ -7,7 +7,6 @@ import {
   commandInterfaceName,
   passkeyNotice,
   release,
-  releasePreview,
   repository,
   type SitePage,
 } from "./content";
@@ -50,7 +49,7 @@ function figure(file: string, alt: string, caption: string): string {
 }
 
 const otherBrowsers = `<h2 id="other-browsers">8. Come from another browser</h2>
-      <p>Shaar can bring your tabs, bookmarks and history from Arc, Chrome, Edge and Firefox. Choose <strong>Bookmarks → Bookmarks…</strong>, then <strong>Import…</strong> and your browser. On a new Mac you can also start in the setup. Shaar reads the data of that browser only after you choose it, and changes nothing there.</p>
+      <p>Shaar can bring your tabs, bookmarks and history from Arc, Chrome, Safari, Firefox, Edge and Brave. Choose <strong>File → Import from Another Browser…</strong> and select your browser. On a new Mac you can also start in the setup. Shaar reads the data of that browser only after you choose it, and changes nothing there.</p>
       <p>The gate shows a round sign for each Space or profile, and its sidebar in the middle. Click a sign to look at another one. <strong>Choose Items</strong> lets you leave out a tab, a folder, the bookmarks, the history or a whole Space. Nothing is copied before you press <strong>Import</strong>.</p>
       ${figure("import-gate.webp", "The import gate with three Spaces from Arc and the sidebar of the Space Garden", "The gate shows what Shaar found. Here are three sample Spaces from Arc.")}
 
@@ -60,7 +59,7 @@ const otherBrowsers = `<h2 id="other-browsers">8. Come from another browser</h2>
         [
           [
             "Arc",
-            'Spaces with name, icon and color, folders, pinned tabs with the names you gave them, and Favorites. Bookmarks and history come in <a href="/arc-alternative/#bookmarks-and-history">a step of their own</a>.',
+            'Spaces with name, icon and color, folders, pinned tabs with the names you gave them, Favorites, and history. You can also import bookmarks or history separately from <a href="/arc-alternative/#bookmarks-and-history">an Arc profile folder</a>.',
           ],
           [
             "Chrome and Edge",
@@ -70,7 +69,7 @@ const otherBrowsers = `<h2 id="other-browsers">8. Come from another browser</h2>
         ],
       )}
       <p>Open tabs come along if you choose them in <strong>Choose Items</strong>. The first profile goes into the profile you are using. Each other profile of Chrome, Edge or Firefox gets a profile of its own, so accounts stay apart. A tab loads its page when you click it.</p>
-      <p>For Safari and Brave, <strong>Import…</strong> asks for a folder or a file and brings bookmarks and history.</p>
+      <p>Safari and Brave use the same <strong>File → Import from Another Browser…</strong> flow and bring bookmarks and history.</p>
 
       <h3 id="what-stays-behind">What stays behind</h3>
       <ul>
@@ -236,7 +235,6 @@ export function handbookPage(): SitePage {
       <div class="related-links">
         <a href="/download/">Download Shaar ${release.version} ↗</a>
         <a href="/changelog/#current">Read ${release.version} changelog ↗</a>
-        <a href="/changelog/#preview">Preview Shaar ${releasePreview.version} ↗</a>
         <a href="/verification/">Security &amp; verification ↗</a>
         <a href="${repository}/issues">Report an issue ↗</a>
       </div>`,

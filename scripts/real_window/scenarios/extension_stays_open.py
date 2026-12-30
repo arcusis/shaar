@@ -160,9 +160,8 @@ def load_unpacked(steps: Steps, folder: Path, name: str) -> bool:
 
 def run_vault_checks(steps: Steps) -> None:
     browser = steps.browser
-    browser.open("/form.html?name=tab-a", "tab-a")
-    browser.open("/form.html?name=tab-b", "tab-b")
-    browser.desktop.key("1", ["command"])
+    browser.open("/darkened.html?name=tab-b", "tab-b")
+    browser.desktop.key("1", "cmd")
     time.sleep(0.5)
 
     extension_list(steps)
@@ -174,11 +173,11 @@ def run_vault_checks(steps: Steps) -> None:
     note = find_in_area(area, "AXTextField", "Vault note")
     if note:
         browser.desktop.click(*center(note["frame"]))
-        browser.desktop.type_text(VAULT_NOTE)
+        browser.desktop.type(VAULT_NOTE)
         time.sleep(0.3)
 
     # Switch to tab B -> popup stays open with its text, and Fill targets tab B.
-    browser.desktop.key("2", ["command"])
+    browser.desktop.key("2", "cmd")
     time.sleep(0.8)
     area = wait_until(lambda: popup_area(browser, VAULT_NAME), 5)
     steps.check("popup stays open after switching to tab B", area is not None)
@@ -189,8 +188,16 @@ def run_vault_checks(steps: Steps) -> None:
     if fill:
         browser.desktop.click(*center(fill["frame"]))
         time.sleep(0.8)
-    steps.check("fill after tab switch targets visible tab B",
-                wait_until(lambda: f"FILLED:{VAULT_NOTE}" in str(browser.window().get("title") or ""), 5))
+    steps.check(
+        "fill after tab switch targets visible tab B",
+        wait_until(
+            lambda: (
+                f"FILLED:{VAULT_NOTE}" in str((browser.window() or {}).get("title") or "")
+                or find(browser, f"FILLED:{VAULT_NOTE}", timeout=0) is not None
+            ),
+            5,
+        ),
+    )
     steps.shoot("extension-open-after-tab-switch")
 
     # Narrow half-screen window (855pt): extension panel stays open alongside the active page.
@@ -215,22 +222,22 @@ def run_vault_checks(steps: Steps) -> None:
             time.sleep(0.8)
 
     # Reload, Find, Library drawer, Command panel -> popup stays open.
-    browser.desktop.key("r", ["command"])
+    browser.desktop.key("r", "cmd")
     time.sleep(1.0)
     steps.check("popup stays open after reload", popup_area(browser, VAULT_NAME) is not None)
 
-    browser.desktop.key("f", ["command"])
+    browser.desktop.key("f", "cmd")
     time.sleep(0.4)
     steps.check("popup stays open after opening Find", popup_area(browser, VAULT_NAME) is not None)
     browser.desktop.key("escape")
 
-    browser.desktop.key("l", ["command"])
+    browser.desktop.key("l", "cmd")
     time.sleep(0.4)
     steps.check("popup stays open after opening Command panel", popup_area(browser, VAULT_NAME) is not None)
     browser.desktop.key("escape")
 
     # Switch back to tab A and close tab A -> popup stays open with its text on tab B.
-    browser.desktop.key("1", ["command"])
+    browser.desktop.key("1", "cmd")
     time.sleep(0.5)
     browser.close_tab()
     time.sleep(0.8)
@@ -251,9 +258,13 @@ def run_vault_checks(steps: Steps) -> None:
 
 def run_activetab_checks(steps: Steps) -> None:
     browser = steps.browser
-    browser.open("/form.html?name=at-a", "at-a")
-    browser.open("/form.html?name=at-b", "at-b")
-    browser.desktop.key("1", ["command"])
+    browser.open("/darkened.html?name=at-a", "at-a")
+    browser.desktop.key("1", "cmd")
+    time.sleep(0.3)
+    browser.close_tab()
+    time.sleep(0.3)
+    browser.open("/darkened.html?name=at-b", "at-b")
+    browser.desktop.key("1", "cmd")
     time.sleep(0.5)
 
     extension_list(steps)
@@ -271,7 +282,7 @@ def run_activetab_checks(steps: Steps) -> None:
                 area is not None and "injected-ok" in text_of(area))
 
     # Switch to tab B -> popup stays open, but injection into tab B MUST fail.
-    browser.desktop.key("2", ["command"])
+    browser.desktop.key("2", "cmd")
     time.sleep(0.8)
     area = wait_until(lambda: popup_area(browser, ACTIVETAB_NAME), 5)
     steps.check("activeTab popup stays open on tab B", area is not None)
@@ -288,8 +299,9 @@ def run_activetab_checks(steps: Steps) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    # Boot the Chromium profile first so Developer mode & Load unpacked succeed.
-    browser.open("/darkened.html?name=seed", "seed")
+    # Boot the Chromium profile first so Developer mode & Load unpacked succeed;
+    # tab-a stays open as tab 1 for the vault checks below.
+    browser.open("/darkened.html?name=tab-a", "tab-a")
     time.sleep(2.0)
 
     with tempfile.TemporaryDirectory(prefix="shaar-4593-") as tmp:

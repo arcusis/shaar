@@ -208,6 +208,11 @@ final class BrowserSettingsState {
     extensionManager(for: profileID)?.loadUnpacked(at: url, tabID: selectedTabID(for: profileID))
   }
 
+  func reloadUnpackedExtension(_ extensionID: String, for profileID: UUID) {
+    extensionManager(for: profileID)?.reloadUnpacked(
+      extensionID, tabID: selectedTabID(for: profileID))
+  }
+
   /// The websites whose links always open in the Space that the user moved them to.
   var miniWindowSites: [MiniWindowSite] {
     let catalog = workspace.workspace.catalog

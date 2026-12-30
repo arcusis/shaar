@@ -9,7 +9,13 @@ struct DevelopmentModeButton: View {
   let engine: BrowserEngine
   var compact = false
   @AppStorage(DevelopmentModePreference.key) private var enabled = true
-  @State private var presented: DeveloperPageModel?
+  @State private var presented: Opened?
+  @State private var frame = CGRect.zero
+
+  private struct Opened {
+    let model: DeveloperPageModel
+    let maxHeight: CGFloat
+  }
 
   static func showsForCurrentPage(engine: BrowserEngine, enabled: Bool) -> Bool {
     guard enabled, let target = engine.siteControlTarget, let store = engine.store else {
@@ -30,7 +36,7 @@ struct DevelopmentModeButton: View {
           store.localhostRadar.refresh(
             session: store.session, history: store.library.history[target.profileID] ?? [])
         }
-        presented = engine.developerModel(for: target)
+        presented = Opened(model: engine.developerModel(for: target), maxHeight: roomOnScreen)
       } label: {
         DevelopmentModeLabel(page: page, compact: compact, active: active)
       }
@@ -40,14 +46,20 @@ struct DevelopmentModeButton: View {
       .accessibilityLabel(ShellL10n.string("Development page actions"))
       .accessibilityValue(active ? InspectorToolsL10n.string("Simulations active") : "")
       .accessibilityIdentifier("browser.developmentMode")
+      .onGeometryChange(for: CGRect.self) {
+        $0.frame(in: .global)
+      } action: {
+        frame = $0
+      }
       .popover(
         isPresented: Binding(
           get: { presented != nil }, set: { if !$0 { presented = nil } })
       ) {
-        if let presented, presented.target == target {
+        if let presented, presented.model.target == target {
           LocalhostStudioPopover(
-            engine: engine, store: store, model: presented, target: target,
-            servers: store.isPrivate ? [] : store.localhostRadar.servers
+            engine: engine, store: store, model: presented.model, target: target,
+            servers: store.isPrivate ? [] : store.localhostRadar.servers,
+            maxHeight: presented.maxHeight
           ) {
             engine.reportNotice(ShellL10n.string("Could not complete the site action. Try again."))
           }
@@ -59,6 +71,17 @@ struct DevelopmentModeButton: View {
       }
       .onChange(of: target) { presented = nil }
     }
+  }
+
+  private var roomOnScreen: CGFloat {
+    guard let window = engine.runtime.window(forID: engine.windowID),
+      let content = window.contentView, let screen = window.screen
+    else { return .infinity }
+    let button = NSRect(
+      x: frame.minX, y: content.bounds.height - frame.maxY, width: frame.width,
+      height: frame.height)
+    return SiteControlsPanel.room(
+      beside: window.convertToScreen(button), on: screen.visibleFrame)
   }
 }
 

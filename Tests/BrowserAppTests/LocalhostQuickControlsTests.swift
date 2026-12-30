@@ -222,6 +222,31 @@ struct LocalhostQuickControlsTests {
     }
   }
 
+  @Test func tallPopoverScrollsWhenConstrainedToLowHeight() throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let popover = LocalhostStudioPopover(
+      engine: fixture.engine, store: fixture.store, model: fixture.model,
+      target: fixture.model.target,
+      servers: [LocalhostServer(port: 3000), LocalhostServer(port: 5173, scheme: "https")],
+      maxHeight: 280,
+      reportSiteActionFailure: {})
+    let page = UnseenPage(popover.background(Color.white), size: NSSize(width: 320, height: 280))
+    defer { page.close() }
+    func findScrollView(in view: NSView) -> NSScrollView? {
+      if let scroll = view as? NSScrollView,
+        scroll.hasVerticalScroller
+          || (scroll.documentView?.frame.height ?? 0) > scroll.contentView.bounds.height
+      {
+        return scroll
+      }
+      return view.subviews.lazy.compactMap(findScrollView(in:)).first
+    }
+    let scroll = try #require(findScrollView(in: page.host), "Popover must scroll vertically")
+    let docHeight = try #require(scroll.documentView).frame.height
+    #expect(docHeight > scroll.contentView.bounds.height)
+  }
+
   @Test func storageClearWaitsForAllRequestsAndReportsFailure() throws {
     let context = try #require(JSContext())
     let script = BrowserEngine.pageStorageScript(origin: "http://localhost")

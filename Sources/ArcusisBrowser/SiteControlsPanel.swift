@@ -447,7 +447,9 @@ struct SiteActionsSection: View {
           Image(systemName: "viewfinder").frame(width: 20)
           Text(ShellL10n.string("Inspect Element"))
           Spacer(minLength: 0)
-          Text("⌥⌘C").environment(\.layoutDirection, .leftToRight).foregroundStyle(.secondary)
+          Text(ShortcutCatalog.displayKeys(for: .inspector) ?? "")
+            .environment(\.layoutDirection, .leftToRight)
+            .foregroundStyle(.secondary)
         }.contentShape(Rectangle()).hoverRowBackground()
       }
       .buttonStyle(.plain)

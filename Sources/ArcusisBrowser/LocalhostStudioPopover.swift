@@ -12,6 +12,7 @@ struct LocalhostStudioPopover: View {
   let model: DeveloperPageModel
   let target: SiteControlTarget
   let servers: [LocalhostServer]
+  var maxHeight = CGFloat.infinity
   let reportSiteActionFailure: () -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var confirmClear = false
@@ -22,20 +23,26 @@ struct LocalhostStudioPopover: View {
     VStack(alignment: .leading, spacing: 0) {
       header
       Divider()
-      pageActionsSection
-      Divider()
-      simulationsSection
-      if let scope = LocalhostPersonaStore.Scope(target: target, isPrivate: store.isPrivate) {
-        Divider()
-        PersonaControls(scope: scope, model: model, busy: $busy, failure: $failure)
+      ScrollView(.vertical) {
+        VStack(alignment: .leading, spacing: 0) {
+          pageActionsSection
+          Divider()
+          simulationsSection
+          if let scope = LocalhostPersonaStore.Scope(target: target, isPrivate: store.isPrivate) {
+            Divider()
+            PersonaControls(scope: scope, model: model, busy: $busy, failure: $failure)
+          }
+          if let group = store.preferences.environmentGroup(for: target)
+            ?? LocalhostEnvironmentGroup(localURL: target.url)
+          {
+            Divider()
+            EnvironmentControls(
+              group: group, engine: engine, store: store, target: target, failure: $failure)
+          }
+        }
       }
-      if let group = store.preferences.environmentGroup(for: target)
-        ?? LocalhostEnvironmentGroup(localURL: target.url)
-      {
-        Divider()
-        EnvironmentControls(
-          group: group, engine: engine, store: store, target: target, failure: $failure)
-      }
+      .scrollIndicators(.never)
+      .scrollBounceBehavior(.basedOnSize)
       if let message = failure ?? model.failure {
         Text(message)
           .font(.caption)
@@ -46,6 +53,7 @@ struct LocalhostStudioPopover: View {
     }
     .disabled(busy || engine.siteControlTarget != target || model.target != target)
     .frame(width: 320)
+    .frame(maxHeight: maxHeight)
     .fixedSize(horizontal: false, vertical: true)
     .confirmationDialog(
       ShellL10n.string("Clear site data for this page?"), isPresented: $confirmClear
@@ -122,7 +130,7 @@ struct LocalhostStudioPopover: View {
       actionRow(
         title: InspectorToolsL10n.string("Open Inspector"),
         symbol: "scope",
-        shortcut: "⌥⌘C"
+        shortcut: ShortcutCatalog.displayKeys(for: .inspector)
       ) {
         dismiss()
         engine.toggleInspector(for: target)
@@ -161,14 +169,18 @@ struct LocalhostStudioPopover: View {
         Image(systemName: "server.rack").frame(width: 20).foregroundStyle(.secondary)
         Text(
           InspectorToolsL10n.format(
-            "Local Servers (%lld running)", arguments: [.integer(servers.count)]))
+            "Local Servers (%lld running)", arguments: [.integer(servers.count)])
+        )
+        .lineLimit(1)
         Spacer(minLength: 0)
         Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.tertiary)
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
       .contentShape(Rectangle())
       .hoverRowBackground()
     }
-    .menuStyle(.borderlessButton)
+    .menuStyle(.button)
+    .buttonStyle(.plain)
     .menuIndicator(.hidden)
   }
 
@@ -227,39 +239,39 @@ struct LocalhostStudioPopover: View {
         value: model.simulation.device.popoverTitle,
         isModified: model.simulation.device != .desktop
       ) {
-        ForEach(DeveloperSimulation.Device.allCases, id: \.self) { device in
-          Button {
-            updateSimulation { $0.device = device }
-          } label: {
-            Text(device.popoverTitle)
+        Picker(InspectorToolsL10n.string("Device"), selection: binding(\.device)) {
+          ForEach(DeveloperSimulation.Device.allCases, id: \.self) { device in
+            Text(device.popoverTitle).tag(device)
           }
         }
+        .pickerStyle(.inline)
+        .labelsHidden()
       }
       simulationPickerRow(
         label: InspectorToolsL10n.string("Network"),
         value: model.simulation.network.title,
         isModified: model.simulation.network != .normal
       ) {
-        ForEach(DeveloperSimulation.Network.allCases, id: \.self) { network in
-          Button {
-            updateSimulation { $0.network = network }
-          } label: {
-            Text(network.title)
+        Picker(InspectorToolsL10n.string("Network"), selection: binding(\.network)) {
+          ForEach(DeveloperSimulation.Network.allCases, id: \.self) { network in
+            Text(network.title).tag(network)
           }
         }
+        .pickerStyle(.inline)
+        .labelsHidden()
       }
       simulationPickerRow(
         label: InspectorToolsL10n.string("Appearance"),
         value: model.simulation.colorScheme.title,
         isModified: model.simulation.colorScheme != .system
       ) {
-        ForEach(DeveloperSimulation.ColorScheme.allCases, id: \.self) { scheme in
-          Button {
-            updateSimulation { $0.colorScheme = scheme }
-          } label: {
-            Text(scheme.title)
+        Picker(InspectorToolsL10n.string("Appearance"), selection: binding(\.colorScheme)) {
+          ForEach(DeveloperSimulation.ColorScheme.allCases, id: \.self) { scheme in
+            Text(scheme.title).tag(scheme)
           }
         }
+        .pickerStyle(.inline)
+        .labelsHidden()
       }
       simulationPickerRow(
         label: InspectorToolsL10n.string("Place & language"),
@@ -269,19 +281,31 @@ struct LocalhostStudioPopover: View {
           || model.simulation.language != .system
       ) {
         Section(InspectorToolsL10n.string("Location")) {
-          ForEach(DeveloperSimulation.Location.allCases, id: \.self) { location in
-            Button(location.popoverTitle) { updateSimulation { $0.location = location } }
+          Picker(InspectorToolsL10n.string("Location"), selection: binding(\.location)) {
+            ForEach(DeveloperSimulation.Location.allCases, id: \.self) { location in
+              Text(location.popoverTitle).tag(location)
+            }
           }
+          .pickerStyle(.inline)
+          .labelsHidden()
         }
         Section(InspectorToolsL10n.string("Timezone")) {
-          ForEach(DeveloperSimulation.Timezone.allCases, id: \.self) { timezone in
-            Button(timezone.popoverTitle) { updateSimulation { $0.timezone = timezone } }
+          Picker(InspectorToolsL10n.string("Timezone"), selection: binding(\.timezone)) {
+            ForEach(DeveloperSimulation.Timezone.allCases, id: \.self) { timezone in
+              Text(timezone.popoverTitle).tag(timezone)
+            }
           }
+          .pickerStyle(.inline)
+          .labelsHidden()
         }
         Section(InspectorToolsL10n.string("Language")) {
-          ForEach(DeveloperSimulation.Language.allCases, id: \.self) { language in
-            Button(language.popoverTitle) { updateSimulation { $0.language = language } }
+          Picker(InspectorToolsL10n.string("Language"), selection: binding(\.language)) {
+            ForEach(DeveloperSimulation.Language.allCases, id: \.self) { language in
+              Text(language.popoverTitle).tag(language)
+            }
           }
+          .pickerStyle(.inline)
+          .labelsHidden()
         }
       }
       HStack {

@@ -317,6 +317,8 @@ struct SettingsPagesTests {
     let page = open(state, .developer)
     defer { finish(page) }
     #expect(page.element("settings.developer.editor")?.value as? String == "Zed")
+    #expect(
+      page.has(string("Shaar opens files from these folders in your editor without asking.")))
     #expect(page.has("http://localhost:3000"))
     let detectedHosts = try #require(page.element("settings.developer.detectedHosts"))
     page.press(detectedHosts) {
@@ -344,45 +346,75 @@ struct SettingsPagesTests {
     #expect(!parts.contains(InspectorToolsL10n.string("Viewport")))
   }
 
-  @Test func unpackedExtensionsListShowsLocalExtensionsAndDevActions() throws {
-    let unpackedID = String(repeating: "a", count: 32)
+  @Test func unpackedExtensionsRememberFolderReloadManifestAndHideUnknownActions() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(
+      path: "unpacked-\(UUID().uuidString)")
+    let folder = root.appending(path: "acme-ext")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    func writeManifest(version: String) throws {
+      let json = #"{"manifest_version":3,"name":"Acme Dev Helper","version":"\#(version)"}"#
+      try Data(json.utf8).write(to: folder.appending(path: "manifest.json"))
+    }
+    try writeManifest(version: "0.4.2")
+
+    let unpackedID = try #require(ExtensionUnpackedFolder.inspect(folder)).extensionID
+    let legacyID = String(repeating: "c", count: 32)
     let storeID = String(repeating: "b", count: 32)
-    let unpacked = ManagedExtension(
-      id: unpackedID, name: "Acme Dev Helper", version: "0.4.2", description: "",
-      enabled: true, mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: false)
-    let webStore = ManagedExtension(
-      id: storeID, name: "Web Store Helper", version: "1.0.0", description: "",
-      enabled: true, mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: true)
-    let model = ExtensionManagerModel(
-      profileID: UUID(), extensions: [unpacked, webStore], developerMode: true)
-    let folderURL = URL(fileURLWithPath: "/tmp/acme-ext")
-    var reloadedIDs: [String] = []
+    let runtime = UnpackedExtensionTestRuntime(initial: [
+      ManagedExtension(
+        id: legacyID, name: "Legacy Unpacked", version: "0.1.0", description: "",
+        enabled: true, mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: false),
+      ManagedExtension(
+        id: storeID, name: "Web Store Helper", version: "1.0.0", description: "",
+        enabled: true, mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: true),
+    ])
+    let prefsFile = root.appending(path: "preferences.json")
+    let preferences = BrowserPreferencesStore(fileURL: prefsFile)
+    let profileID = UUID()
+    let model = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: profileID)
+    model.setDeveloperMode(true)
+    await model.loadUnpacked(at: folder, tabID: nil)?.value
+
+    #expect(
+      preferences.unpackedExtensionFolder(for: unpackedID, profileID: profileID)?.path
+        == folder.standardizedFileURL.path)
+
     var openedURLs: [URL] = []
     let page = open(
       Form {
         UnpackedExtensionSettings(
           model: model,
           load: {},
-          devInfo: { item in
-            item.id == unpackedID
-              ? UnpackedExtensionDevInfo(folderURL: folderURL, errors: ["Manifest warning"])
-              : .init()
-          },
-          onReload: { reloadedIDs.append($0.id) },
-          onOpenFolder: { openedURLs.append($0) })
+          revealFolder: { openedURLs.append($0) })
       }.formStyle(.grouped))
     defer { finish(page) }
 
-    #expect(page.has("Acme Dev Helper"))
+    #expect(await settles(page) { page.has("Acme Dev Helper") && page.has("0.4.2") })
+    #expect(page.has("Legacy Unpacked"))
     #expect(!page.has("Web Store Helper"))
-    page.press(try #require(page.element("settings.extensions.unpacked.reload.\(unpackedID)"))) {
-      reloadedIDs == [unpackedID]
-    }
+    #expect(page.element("settings.extensions.unpacked.errors.\(unpackedID)") == nil)
+    #expect(page.element("settings.extensions.unpacked.reload.\(legacyID)") == nil)
+    #expect(page.element("settings.extensions.unpacked.open.\(legacyID)") == nil)
+    #expect(page.element("settings.extensions.unpacked.remove.\(legacyID)") != nil)
+
     page.press(try #require(page.element("settings.extensions.unpacked.open.\(unpackedID)"))) {
-      openedURLs == [folderURL]
+      openedURLs == [folder.standardizedFileURL]
     }
-    #expect(page.element("settings.extensions.unpacked.errors.\(unpackedID)") != nil)
-    #expect(page.element("settings.extensions.unpacked.remove.\(unpackedID)") != nil)
+    #expect(openedURLs == [folder.standardizedFileURL])
+
+    try writeManifest(version: "0.5.0")
+    page.press(try #require(page.element("settings.extensions.unpacked.reload.\(unpackedID)")))
+    #expect(
+      await settles(page) {
+        model.extensions.first(where: { $0.id == unpackedID })?.version == "0.5.0"
+          && page.has("0.5.0")
+      })
+
+    page.press(try #require(page.element("settings.extensions.unpacked.remove.\(unpackedID)")))
+    #expect(runtime.uninstalledIDs.isEmpty, "Remove must ask for confirmation before uninstalling")
   }
 
   @Test func theRulesOnThePageAreTheRulesOfTheBrowser() throws {
@@ -421,7 +453,9 @@ struct SettingsPagesTests {
     let trusted = InspectorWorkspaceRoots(defaults: defaults, homeDirectory: home)
     var next: URL? = home
     let page = open(
-      Form { ProjectFolderSettings(trusted: trusted, chooseFolder: { next }) }.formStyle(.grouped))
+      Form {
+        Section { ProjectFolderRows(trusted: trusted, chooseFolder: { next }) }
+      }.formStyle(.grouped))
     defer { finish(page) }
     #expect(page.has(string("No folders yet")))
 
@@ -511,5 +545,71 @@ struct SettingsPagesTests {
     #expect(!facts.report.contains(NSUserName()) && !facts.report.contains(NSHomeDirectory()))
     let without = SettingsDiagnostics(info: [:], engineVersion: nil)
     #expect(without.version == string("Unknown") && !without.report.contains("Chromium"))
+  }
+}
+
+@MainActor
+private final class UnpackedExtensionTestRuntime: ARCShaarRuntime {
+  nonisolated(unsafe) var items: [ManagedExtension]
+  nonisolated(unsafe) var uninstalledIDs: [String] = []
+
+  init(initial: [ManagedExtension]) {
+    self.items = initial
+    super.init()
+  }
+
+  override func extensionsDirectory(forProfileID profileID: String) -> URL? { nil }
+
+  override func submitExtensionManage(
+    forProfileID profileID: String, tabID: String?, payload: [String: Any],
+    completion: @escaping (String?, Int) -> Void
+  ) {
+    let action = payload["action"] as? String
+    if action == "setDeveloperMode" {
+      completion(#"{"schemaVersion":1,"updated":true}"#, 0)
+      return
+    }
+    if action == "loadUnpacked", let path = payload["path"] as? String {
+      let folder = URL(fileURLWithPath: path)
+      let manifestURL = folder.appending(path: "manifest.json")
+      guard let data = try? Data(contentsOf: manifestURL),
+        let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let name = manifest["name"] as? String,
+        let version = manifest["version"] as? String
+      else {
+        completion(nil, 1)
+        return
+      }
+      let id = ExtensionUnpackedFolder.extensionID(for: folder, manifest: manifest)
+      items.removeAll { $0.id == id }
+      items.append(
+        ManagedExtension(
+          id: id, name: name, version: version, description: "",
+          enabled: true, mayDisable: true, permissions: [], hostPermissions: [],
+          fromWebStore: false))
+      completion(#"{"schemaVersion":1,"updated":true}"#, 0)
+      return
+    }
+    completion(nil, 1)
+  }
+
+  override func manageExtensions(
+    forProfileID profileID: String, operation: ARCExtensionManagementOperation,
+    extensionID: String?, enabled: Bool, completion: @escaping (String?) -> Void
+  ) {
+    if operation == .uninstall, let extensionID {
+      uninstalledIDs.append(extensionID)
+      items.removeAll { $0.id == extensionID }
+    }
+    let payload: [[String: Any]] = items.map { item in
+      [
+        "id": item.id, "name": item.name, "version": item.version,
+        "description": item.description, "enabled": item.enabled,
+        "mayDisable": item.mayDisable, "permissions": item.permissions,
+        "hostPermissions": item.hostPermissions, "fromWebStore": item.fromWebStore,
+      ]
+    }
+    let data = try? JSONSerialization.data(withJSONObject: payload)
+    completion(data.map { String(decoding: $0, as: UTF8.self) })
   }
 }

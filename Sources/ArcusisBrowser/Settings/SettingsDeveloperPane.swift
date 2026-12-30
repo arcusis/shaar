@@ -92,7 +92,7 @@ struct SettingsDeveloperPane: View {
       DeveloperSectionHeader(
         title: SettingsL10n.string("Source editor & project folders"),
         subtitle: SettingsL10n.string(
-          "Open inspected elements directly in your editor from folders you trust.")
+          "Shaar opens files from these folders in your editor without asking.")
       )
       .settingsRow(.projectFolders)
     }
@@ -110,9 +110,11 @@ struct SettingsDeveloperPane: View {
       .padding(.top, 16)
     }
     if let extensions = state.extensionManager(for: profileID) {
-      UnpackedExtensionSettings(model: extensions) {
-        state.chooseUnpackedExtension(for: profileID)
-      }
+      UnpackedExtensionSettings(
+        model: extensions,
+        load: { state.chooseUnpackedExtension(for: profileID) },
+        reload: { state.reloadUnpackedExtension($0, for: profileID) }
+      )
     }
   }
 }
@@ -136,35 +138,7 @@ private struct DeveloperSectionHeader: View {
 // MARK: - Project folders
 
 /// The folders whose files the Inspector may hand to an editor. The Inspector adds to them too.
-struct ProjectFolderSettings: View {
-  private let trusted: InspectorWorkspaceRoots
-  private let chooseFolder: @MainActor () -> URL?
-
-  init(
-    trusted: InspectorWorkspaceRoots = InspectorWorkspaceRoots(),
-    chooseFolder: @escaping @MainActor () -> URL? = {
-      SettingsFolderPanel.choose(message: SettingsL10n.string("Choose the folder of one project."))
-    }
-  ) {
-    self.trusted = trusted
-    self.chooseFolder = chooseFolder
-  }
-
-  var body: some View {
-    Section {
-      ProjectFolderRows(trusted: trusted, chooseFolder: chooseFolder)
-    } header: {
-      DeveloperSectionHeader(
-        title: SettingsL10n.string("Trusted project folders"),
-        subtitle: SettingsL10n.string(
-          "Open inspected elements directly in your editor from folders you trust.")
-      )
-      .settingsRow(.projectFolders)
-    }
-  }
-}
-
-private struct ProjectFolderRows: View {
+struct ProjectFolderRows: View {
   @State private var trusted: InspectorWorkspaceRoots
   @State private var folders: [String]
   @State private var wasRefused = false
@@ -288,17 +262,11 @@ extension DeveloperSimulation {
 
 // MARK: - Unpacked extensions
 
-struct UnpackedExtensionDevInfo: Equatable {
-  var folderURL: URL?
-  var errors: [String] = []
-}
-
 struct UnpackedExtensionSettings: View {
   let model: ExtensionManagerModel
   let load: () -> Void
-  var devInfo: (ManagedExtension) -> UnpackedExtensionDevInfo = { _ in .init() }
-  var onReload: ((ManagedExtension) -> Void)?
-  var onOpenFolder: ((URL) -> Void)?
+  var reload: ((String) -> Void)?
+  var revealFolder: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
 
   private var unpackedExtensions: [ManagedExtension] {
     model.extensions.filter { !$0.fromWebStore && !model.isGlobal($0.id) }
@@ -310,7 +278,7 @@ struct UnpackedExtensionSettings: View {
         Text(SettingsL10n.string("Extension developer mode"))
         Spacer(minLength: 8)
         if model.developerMode {
-          Button(SettingsL10n.string("Load Unpacked…"), action: load)
+          Button(SettingsL10n.string("Load unpacked…"), action: load)
             .controlSize(.small)
             .accessibilityIdentifier("settings.extensions.loadUnpacked")
         }
@@ -330,21 +298,15 @@ struct UnpackedExtensionSettings: View {
             UnpackedExtensionRow(
               item: item,
               icon: model.icons[item.id],
-              info: devInfo(item),
+              folderURL: model.unpackedFolder(for: item.id),
               reload: {
-                if let onReload {
-                  onReload(item)
+                if let reload {
+                  reload(item.id)
                 } else {
-                  model.refresh()
+                  _ = model.reloadUnpacked(item.id, tabID: nil)
                 }
               },
-              openFolder: { url in
-                if let onOpenFolder {
-                  onOpenFolder(url)
-                } else {
-                  NSWorkspace.shared.activateFileViewerSelecting([url])
-                }
-              },
+              openFolder: revealFolder,
               remove: { _ = model.remove(item.id) }
             )
           }
@@ -359,7 +321,7 @@ struct UnpackedExtensionSettings: View {
       DeveloperSectionHeader(
         title: SettingsL10n.string("Unpacked extensions"),
         subtitle: SettingsL10n.string(
-          "Load, reload, inspect errors, and open folders for local Manifest V3 extensions.")
+          "Load, reload, and open folders for local Manifest V3 extensions.")
       )
       .settingsRow(.unpackedExtensions)
     }
@@ -369,14 +331,14 @@ struct UnpackedExtensionSettings: View {
 private struct UnpackedExtensionRow: View {
   let item: ManagedExtension
   let icon: NSImage?
-  let info: UnpackedExtensionDevInfo
+  let folderURL: URL?
   let reload: () -> Void
   let openFolder: (URL) -> Void
   let remove: () -> Void
-  @State private var showingErrors = false
+  @State private var confirmsRemoval = false
 
   private var pathSummary: String {
-    if let folderURL = info.folderURL {
+    if let folderURL {
       return (folderURL.path as NSString).abbreviatingWithTildeInPath
     }
     return item.id
@@ -394,18 +356,6 @@ private struct UnpackedExtensionRow: View {
           Text(verbatim: item.version)
             .font(.caption.monospaced())
             .foregroundStyle(.secondary)
-          if !info.errors.isEmpty {
-            HStack(spacing: 3) {
-              Image(systemName: "exclamationmark.triangle.fill")
-                .font(.caption2)
-              Text(SettingsL10n.format("%lld errors", .integer(info.errors.count)))
-                .font(.caption.weight(.medium))
-            }
-            .foregroundStyle(.orange)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .background(Color.orange.opacity(0.14), in: Capsule())
-          }
         }
         SettingsTechnicalText(pathSummary)
           .font(.caption.monospaced())
@@ -413,65 +363,38 @@ private struct UnpackedExtensionRow: View {
       }
       Spacer(minLength: 8)
       HStack(spacing: 4) {
-        Button(action: reload) {
-          Label(SettingsL10n.string("Reload"), systemImage: "arrow.clockwise")
+        if let folderURL {
+          Button(action: reload) {
+            Label(SettingsL10n.string("Reload"), systemImage: "arrow.clockwise")
+          }
+          .accessibilityIdentifier("settings.extensions.unpacked.reload.\(item.id)")
+          Button {
+            openFolder(folderURL)
+          } label: {
+            Label(SettingsL10n.string("Open"), systemImage: "folder")
+          }
+          .help(folderURL.path)
+          .accessibilityIdentifier("settings.extensions.unpacked.open.\(item.id)")
         }
-        .accessibilityIdentifier("settings.extensions.unpacked.reload.\(item.id)")
-        Button {
-          showingErrors = true
+        Button(role: .destructive) {
+          confirmsRemoval = true
         } label: {
-          Label(SettingsL10n.string("Errors"), systemImage: "exclamationmark.circle")
-        }
-        .foregroundStyle(info.errors.isEmpty ? Color.primary : Color.orange)
-        .popover(isPresented: $showingErrors) {
-          UnpackedExtensionErrorsPopover(name: item.name, errors: info.errors)
-        }
-        .accessibilityIdentifier("settings.extensions.unpacked.errors.\(item.id)")
-        Button {
-          if let folderURL = info.folderURL { openFolder(folderURL) }
-        } label: {
-          Label(SettingsL10n.string("Open"), systemImage: "folder")
-        }
-        .disabled(info.folderURL == nil)
-        .help(
-          info.folderURL?.path
-            ?? SettingsL10n.string("Folder location is not reported for this extension.")
-        )
-        .accessibilityIdentifier("settings.extensions.unpacked.open.\(item.id)")
-        Button(role: .destructive, action: remove) {
           Label(SettingsL10n.string("Remove"), systemImage: "trash")
         }
+        .disabled(!item.mayDisable)
         .accessibilityIdentifier("settings.extensions.unpacked.remove.\(item.id)")
       }
       .controlSize(.small)
       .buttonStyle(.bordered)
     }
     .padding(.vertical, 2)
-  }
-}
-
-private struct UnpackedExtensionErrorsPopover: View {
-  let name: String
-  let errors: [String]
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(SettingsL10n.format("Errors in %@", .string(name)))
-        .font(.headline)
-      if errors.isEmpty {
-        Text(SettingsL10n.string("No errors reported for this extension."))
-          .font(.callout)
-          .foregroundStyle(.secondary)
-      } else {
-        ForEach(Array(errors.enumerated()), id: \.offset) { _, error in
-          Text(verbatim: error)
-            .font(.callout.monospaced())
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-      }
+    .confirmationDialog(
+      SettingsL10n.format("Remove %@?", .string(item.name)), isPresented: $confirmsRemoval,
+      titleVisibility: .visible
+    ) {
+      Button(SettingsL10n.string("Remove"), role: .destructive, action: remove)
+    } message: {
+      Text(SettingsL10n.string("Its data in this profile is deleted."))
     }
-    .padding(14)
-    .frame(width: 320, alignment: .leading)
   }
 }

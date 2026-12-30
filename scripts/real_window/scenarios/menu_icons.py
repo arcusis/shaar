@@ -20,7 +20,8 @@ from scenarios.downloads import FIRST, FOLDER, library_row
 from scenarios.long_sidebar import copies, name_of, new_id, start_saved
 from scenarios.spaces_overview import FOOTER, space_of
 from steps import Case, app_nodes, run_cases, use_language, wait_for_file
-from tabs import ROW, quit_app
+from browser import BrowserError
+from tabs import ROW, comes_on_screen, quit_app
 
 
 HOME, WORK, HERITAGE, LAUNCH = "Home", "Work", "Heritage", "Launch"
@@ -105,7 +106,6 @@ def seed_download(case: Case) -> None:
 
 
 def capture_menus(case: Case, lang: str, texts: dict[str, str]) -> None:
-    seed_download(case)
     for mode, is_dark in (("light", False), ("dark", True)):
         set_dark_mode(is_dark)
 
@@ -170,22 +170,27 @@ def capture_menus(case: Case, lang: str, texts: dict[str, str]) -> None:
 
 def english(case: Case) -> None:
     try:
-        use_language(case.browser, "en")
-        start_saved(case, four_spaces, label="en")
+        start_saved(case, four_spaces, name_of(1))
+        seed_download(case)
         capture_menus(case, "en", ENGLISH)
     finally:
         set_dark_mode(False)
 
 
 def hebrew(case: Case) -> None:
+    app = case.browser.info["CFBundleIdentifier"]
     try:
         quit_app(case)
         use_language(case.browser, "he")
-        start_saved(case, four_spaces, label="he")
+        case.browser.launch()
+        if not comes_on_screen(case, name_of(1), 20):
+            raise BrowserError("The app did not start again in Hebrew")
+        time.sleep(1.0)
         capture_menus(case, "he", HEBREW)
     finally:
         set_dark_mode(False)
-        use_language(case.browser, "en")
+        subprocess.run(["defaults", "delete", app, "BrowserLanguage.selection"], check=False)
+        subprocess.run(["defaults", "delete", app, "AppleLanguages"], check=False)
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

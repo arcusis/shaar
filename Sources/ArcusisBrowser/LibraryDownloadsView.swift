@@ -284,6 +284,18 @@ struct LibraryDownloadsView: View {
     }
   }
 
+  @ViewBuilder
+  private func accessibilityFileActions(_ item: BrowserDownload) -> some View {
+    if item.canOpen {
+      Button(PanelsL10n.string("Quick Look")) { preview(item) }
+        .disabled(!canUseFileActions)
+      Button(PanelsL10n.string("Show in Finder")) { open(item, inFinder: true) }
+        .disabled(!canUseFileActions)
+      Button(PanelsL10n.string("Open")) { open(item, inFinder: false) }
+        .disabled(!canUseFileActions)
+    }
+  }
+
   private func open(_ item: BrowserDownload, inFinder: Bool) {
     guard canUseFileActions, item.canOpen else { return }
     if downloads?.isFolderItem(item, profileID: profileID) == true,
@@ -392,7 +404,7 @@ struct LibraryDownloadsView: View {
     .accessibilityLabel(item.filename)
     .accessibilityAddTraits(.isButton)
     .accessibilityAction { open(item, inFinder: false) }
-    .accessibilityActions { fileActions(item) }
+    .accessibilityActions { accessibilityFileActions(item) }
     .task(id: thumbnailTaskID(item, media: media)) {
       await thumbnails.load(
         item, media: media, profileID: profileID, store: store, downloads: downloads)

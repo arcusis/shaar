@@ -133,8 +133,14 @@ struct MenuActionLabel: View {
   let symbol: String
 
   var body: some View {
-    Label(title, systemImage: symbol)
-      .labelStyle(.titleAndIcon)
+    Label {
+      Text(title)
+    } icon: {
+      Image(systemName: symbol)
+        .accessibilityHidden(true)
+    }
+    .labelStyle(.titleAndIcon)
+    .accessibilityLabel(title)
   }
 }
 
@@ -147,8 +153,10 @@ struct SpaceMenuLabel: View {
       Text(name)
     } icon: {
       SymbolImage.forMenu(symbol)
+        .accessibilityHidden(true)
     }
     .labelStyle(.titleAndIcon)
+    .accessibilityLabel(name)
   }
 }
 

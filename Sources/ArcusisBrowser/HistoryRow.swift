@@ -42,7 +42,7 @@ struct HistoryRow: View {
         .accessibilityLabel(spokenName)
         .accessibilityValue(time)
         // The pointer-only buttons are absent at rest. Keep the full menu on the row.
-        .accessibilityActions { menu }
+        .accessibilityActions { accessibilityMenu }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
       // These come and go with the pointer, so what is always there stands after them and stays in place.
       if showsActions { rowButtons }
@@ -183,6 +183,28 @@ struct HistoryRow: View {
         PanelsL10n.format("Delete All from %@…", .string(website)), icon: .delete,
         role: .destructive
       ) {
+        actions.deleteWebsite(website)
+      }
+    }
+  }
+
+  @ViewBuilder private var accessibilityMenu: some View {
+    if let tab = page.closedTab {
+      Button(PanelsL10n.string("Reopen")) { actions.reopen(tab) }
+    }
+    Button(PanelsL10n.string("Open")) { actions.open(page) }
+    Button(PanelsL10n.string("Open in New Tab")) { actions.openInBackground(page) }
+    Button(PanelsL10n.string("Copy Link")) { actions.copyLink(page) }
+    if let website = page.website {
+      Button(PanelsL10n.format("Show Only %@", .string(website))) {
+        actions.showWebsite(website)
+      }
+    }
+    Button(PanelsL10n.string("Delete from History"), role: .destructive) {
+      actions.delete(page)
+    }
+    if let website = page.website {
+      Button(PanelsL10n.format("Delete All from %@…", .string(website)), role: .destructive) {
         actions.deleteWebsite(website)
       }
     }

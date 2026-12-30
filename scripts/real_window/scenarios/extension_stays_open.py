@@ -148,20 +148,24 @@ def find_in_area(area: dict | None, role: str, label: str | None = None) -> dict
     return None
 
 
-def load_unpacked(steps: Steps, folder: Path, name: str) -> bool:
+def load_unpacked_extensions(steps: Steps, extensions: list[tuple[Path, str]]) -> dict[str, bool]:
     browser = steps.browser
     open_settings(browser, "extensions")
     bring_settings_front(browser)
     enable_developer_mode(browser)
-    load_unpacked_folders(steps, [folder])
-    wait_until(lambda: find(browser, name, timeout=0) is not None, 15, 0.3)
+    load_unpacked_folders(steps, [folder for folder, _ in extensions])
+    for _, name in extensions:
+        wait_until(lambda n=name: find(browser, n, timeout=0) is not None, 15, 0.3)
     close_settings(browser)
     browser.bring_to_front()
     time.sleep(0.5)
     extension_list(steps)
-    listed = find(browser, name, timeout=10)
+    results: dict[str, bool] = {}
+    for _, name in extensions:
+        listed = find(browser, name, timeout=10)
+        results[name] = steps.check(f"loaded unpacked extension {name}", listed is not None)
     extension_list(steps)
-    return steps.check(f"loaded unpacked extension {name}", listed is not None)
+    return results
 
 
 def run_vault_checks(steps: Steps) -> None:
@@ -315,10 +319,12 @@ def run(browser: Browser, evidence: Evidence) -> None:
         vault_dir = write_vault_extension(root)
         activetab_dir = write_activetab_extension(root)
 
+        # Load both unpacked extensions while Personal is the only profile (before Case 1 creates a 2nd profile).
         steps = Steps(browser, evidence, "extension stays open")
-        if load_unpacked(steps, vault_dir, VAULT_NAME):
+        loaded = load_unpacked_extensions(steps, [(vault_dir, VAULT_NAME), (activetab_dir, ACTIVETAB_NAME)])
+        if loaded.get(VAULT_NAME):
             run_vault_checks(steps)
 
         steps = Steps(browser, evidence, "activeTab non-leakage")
-        if load_unpacked(steps, activetab_dir, ACTIVETAB_NAME):
+        if loaded.get(ACTIVETAB_NAME):
             run_activetab_checks(steps)

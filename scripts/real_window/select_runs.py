@@ -70,7 +70,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("long_sidebar", ("long_sidebar",)),
     ("spaces_overview", ("spaces_overview",)),
     ("panels", ("command_panel_clicks",)),
-    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen")),
+    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen", "share_panel", "floating_find_mouse")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard", "early_keys")),
     ("temporary_pages", ("temporary_pages",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
@@ -82,6 +82,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("muted_tabs", ("muted_tabs",)),
     ("agents", ("agent_pages", "agent_tabs")),
     ("agent_tools", ("agent_start", "agent_organize", "agent_page_tools")),
+    ("speed_abc", ("speed_abc",)),
     ("floating_video", ("pip_return_cases", "floating_video_cases")),
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),
@@ -110,7 +111,6 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("pane_sizes", ("pane_sizes",)),
     ("signed_update", ("signed_update",)),
     ("public_update", ("public_update",)),
-    ("speed_abc", ("speed_abc",)),
     ("website_pictures", ("website_pictures",)),
 )
 

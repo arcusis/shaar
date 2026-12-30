@@ -140,6 +140,7 @@ actor ShaarSession {
 
   func close() {
     writer?.cancel()
+    writer = nil
     outgoing.removeAll()
     cancellations.removeAll()
     socket?.close()

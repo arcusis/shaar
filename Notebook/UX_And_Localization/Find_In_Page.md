@@ -4,7 +4,7 @@ A native Find bar uses Chromium’s find API for highlighting, match counts and 
 
 Command-F opens Find in Page. Command-G / Shift-Command-G selects the next/previous match; Return in the find field also selects the next match. Escape or Done closes find and requests focus for its owning page.
 
-`PageFindBar` clears `pageIsFocused` in `BrowserWindow` and shares `WindowTextFieldFocusAnchor` with the launcher as the single owner of AppKit first-responder handoff from Chromium's page view, with deduplicated focus requests, bounded retries on missing fields or rejected `makeFirstResponder`, and guards against attached sheets and modals (#3994). Live native keyboard/focus behavior still requires an interactive acceptance check.
+`FindFloatingBar` clears `pageIsFocused` in `BrowserWindow` and shares `WindowTextFieldFocusAnchor` with the launcher as the single owner of AppKit first-responder handoff from Chromium's page view, with deduplicated focus requests, bounded retries on missing fields or rejected `makeFirstResponder`, and guards against attached sheets and modals (#3994). Live native keyboard/focus behavior still requires an interactive acceptance check.
 
 Find checks search authored fixture text through the real engine, including case-insensitive matching, forward/backward wraparound, rapid query replacement, profile/tab ownership, clearing, and same-URL reload cleanup. The runner also captures native find layouts at normal and minimum window sizes, and captures engine highlights separately. These checks do not prove Find behavior in every web app, PDF, canvas editor, or live native keyboard interaction.
 

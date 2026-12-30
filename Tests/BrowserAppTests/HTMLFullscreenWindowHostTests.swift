@@ -527,6 +527,8 @@ class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
   /// Every window of the test, also after the app has closed it.
   private(set) var created: [OnScreenWindowDouble] = []
   private(set) var floated: [String] = []
+  private(set) var exitedPictureInPicture: [String] = []
+  var tabWindowIDs: [String: String] = [:]
   var deferPictureInPictureReply = false
   private(set) var pictureInPictureReplies: [(Bool) -> Void] = []
   private var views: [String: NSView] = [:]
@@ -564,6 +566,8 @@ class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
 
   override func window(forID windowID: String) -> NSWindow? { windows[windowID] }
 
+  override func windowID(forTabID tabID: String) -> String? { tabWindowIDs[tabID] }
+
   override func hostView(forWindowID windowID: String) -> NSView? {
     MainActor.assumeIsolated { windows[windowID]?.contentView }
   }
@@ -577,6 +581,10 @@ class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
     } else {
       completion(true)
     }
+  }
+
+  override func exitPictureInPicture(inTabID tabID: String) {
+    exitedPictureInPicture.append(tabID)
   }
 
   override func view(forTabID tabID: String) -> NSView? {

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import AgentTestSupport
   import BrowserTestSupport
   import Foundation
   import ShaarAgentProtocol
@@ -26,10 +27,10 @@
       defer { server.stop() }
       let socket = try #require(AgentSocket.connect(to: path))
       defer { socket.close() }
-      try #require(socket.send(AgentRequest(.status)))
-      let line = try #require(await Task.detached { socket.readLine() }.value)
+      try #require(await socket.sendAsync(AgentRequest(.status)))
+      let line = try #require(await socket.readLineAsync())
       #expect(String(decoding: line, as: UTF8.self) == "{\"result\":\"ok\"}\n")
-      #expect(await Task.detached { socket.readLine() }.value == nil)
+      #expect(try await socket.readLineAsync() == nil)
     }
 
     @Test func multiplexesLargeRepliesWhileTheFirstRequestWaits() async throws {
@@ -159,12 +160,12 @@
       defer { socket.close() }
       var request = AgentRequest(.wait)
       request.id = 7
-      try #require(socket.send(request))
+      try #require(await socket.sendAsync(request))
       var iterator = events.makeAsyncIterator()
       #expect(await iterator.next() == "started")
-      try #require(socket.send(request))
+      try #require(await socket.sendAsync(request))
       #expect(await iterator.next() == "cancelled")
-      #expect(await Task.detached { socket.readLine() }.value == nil)
+      #expect(try await socket.readLineAsync() == nil)
     }
 
     @Test func rejectsOnlyTheOverflowRequestOnASharedConnection() async throws {
@@ -182,21 +183,21 @@
       let socket = try #require(AgentSocket.connect(to: path))
       defer { socket.close() }
       let overflow = UInt64(AgentServer.maxRequestsPerConnection + 1)
-      try await Task.detached {
-        for id in 1...overflow {
-          var request = AgentRequest(.wait)
-          request.id = id
-          try #require(socket.send(request))
-        }
-        let decoder = JSONDecoder()
-        let busy = try decoder.decode(AgentResponse.self, from: #require(socket.readLine()))
-        #expect(busy.id == overflow)
-        #expect(busy.error?.code == .internalError)
-        gate.finish()
-        let first = try decoder.decode(AgentResponse.self, from: #require(socket.readLine()))
-        #expect(first.id == 1)
-        #expect(first.result == "done")
-      }.value
+      for id in 1...overflow {
+        var request = AgentRequest(.wait)
+        request.id = id
+        try #require(await socket.sendAsync(request))
+      }
+      let decoder = JSONDecoder()
+      let busy = try decoder.decode(
+        AgentResponse.self, from: #require(await socket.readLineAsync()))
+      #expect(busy.id == overflow)
+      #expect(busy.error?.code == .internalError)
+      gate.finish()
+      let first = try decoder.decode(
+        AgentResponse.self, from: #require(await socket.readLineAsync()))
+      #expect(first.id == 1)
+      #expect(first.result == "done")
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -230,12 +231,12 @@
       let socket = try #require(AgentSocket.connect(to: path))
       let receiver = AgentStream(socket)
       defer { receiver.close() }
-      func send(_ method: AgentMethod, _ id: UInt64) throws {
+      func send(_ method: AgentMethod, _ id: UInt64) async throws {
         var request = AgentRequest(method)
         request.id = id
-        try #require(socket.send(request))
+        try #require(await socket.sendAsync(request))
       }
-      try send(.text, 100)
+      try await send(.text, 100)
       // Wait for the large reply to fill the socket without consuming any bytes.
       let deadline = ContinuousClock.now + .seconds(10)
       var byte: UInt8 = 0
@@ -244,11 +245,11 @@
       }
       try #require(byte == UInt8(ascii: "{"))
       let overflow = UInt64(AgentServer.maxRequestsPerConnection + 1)
-      for id in 1...overflow { try send(.wait, id) }
+      for id in 1...overflow { try await send(.wait, id) }
       var iterator = events.makeAsyncIterator()
       #expect(await iterator.next() == "original")
-      try #require(socket.send(AgentCancellation(1)))
-      try send(.status, 1)
+      try #require(await socket.sendAsync(AgentCancellation(1)))
+      try await send(.status, 1)
       #expect(await iterator.next() == "replacement")
       gate.finish()
       #expect(await iterator.next() == "cancelled")
@@ -354,8 +355,8 @@
       let socket = try #require(AgentSocket.connect(to: path))
       defer { socket.close() }
       let request: JSONValue = ["id": 99, "method": "dance", "params": [:]]
-      try #require(socket.send(request))
-      let line = try #require(await Task.detached { socket.readLine() }.value)
+      try #require(await socket.sendAsync(request))
+      let line = try #require(await socket.readLineAsync())
       let response = try JSONDecoder().decode(AgentResponse.self, from: line)
       #expect(response.id == 99)
       #expect(response.error?.code == .invalidRequest)
@@ -480,8 +481,8 @@
       // Once this is answered, the earlier one has been taken as well.
       #expect(await ShaarConnection(path: path).answer(AgentRequest(.status)).error == nil)
       server.stop()
-      _ = early.send(AgentRequest(.tabClose))
-      #expect(await Task.detached { early.readLine() }.value == nil)
+      _ = try await early.sendAsync(AgentRequest(.tabClose))
+      #expect(try await early.readLineAsync() == nil)
       #expect(!asked.withLock { $0 })
       early.close()
     }
@@ -489,8 +490,8 @@
     @Test func refusesWhatItDoesNotUnderstand() async throws {
       let server = try #require(AgentServer(path: path) { _ in AgentResponse(.null) })
       let socket = try #require(AgentSocket.connect(to: path))
-      #expect(socket.send(["method": "dance"]))
-      let line = try #require(await Task.detached { socket.readLine() }.value)
+      #expect(try await socket.sendAsync(["method": "dance"]))
+      let line = try #require(await socket.readLineAsync())
       let response = try JSONDecoder().decode(AgentResponse.self, from: line)
       #expect(response.error?.code == .invalidRequest)
       socket.close()
@@ -518,8 +519,8 @@
         if !firstClosed { first.close() }
         second.close()
       }
-      #expect(first.send(AgentRequest(.wait)))
-      #expect(second.send(AgentRequest(.wait)))
+      #expect(try await first.sendAsync(AgentRequest(.wait)))
+      #expect(try await second.sendAsync(AgentRequest(.wait)))
       var iterator = events.makeAsyncIterator()
       #expect(await iterator.next() == "started")
       #expect(await iterator.next() == "started")

@@ -205,6 +205,28 @@ def run_vault_checks(steps: Steps) -> None:
         time.sleep(0.8)
     steps.check("fill after tab switch targets visible tab B",
                 wait_until(lambda: f"FILLED:{VAULT_NOTE}" in str(browser.window().get("title") or ""), 5))
+    steps.shoot("extension-open-after-tab-switch")
+
+    # Narrow half-screen window (855pt): extension panel stays open alongside the active page.
+    win = browser.window()
+    if win:
+        frame = win["frame"]
+        narrow = {"x": frame["x"], "y": frame["y"], "width": 855, "height": frame["height"]}
+        browser.desktop.place_window(browser.pid, frame, narrow)
+        time.sleep(0.8)
+        narrow_area = wait_until(lambda: popup_area(browser, VAULT_NAME), 5)
+        steps.check("popup stays visible in 855pt narrow window", narrow_area is not None)
+        steps.shoot("narrow-855pt-extension-open")
+        current = browser.window()
+        if current:
+            wide = {
+                "x": current["frame"]["x"],
+                "y": current["frame"]["y"],
+                "width": max(1280, frame["width"]),
+                "height": frame["height"],
+            }
+            browser.desktop.place_window(browser.pid, current["frame"], wide)
+            time.sleep(0.8)
 
     # Reload, Find, Library drawer, Command panel -> popup stays open.
     browser.desktop.key("r", ["command"])

@@ -73,6 +73,7 @@ class SelectionTests(unittest.TestCase):
         cases = {
             "Sources/BrowserCore/Tabs.swift": ("BrowserAppTests", "BrowserCoreTests", "ShaarVerificationTests"),
             "Sources/ArcusisBrowser/BrowserStore.swift": ("BrowserAppTests", "ShaarVerificationTests"),
+            "Sources/InspectorScripts/InspectorAuditScript.swift": ("BrowserAppTests",),
             "Sources/ShaarEngineABI/Downloads.swift": ("BrowserAppTests", "ShaarEngineABITests", "ShaarVerificationTests"),
             "Sources/ShaarVerification/EngineProbe.swift": ("ShaarVerificationTests",),
             "Sources/ShaarAgentProtocol/JSONValue.swift": ("ShaarAgentProtocolTests", "ShaarCLITests"),
@@ -87,6 +88,12 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 chosen = self.select(path)
                 self.assertEqual((chosen.swift_full, chosen.swift_suites), (False, suites))
+
+    def test_inspector_scripts_select_only_app_swift_tests_and_no_python_suites(self):
+        chosen = self.select("Sources/InspectorScripts/InspectorAuditScript.swift")
+        self.assertEqual((chosen.swift_full, chosen.swift_suites), (False, ("BrowserAppTests",)))
+        self.assertEqual((chosen.python_full, chosen.python_suites), (False, ()))
+        self.assertFalse(chosen.runs_python)
 
     def test_shared_swift_inputs_select_every_swift_suite(self):
         for path in ("Package.swift", "Package.resolved", "Sources/CSQLite/module.modulemap"):

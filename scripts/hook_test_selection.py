@@ -57,6 +57,7 @@ RULES = (
          python=("LocalizationTests", "BrowserResourcesTests", SOURCE_BUILD)),
     Rule(("Sources/ArcusisBrowser/*",), swift=(APP, VERIFICATION),
          python=("AccessibilityTests", "LocalizationTests", "BrowserResourcesTests", SOURCE_BUILD)),
+    Rule(("Sources/InspectorScripts/*",), swift=(APP,)),
     Rule(("Sources/ChromiumBridge/*", "Sources/ChromiumBridgeVerification/*"),
          swift=(APP, VERIFICATION), python=("EngineMigrationTests", SOURCE_BUILD)),
     Rule(("Sources/ShaarAgentProtocol/*",), swift=(PROTOCOL, CLI)),

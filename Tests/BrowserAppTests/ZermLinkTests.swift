@@ -1,0 +1,492 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import Darwin
+  import Foundation
+  import Testing
+
+  @testable import ArcusisBrowser
+
+  @MainActor
+  private final class FakeZermLinkHost: ZermLinkHost {
+    var currentPageValue: ZermLinkPage?
+    var spaces: [ZermLinkSpace] = []
+    var switchedSpaceIDs: [UUID] = []
+    var openedURLs: [URL] = []
+    var newTabCount = 0
+    var validSpaceIDs: Set<UUID> = []
+
+    func zermCurrentPage() -> ZermLinkPage? { currentPageValue }
+
+    func zermListSpaces() throws -> [ZermLinkSpace] { spaces }
+
+    func zermSwitchSpace(_ id: UUID) throws {
+      guard validSpaceIDs.contains(id) else { throw ZermLinkServiceError.spaceNotFound }
+      switchedSpaceIDs.append(id)
+    }
+
+    func zermOpenURL(_ url: URL) throws -> UUID {
+      openedURLs.append(url)
+      return UUID()
+    }
+
+    func zermNewTab() throws {
+      newTabCount += 1
+    }
+  }
+
+  private struct ZermTestClient {
+    let fd: Int32
+
+    static func connect(to path: String) -> ZermTestClient? {
+      let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+      guard fd >= 0 else { return nil }
+      var address = sockaddr_un()
+      address.sun_family = sa_family_t(AF_UNIX)
+      let bytes = Array(path.utf8) + [0]
+      withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
+      let ok = withUnsafePointer(to: &address) { ptr in
+        ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+          Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
+        }
+      }
+      guard ok else {
+        close(fd)
+        return nil
+      }
+      return ZermTestClient(fd: fd)
+    }
+
+    func closeSocket() { close(fd) }
+
+    func writeRaw(_ text: String) -> Bool {
+      let data = Data(text.utf8)
+      return data.withUnsafeBytes { raw in
+        guard let base = raw.baseAddress else { return false }
+        var offset = 0
+        while offset < data.count {
+          let n = Darwin.write(fd, base.advanced(by: offset), data.count - offset)
+          if n <= 0 { return false }
+          offset += n
+        }
+        return true
+      }
+    }
+
+    func readLine(timeoutMs: Int32 = 2000) -> String? {
+      var data = Data()
+      var byte: UInt8 = 0
+      while true {
+        var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&pfd, 1, timeoutMs)
+        guard ready > 0 else { return nil }
+        let n = Darwin.read(fd, &byte, 1)
+        if n <= 0 {
+          return data.isEmpty ? nil : String(decoding: data, as: UTF8.self)
+        }
+        if byte == UInt8(ascii: "\n") {
+          return String(decoding: data, as: UTF8.self)
+        }
+        data.append(byte)
+      }
+    }
+
+    func readAllUntilEOF(timeoutMs: Int32 = 1000) -> Data {
+      var result = Data()
+      var buf = [UInt8](repeating: 0, count: 1024)
+      while true {
+        var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&pfd, 1, timeoutMs)
+        if ready <= 0 { break }
+        let n = Darwin.read(fd, &buf, buf.count)
+        if n <= 0 { break }
+        result.append(contentsOf: buf.prefix(n))
+      }
+      return result
+    }
+  }
+
+  struct ZermLinkTests {
+    private func makeTempSocketPath() throws -> (URL, String) {
+      let dir = FileManager.default.temporaryDirectory.appending(
+        path: "zl-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      return (dir, dir.appending(path: "zerm-link.sock").path)
+    }
+
+    @Test func urlPolicyAllowsOnlyHTTPAndHTTPSAndStripsSensitiveParts() throws {
+      let dirty = try #require(
+        URL(string: "HTTPS://user:secret@Example.COM:8443/docs/page?token=abc&x=1#section"))
+      #expect(ZermLinkURLPolicy.sanitizedPageURL(dirty) == "https://Example.COM:8443/docs/page")
+
+      let rejected = [
+        "file:///tmp/fixture/secret.txt",
+        "chrome-extension://abcdef/popup.html",
+        "devtools://devtools/bundled/inspector.html",
+        "data:text/html,<h1>hi</h1>",
+        "blob:https://example.com/1234",
+        "about:blank",
+        "shaar://settings",
+        "javascript:alert(1)",
+      ]
+      for raw in rejected {
+        let url = try #require(URL(string: raw))
+        #expect(ZermLinkURLPolicy.sanitizedPageURL(url) == nil)
+        #expect(ZermLinkURLPolicy.validatedOpenURL(raw) == nil)
+      }
+
+      let huge = "https://example.com/" + String(repeating: "a", count: 9000)
+      #expect(ZermLinkURLPolicy.validatedOpenURL(huge) == nil)
+      #expect(ZermLinkURLPolicy.validatedOpenURL("https://example.com/ok?a=1") != nil)
+    }
+
+    @Test func unauthorizedPeerClosedSilentlyWithZeroBytes() throws {
+      let (dir, socketPath) = try makeTempSocketPath()
+      defer { try? FileManager.default.removeItem(at: dir) }
+
+      let server = try #require(
+        ZermLinkServer(
+          path: socketPath,
+          verifier: ZermPeerVerifier(debugCheck: { _ in .denied(.invalidSignature(-67050)) })
+        ) { _ in
+          Issue.record("Handler must not be called for unauthorized peer")
+          return .failure(id: nil, code: .unavailable, message: "denied")
+        })
+      defer { server.stop() }
+
+      let client = try #require(ZermTestClient.connect(to: socketPath))
+      defer { client.closeSocket() }
+      let bytes = client.readAllUntilEOF()
+      #expect(bytes.isEmpty)
+    }
+
+    @Test func socketPermissionsAndShutdownUnlink() throws {
+      let (dir, socketPath) = try makeTempSocketPath()
+      defer { try? FileManager.default.removeItem(at: dir) }
+
+      let server = try #require(
+        ZermLinkServer(
+          path: socketPath,
+          verifier: ZermPeerVerifier(debugCheck: { _ in .allowed })
+        ) { req in .success(id: req.id, result: .currentPage(nil)) })
+
+      var dirStat = stat()
+      #expect(lstat(dir.path, &dirStat) == 0)
+      #expect((dirStat.st_mode & 0o777) == 0o700)
+
+      var sockStat = stat()
+      #expect(lstat(socketPath, &sockStat) == 0)
+      #expect((sockStat.st_mode & 0o777) == 0o600)
+
+      server.stop()
+      #expect(!FileManager.default.fileExists(atPath: socketPath))
+    }
+
+    @Test func persistentConnectionReuseAndAllProtocolOperations() async throws {
+      let (dir, socketPath) = try makeTempSocketPath()
+      defer { try? FileManager.default.removeItem(at: dir) }
+
+      let workSpaceA = UUID()
+      let workSpaceB = UUID()
+      let (host, control) = await MainActor.run {
+        let host = FakeZermLinkHost()
+        host.validSpaceIDs = [workSpaceA, workSpaceB]
+        host.spaces = [
+          ZermLinkSpace(
+            id: workSpaceA.uuidString, name: "Work", profileName: "Personal", isSelected: true),
+          ZermLinkSpace(
+            id: workSpaceB.uuidString, name: "Work", profileName: "Company", isSelected: false),
+        ]
+        host.currentPageValue = nil
+
+        let control = ZermLinkControl(
+          path: socketPath, verifier: ZermPeerVerifier(debugCheck: { _ in .allowed }))
+        control.start(host: host)
+        return (host, control)
+      }
+      defer { Task { @MainActor in control.stop() } }
+      #expect(await MainActor.run { control.isListening })
+
+      let client = try #require(ZermTestClient.connect(to: socketPath))
+      defer { client.closeSocket() }
+
+      func roundTrip(_ jsonLine: String) throws -> [String: Any] {
+        #expect(client.writeRaw(jsonLine + "\n"))
+        let reply = try #require(client.readLine())
+        let obj = try JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any]
+        return try #require(obj)
+      }
+
+      // 1. current_page when private/inactive/no-page -> explicit {"page": null}
+      let r1 = try roundTrip(#"{"version":1,"id":1,"op":"current_page"}"#)
+      #expect(r1["ok"] as? Bool == true)
+      #expect(r1["id"] as? Int == 1)
+      let res1 = try #require(r1["result"] as? [String: Any])
+      #expect(res1["page"] is NSNull)
+
+      // 2. Live state updates without caching on the SAME reused connection
+      let tabID = UUID().uuidString
+      await MainActor.run {
+        host.currentPageValue = ZermLinkPage(tabID: tabID, url: "https://example.org/live")
+      }
+      let r2 = try roundTrip(#"{"version":1,"id":"req-2","op":"current_page"}"#)
+      let res2 = try #require(r2["result"] as? [String: Any])
+      let page2 = try #require(res2["page"] as? [String: Any])
+      #expect(page2["tab_id"] as? String == tabID)
+      #expect(page2["url"] as? String == "https://example.org/live")
+
+      // 3. list_spaces includes profile_name for disambiguation
+      let r3 = try roundTrip(#"{"version":1,"id":3,"op":"list_spaces"}"#)
+      let res3 = try #require(r3["result"] as? [String: Any])
+      let spaces = try #require(res3["spaces"] as? [[String: Any]])
+      #expect(spaces.count == 2)
+      #expect(spaces[0]["profile_name"] as? String == "Personal")
+      #expect(spaces[1]["profile_name"] as? String == "Company")
+      #expect(spaces[0]["is_selected"] as? Bool == true)
+      #expect(spaces[1]["is_selected"] as? Bool == false)
+
+      // 4. switch_space valid & missing
+      let r4 = try roundTrip(
+        #"{"version":1,"id":4,"op":"switch_space","params":{"space_id":"\#(workSpaceB.uuidString)"}}"#
+      )
+      #expect(r4["ok"] as? Bool == true)
+      #expect(await MainActor.run { host.switchedSpaceIDs } == [workSpaceB])
+
+      let r4Missing = try roundTrip(
+        #"{"version":1,"id":5,"op":"switch_space","params":{"space_id":"\#(UUID().uuidString)"}}"#)
+      #expect(r4Missing["ok"] as? Bool == false)
+      #expect((r4Missing["error"] as? [String: Any])?["code"] as? String == "space_not_found")
+
+      // 5. open_url valid & invalid scheme
+      let r5 = try roundTrip(
+        #"{"version":1,"id":6,"op":"open_url","params":{"url":"https://arcusis.com/docs"}}"#)
+      #expect(r5["ok"] as? Bool == true)
+      #expect(
+        await MainActor.run { host.openedURLs.last?.absoluteString } == "https://arcusis.com/docs")
+
+      let r5Bad = try roundTrip(
+        #"{"version":1,"id":7,"op":"open_url","params":{"url":"file:///etc/passwd"}}"#)
+      #expect(r5Bad["ok"] as? Bool == false)
+      #expect((r5Bad["error"] as? [String: Any])?["code"] as? String == "invalid_url")
+
+      // 6. new_tab
+      let r6 = try roundTrip(#"{"version":1,"id":8,"op":"new_tab"}"#)
+      #expect(r6["ok"] as? Bool == true)
+      #expect(await MainActor.run { host.newTabCount } == 1)
+
+      // 7. Reserved dictation ops return unavailable
+      for op in ["dictation_start", "dictation_end"] {
+        let r = try roundTrip(#"{"version":1,"id":"d","op":"\#(op)"}"#)
+        #expect(r["ok"] as? Bool == false)
+        #expect((r["error"] as? [String: Any])?["code"] as? String == "unavailable")
+      }
+
+      // 8. Unsupported version, unknown op, malformed JSON
+      let rVer = try roundTrip(#"{"version":2,"id":9,"op":"list_spaces"}"#)
+      #expect((rVer["error"] as? [String: Any])?["code"] as? String == "unsupported_version")
+
+      let rUnknown = try roundTrip(#"{"version":1,"id":10,"op":"delete_everything"}"#)
+      #expect((rUnknown["error"] as? [String: Any])?["code"] as? String == "unknown_op")
+
+      let rBadJSON = try roundTrip(#"{"id":11,"broken":true}"#)
+      #expect(rBadJSON["id"] as? Int == 11)
+      #expect((rBadJSON["error"] as? [String: Any])?["code"] as? String == "invalid_json")
+    }
+
+    @Test func oversizeFrameReturnsFrameTooLargeAndCloses() throws {
+      let (dir, socketPath) = try makeTempSocketPath()
+      defer { try? FileManager.default.removeItem(at: dir) }
+
+      let server = try #require(
+        ZermLinkServer(
+          path: socketPath,
+          verifier: ZermPeerVerifier(debugCheck: { _ in .allowed }),
+          maxLineBytes: 256
+        ) { req in .success(id: req.id, result: .currentPage(nil)) })
+      defer { server.stop() }
+
+      let client = try #require(ZermTestClient.connect(to: socketPath))
+      defer { client.closeSocket() }
+
+      let huge = String(repeating: "x", count: 512) + "\n"
+      #expect(client.writeRaw(huge))
+      let reply = try #require(client.readLine())
+      let obj = try #require(
+        try JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
+      #expect(obj["ok"] as? Bool == false)
+      #expect((obj["error"] as? [String: Any])?["code"] as? String == "frame_too_large")
+    }
+
+    @Test @MainActor func goldenFixtureSamplesMatchProtocolV1() throws {
+      struct FixtureFile: Decodable {
+        let version: Int
+        let samples: [Sample]
+      }
+      struct Sample: Decodable {
+        let name: String
+        let request: String
+        let response: String
+      }
+
+      let fixtureURL = URL(filePath: #filePath)
+        .deletingLastPathComponent()
+        .appending(path: "Fixtures/zerm-link-v1-samples.json")
+      let fixtureData = try Data(contentsOf: fixtureURL)
+      let fixture = try JSONDecoder().decode(FixtureFile.self, from: fixtureData)
+      #expect(fixture.version == ZermLinkProtocol.version)
+      #expect(fixture.samples.count == 17)
+
+      let decoder = JSONDecoder()
+      let encoder = JSONEncoder()
+      let host = FakeZermLinkHost()
+      let spaceWorkPersonal = try #require(UUID(uuidString: "22222222-2222-4222-8222-222222222222"))
+      let spaceWorkCompany = try #require(UUID(uuidString: "33333333-3333-4333-8333-333333333333"))
+      host.validSpaceIDs = [spaceWorkPersonal, spaceWorkCompany]
+      host.spaces = [
+        ZermLinkSpace(
+          id: spaceWorkPersonal.uuidString, name: "Work", profileName: "Personal", isSelected: true),
+        ZermLinkSpace(
+          id: spaceWorkCompany.uuidString, name: "Work", profileName: "Company", isSelected: false),
+      ]
+      let service = ZermLinkService(host: host)
+
+      func canonicalObject(_ data: Data) throws -> NSDictionary {
+        try #require(try JSONSerialization.jsonObject(with: data) as? NSDictionary)
+      }
+
+      var seenErrorCodes = Set<String>()
+      for sample in fixture.samples {
+        let expectedObj = try canonicalObject(Data(sample.response.utf8))
+        #expect(expectedObj["version"] as? Int == ZermLinkProtocol.version)
+        if let err = expectedObj["error"] as? [String: Any], let code = err["code"] as? String {
+          seenErrorCodes.insert(code)
+          #expect(ZermLinkErrorCode(rawValue: code) != nil)
+        }
+
+        switch sample.name {
+        case "current_page_active":
+          host.currentPageValue = ZermLinkPage(
+            tabID: "11111111-1111-4111-8111-111111111111", url: "https://example.org/docs/guide")
+          let req = try decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))
+          let actual = try canonicalObject(try encoder.encode(service.handle(req)))
+          #expect(actual == expectedObj)
+        case "current_page_null":
+          host.currentPageValue = nil
+          let req = try decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))
+          let actual = try canonicalObject(try encoder.encode(service.handle(req)))
+          #expect(actual == expectedObj)
+        case "list_spaces", "switch_space", "new_tab",
+          "dictation_start_unavailable", "dictation_end_unavailable",
+          "error_unsupported_version", "error_unknown_op",
+          "error_invalid_params", "error_invalid_url", "error_space_not_found":
+          let req = try decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))
+          let actual = try canonicalObject(try encoder.encode(service.handle(req)))
+          #expect(actual == expectedObj)
+        case "open_url":
+          let req = try decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))
+          let resp = service.handle(req)
+          #expect(resp.ok)
+          let expectedRes = try #require(expectedObj["result"] as? [String: Any])
+          #expect(expectedRes["tab_id"] as? String != nil)
+        case "error_invalid_json":
+          #expect((try? decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))) == nil)
+          let header = try decoder.decode(ZermLinkRequestHeader.self, from: Data(sample.request.utf8))
+          let resp = ZermLinkResponse.failure(
+            id: header.id, code: .invalidJSON, message: "Malformed JSON request.")
+          #expect(try canonicalObject(try encoder.encode(resp)) == expectedObj)
+        case "error_frame_too_large":
+          let resp = ZermLinkResponse.failure(
+            id: nil, code: .frameTooLarge, message: "Request exceeds maximum line size.")
+          #expect(try canonicalObject(try encoder.encode(resp)) == expectedObj)
+        case "error_busy":
+          let req = try decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))
+          let resp = ZermLinkResponse.failure(
+            id: req.id, code: .busy, message: "Too many concurrent connections.")
+          #expect(try canonicalObject(try encoder.encode(resp)) == expectedObj)
+        case "error_unavailable":
+          let req = try decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))
+          let resp = ZermLinkResponse.failure(
+            id: req.id, code: .unavailable, message: "Shaar is unavailable.")
+          #expect(try canonicalObject(try encoder.encode(resp)) == expectedObj)
+        default:
+          Issue.record("Unhandled golden fixture sample: \(sample.name)")
+        }
+      }
+
+      let allErrorCodes = Set([
+        "unsupported_version", "unknown_op", "invalid_json", "invalid_params",
+        "invalid_url", "space_not_found", "frame_too_large", "busy", "unavailable",
+      ])
+      #expect(seenErrorCodes == allErrorCodes)
+    }
+
+    @Test func verifiedOverflowConnectionReceivesBusyAndUnauthorizedGetsZeroBytes() throws {
+      let (dir, socketPath) = try makeTempSocketPath()
+      defer { try? FileManager.default.removeItem(at: dir) }
+
+      let server = try #require(
+        ZermLinkServer(
+          path: socketPath,
+          verifier: ZermPeerVerifier(debugCheck: { _ in .allowed }),
+          maxConnections: 1
+        ) { req in .success(id: req.id, result: .currentPage(nil)) })
+      defer { server.stop() }
+
+      let first = try #require(ZermTestClient.connect(to: socketPath))
+      defer { first.closeSocket() }
+      #expect(first.writeRaw(#"{"version":1,"id":1,"op":"current_page"}"# + "\n"))
+      #expect(first.readLine() != nil)
+
+      let second = try #require(ZermTestClient.connect(to: socketPath))
+      defer { second.closeSocket() }
+      let reply = try #require(second.readLine())
+      let obj = try #require(
+        try JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
+      #expect(obj["ok"] as? Bool == false)
+      #expect((obj["error"] as? [String: Any])?["code"] as? String == "busy")
+
+      // Unauthorized overflow peer still gets closed silently with 0 bytes.
+      let (dir2, socketPath2) = try makeTempSocketPath()
+      defer { try? FileManager.default.removeItem(at: dir2) }
+      let deniedServer = try #require(
+        ZermLinkServer(
+          path: socketPath2,
+          verifier: ZermPeerVerifier(debugCheck: { _ in .denied(.invalidSignature(-67050)) }),
+          maxConnections: 0
+        ) { req in .success(id: req.id, result: .currentPage(nil)) })
+      defer { deniedServer.stop() }
+
+      let deniedClient = try #require(ZermTestClient.connect(to: socketPath2))
+      defer { deniedClient.closeSocket() }
+      #expect(deniedClient.readAllUntilEOF().isEmpty)
+    }
+
+    @Test func idleConnectionSurvivesPastPartialReadTimeout() async throws {
+      let (dir, socketPath) = try makeTempSocketPath()
+      defer { try? FileManager.default.removeItem(at: dir) }
+
+      let server = try #require(
+        ZermLinkServer(
+          path: socketPath,
+          verifier: ZermPeerVerifier(debugCheck: { _ in .allowed }),
+          partialReadTimeout: .milliseconds(80)
+        ) { req in .success(id: req.id, result: .currentPage(nil)) })
+      defer { server.stop() }
+
+      let client = try #require(ZermTestClient.connect(to: socketPath))
+      defer { client.closeSocket() }
+
+      #expect(client.writeRaw(#"{"version":1,"id":1,"op":"current_page"}"# + "\n"))
+      #expect(client.readLine() != nil)
+
+      // Idle longer than partialReadTimeout between sequential requests — connection must stay alive.
+      try await Task.sleep(for: .milliseconds(160))
+
+      #expect(client.writeRaw(#"{"version":1,"id":2,"op":"current_page"}"# + "\n"))
+      let second = try #require(client.readLine())
+      #expect(second.contains(#""id":2"#))
+    }
+  }
+#endif

@@ -88,6 +88,9 @@ extension NativeBrowserHost {
           if let host {
             ShaarIntentRouter.start(in: host)
             ShaarAppShortcuts.updateAppShortcutParameters()
+            #if !SHAAR_APPSTORE
+              ZermLinkControl.shared.start(host: host)
+            #endif
           }
           workspace.startSpotlight(ShaarSpotlightIndexer(index: SystemSpotlightIndex()))
           host?.installReopenHandler()

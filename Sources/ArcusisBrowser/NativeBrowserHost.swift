@@ -1210,7 +1210,7 @@ final class NativeBrowserHost:
     closeWindow?.isHidden = closeWindow?.title == title
   }
 
-  private func perform(_ command: BrowserMenuCommand, in context: NativeBrowserContext) {
+  func perform(_ command: BrowserMenuCommand, in context: NativeBrowserContext) {
     let store = context.store
     if store.showsHistoryPage, store.performOnHistoryPage(command) { return }
     switch command {
@@ -1404,6 +1404,7 @@ final class NativeBrowserHost:
     #if !SHAAR_APPSTORE
       if presentation == .visible {
         AgentControl.shared.end(updating: updateRelaunchPending, restarting: restartRequested)
+        ZermLinkControl.shared.stop()
       }
     #endif
     if applicationDelegateInstalled {

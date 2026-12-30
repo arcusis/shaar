@@ -257,8 +257,8 @@ final class NativeBrowserHost:
   private var previousServicesMenu: NSMenu?
   private var previousWindowsMenu: NSMenu?
   private var previousHelpMenu: NSMenu?
-  private var engineRequestedWindows: Set<String> = []
-  private var authoredPopupWindows: Set<String> = []
+  var engineRequestedWindows: Set<String> = []
+  var authoredPopupWindows: Set<String> = []
   var quitQuestion = QuitQuestion()
   var terminate: () -> Void = { NSApp.terminate(nil) }
   /// Set only by the production entry point; probes and tests never check for updates.
@@ -389,10 +389,28 @@ final class NativeBrowserHost:
     openContexts.first { $0.id == workspace.workspace.focusedWindowID } ?? openContexts.first
   }
 
-  /// The window that is closing and off the screen already. Reopening brings it back, unless another
-  /// one was closed after it.
+  /// Whether a closing context is a regular user window with ordinary tabs (excluding agent
+  /// windows, engine-requested/authored popups, and empty/pinned-only windows).
+  private func isRecoverableClosingRegularWindow(_ context: NativeBrowserContext) -> Bool {
+    guard !agentOpenedWindows.contains(context.id) else { return false }
+    let isPopup =
+      engineRequestedWindows.contains(context.nativeID)
+      || authoredPopupWindows.contains(context.nativeID)
+    let snapshot = workspace.workspace.window(context.id)?.withoutTemporaryTabs()
+    return Self.shouldRecordClosedWindow(snapshot, isPopup: isPopup)
+  }
+
+  /// The window that is closing and off the screen already. Reopening brings it back, unless
+  /// another one was closed after it.
   private var leavingContext: NativeBrowserContext? {
-    let leaving = contexts.values.filter(\.engine.canComeBack).compactMap { context in
+    recoverableLeavingContext(onlyRegularWithTabs: false)
+  }
+
+  private func recoverableLeavingContext(onlyRegularWithTabs: Bool) -> NativeBrowserContext? {
+    let leaving = contexts.values.filter { context in
+      context.engine.canComeBack
+        && (!onlyRegularWithTabs || isRecoverableClosingRegularWindow(context))
+    }.compactMap { context in
       context.engine.offScreen.since.map { (context: context, since: $0) }
     }
     guard let last = leaving.max(by: { $0.since < $1.since }) else { return nil }
@@ -400,12 +418,12 @@ final class NativeBrowserHost:
     return last.context
   }
 
-  /// A non-agent regular window that has already left the screen and whose last page is finishing
-  /// close (`canComeBack == false`), so it cannot come back live but still holds its tabs in the
-  /// workspace until `closed(_:quitting:)` runs.
+  /// A regular user window with ordinary tabs that has already left the screen and whose last page
+  /// is finishing close (`canComeBack == false`), so it cannot come back live but still holds its
+  /// tabs in the workspace until `closed(_:quitting:)` runs.
   private var finishingClosingContext: NativeBrowserContext? {
     let finishing = contexts.values.filter {
-      $0.engine.hasLeftScreen && !$0.engine.canComeBack && !agentOpenedWindows.contains($0.id)
+      $0.engine.hasLeftScreen && !$0.engine.canComeBack && isRecoverableClosingRegularWindow($0)
     }.compactMap { context in
       context.engine.offScreen.since.map { (context: context, since: $0) }
     }
@@ -1146,19 +1164,28 @@ final class NativeBrowserHost:
   /// using crash-safe ordering: flush workspace.json -> pop last-closed-window -> clean archive.
   @discardableResult
   private func restoreLastClosedRegularWindow(onlyIfWasLastRegularWindow: Bool) throws -> UUID? {
-    if let leavingContext {
-      leavingContext.engine.bringWindowBack()
-      return leavingContext.id
+    if let leaving = recoverableLeavingContext(onlyRegularWithTabs: onlyIfWasLastRegularWindow) {
+      leaving.engine.bringWindowBack()
+      return leaving.id
     }
     if let closing = finishingClosingContext,
       let snapshot = workspace.workspace.window(closing.id)?.withoutTemporaryTabs(),
       !snapshot.tabsOfItsOwn.isEmpty
     {
       try workspace.removeWindow(closing.id)
-      alreadyRestoredClosingWindows.insert(closing.id)
-      let id = try restoreWindow(snapshot, removeFromArchive: false)
-      workspace.persistSnapshot()
-      return id
+      do {
+        let id = try restoreWindow(snapshot, removeFromArchive: false)
+        alreadyRestoredClosingWindows.insert(closing.id)
+        _ = workspace.persistSnapshot()
+        return id
+      } catch {
+        alreadyRestoredClosingWindows.insert(closing.id)
+        workspace.recordClosedWindow(
+          snapshot,
+          wasLastRegularWindow: true,
+          closedAt: closing.engine.offScreen.since ?? .now)
+        throw error
+      }
     }
     let candidate =
       onlyIfWasLastRegularWindow

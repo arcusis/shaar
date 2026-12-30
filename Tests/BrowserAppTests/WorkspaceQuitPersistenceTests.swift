@@ -725,6 +725,76 @@ struct WorkspaceQuitPersistenceTests {
     #expect(file.loadLastClosedWindows().map(\.id) == [win.id])
     #expect(try await archive.tabs().count == 2)
   }
+
+  @Test func popupClosingAfterMainWindowDoesNotBeatMainWindowOnReopen() throws {
+    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    defer { fixture.cleanUp() }
+    let ordered = Array(fixture.host.contexts.values)
+    let mainWindow = ordered[0]
+    let popupWindow = ordered[1]
+
+    for index in 1...49 {
+      mainWindow.store.perform(.open(URL(string: "https://example.com/main-\(index)")!))
+    }
+    popupWindow.store.perform(.open(URL(string: "https://accounts.example.com/signin")!))
+    fixture.host.authoredPopupWindows.insert(popupWindow.nativeID)
+
+    // Both windows leave the screen, popup closing AFTER mainWindow.
+    // First verify leavingContext (canComeBack == true) picks mainWindow over popupWindow.
+    let earlier = ContinuousClock.Instant.now - .seconds(1)
+    let later = ContinuousClock.Instant.now
+    mainWindow.engine.offScreen.since = earlier
+    popupWindow.engine.offScreen.since = later
+    #expect(mainWindow.engine.canComeBack && popupWindow.engine.canComeBack)
+    _ = fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+    #expect(!mainWindow.engine.hasLeftScreen)
+    #expect(popupWindow.engine.hasLeftScreen)
+
+    // Now verify finishingClosingContext (canComeBack == false) also picks mainWindow over popup.
+    mainWindow.engine.offScreen.since = earlier
+    mainWindow.engine.liveTabs.removeAll()
+    popupWindow.engine.liveTabs.removeAll()
+    #expect(!mainWindow.engine.canComeBack && !popupWindow.engine.canComeBack)
+
+    _ = fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+    let reopened = try #require(
+      fixture.host.contexts.values.first { $0.id != mainWindow.id && $0.id != popupWindow.id })
+    let urls = reopened.store.session.spaces.flatMap { $0.tabs.map(\.url.absoluteString) }
+    #expect(urls.contains("https://example.com/main-49"))
+    #expect(!urls.contains("https://accounts.example.com/signin"))
+  }
+
+  @Test func failedRestoreOfFinishingClosingWindowPreservesSnapshotAsClosedWindow() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let closing = try #require(fixture.host.contexts.values.first)
+    closing.store.perform(.open(URL(string: "https://example.com/must-not-lose")!))
+
+    // Put the window in finishingClosingContext state (hasLeftScreen == true, canComeBack == false).
+    closing.engine.offScreen.since = .now
+    closing.engine.liveTabs.removeAll()
+    #expect(closing.engine.hasLeftScreen && !closing.engine.canComeBack)
+
+    // Force restoreWindow(snapshot) to throw when creating the replacement native window.
+    fixture.runtime.failCreateWindow = true
+    fixture.host.perform(.newWindow)
+    #expect(fixture.host.lastError != nil)
+
+    // Snapshot must be preserved as a closed regular window in memory and on disk.
+    let savedURLs = fixture.workspace.lastClosedRegularWindowForAutoRestore?.session.spaces.flatMap
+    {
+      $0.tabs.map(\.url.absoluteString)
+    }
+    #expect(savedURLs?.contains("https://example.com/must-not-lose") == true)
+    let diskURLs = fixture.file.loadLastClosedWindow()?.session.spaces.flatMap {
+      $0.tabs.map(\.url.absoluteString)
+    }
+    #expect(diskURLs?.contains("https://example.com/must-not-lose") == true)
+
+    // When the original closing window finishes teardown, the preserved record stays intact.
+    fixture.runtime.onWindowClosed?(closing.nativeID, false)
+    #expect(fixture.workspace.lastClosedRegularWindowForAutoRestore != nil)
+  }
 }
 
 @MainActor
@@ -817,7 +887,9 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
   nonisolated(unsafe) var quittingForTest = false
   override var isQuitting: Bool { quittingForTest }
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {}
+  nonisolated(unsafe) var failCreateWindow = false
   override func createWindowID(_ windowID: String) throws {
+    if failCreateWindow { throw WorkspaceError.invalidState }
     MainActor.assumeIsolated {
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),

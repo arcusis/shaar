@@ -293,7 +293,7 @@ def close_slow_window_and_reopen_fast(steps: Steps) -> None:
     browser = steps.browser
     ensure_work_tabs(steps)
     browser.open("/leave.html?name=slow-dock&wait=400", "slow-dock")
-    steps.click_page("slow-dock", "draft")
+    browser.click_page("slow-dock", "draft")
     time.sleep(0.5)
 
     # Close and click Dock within 200ms while the closing page is still ending off-screen.
@@ -309,7 +309,7 @@ def close_slow_window_and_reopen_fast(steps: Steps) -> None:
     # Repeat with an external link from another app within 200ms of closing the last window.
     ensure_work_tabs(steps)
     browser.open("/leave.html?name=slow-link&wait=400", "slow-link")
-    steps.click_page("slow-link", "draft")
+    browser.click_page("slow-link", "draft")
     time.sleep(0.5)
     steps.desktop.key("w", "cmd+shift")
     time.sleep(0.15)

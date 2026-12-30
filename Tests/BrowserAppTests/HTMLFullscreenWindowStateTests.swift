@@ -88,6 +88,30 @@ struct HTMLFullscreenWindowStateTests {
     #expect(state.next(Surroundings(), now: start) == .returnPage)
   }
 
+  @Test func floatingVideoHandsOffBeforeReturnWhenLeavingToAnotherSpace() {
+    var state = shownState()
+    state.request(false)
+    #expect(!state.canFloatBeforeReturn(Surroundings()))
+    #expect(state.canFloatBeforeReturn(Self.atOtherApp))
+    #expect(state.next(Surroundings(), now: start) == .leaveNativeFullscreen)
+    #expect(!state.canFloatBeforeReturn(Surroundings()))
+    #expect(!state.canFloatBeforeReturn(Surroundings(browserIsOnActiveSpace: false)))
+    #expect(state.canFloatBeforeReturn(Self.atOtherApp))
+    #expect(state.canFloatAfterReturn(Self.atOtherApp))
+
+    var held = state
+    held.holdOffSpaceForFloatingVideo()
+    #expect(held.phase == .left)
+    #expect(!held.isMoving)
+    #expect(held.ownsPageWindow)
+
+    state.pageWindowExited(now: start)
+    #expect(!state.canFloatBeforeReturn(Surroundings(browserIsOnActiveSpace: false)))
+    #expect(state.canFloatBeforeReturn(Self.atOtherApp))
+    #expect(state.canFloatAfterReturn(Self.atOtherApp))
+    #expect(state.next(Self.atOtherApp, now: start) == .returnPage)
+  }
+
   @Test func pageGetsItsOwnWindowAndReturnsAfterTheAnimation() {
     var state = shownState()
     #expect(state.isPresented)

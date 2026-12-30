@@ -498,6 +498,7 @@ struct HTMLFullscreenWindowControllerTests {
     defer { scene.end() }
     let runtime = PageWindowRuntime()
     runtime.deferPictureInPictureReply = true
+    runtime.tabWindowIDs[scene.tab.uuidString] = "video-flicker"
     let engine = try BrowserEngine(
       events: BrowserRuntimeEvents(runtime: runtime), windowID: "video-off-space",
       store: scene.store)
@@ -534,6 +535,122 @@ struct HTMLFullscreenWindowControllerTests {
     #expect(scene.closed == 1)
     #expect(scene.store.pageWindowTabID == nil)
     #expect(scene.own.toggles == 1)
+  }
+
+  @Test(arguments: [(false, true), (false, false), (true, true), (true, false)])
+  func automaticVideoSurvivesHiddenVisibleHiddenSpaceFlicker(
+    alreadyLeaving: Bool, requested: Bool
+  ) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    let runtime = PageWindowRuntime()
+    runtime.deferPictureInPictureReply = true
+    runtime.tabWindowIDs[scene.tab.uuidString] = "video-flicker"
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "video-flicker",
+      store: scene.store)
+    engine.liveTabs.insert(scene.tab)
+    engine.windowReport = { [weak scene] window in
+      let source = window ?? scene?.browser
+      return WindowReport(
+        isKey: source?.isKeyWindow == true,
+        isDrawn: source?.occlusionState.contains(.visible) == true,
+        isOnActiveSpace: source?.isOnActiveSpace == true,
+        hasNormalWindowInFront: true)
+    }
+    scene.store.media.update(
+      scene.tab,
+      state: MediaSessionState(playbackState: .playing, actions: [.pause], hasVideo: true))
+    engine.handOffPictureInPicture()
+    await scene.show()
+
+    // 1. hidden: page window briefly still reports isOnActiveSpace == true, taking the deferred path.
+    scene.own.key = false
+    engine.handOffPictureInPicture()
+    #expect(runtime.floated.isEmpty)
+
+    // 2. visible: transient visibility flicker back to visible while still onActiveSpace.
+    scene.own.key = true
+    engine.handOffPictureInPicture()
+    #expect(engine.autoPictureInPicture.visiblePages == [scene.tab])
+    if alreadyLeaving {
+      await scene.turn()
+      #expect(scene.own.toggles == 2)
+      #expect(scene.store.isFullscreenTransitioning)
+    }
+
+    // 3. hidden: page window and browser window are both off the active Space (destination Space).
+    scene.own.key = false
+    scene.own.drawn = false
+    scene.own.elsewhere = true
+    scene.browser.key = false
+    scene.browser.drawn = false
+    scene.browser.elsewhere = true
+    scene.own.report(NSWindow.didChangeOcclusionStateNotification)
+    engine.handOffPictureInPicture()
+    await scene.turn()
+
+    #expect(runtime.floated == [scene.tab.uuidString])
+    #expect(runtime.pictureInPictureReplies.count == 1)
+    #expect(engine.autoPictureInPicture.visiblePages.isEmpty)
+    // Page window must remain open across turns until PiP replies so Space teardown does not race it.
+    scene.own.report(NSWindow.didChangeOcclusionStateNotification)
+    await scene.turn()
+    #expect(scene.closed == 0)
+    #expect(scene.store.pageWindowTabID == scene.tab)
+
+    runtime.pictureInPictureReplies[0](requested)
+    if requested {
+      engine.receivePictureInPicture(scene.tab.uuidString, active: true)
+      #expect(engine.autoPictureInPicture.openPages.contains(scene.tab))
+      #expect(runtime.exitedPictureInPicture.isEmpty)
+    }
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(scene.store.pageWindowTabID == nil)
+  }
+
+  @Test(arguments: [false, true])
+  func pageInitiatedVideoPresentsBeforeCloseAfterSpaceFlicker(alreadyLeaving: Bool) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.show()
+    let video = OnScreenWindowDouble()
+    video.isReleasedWhenClosed = false
+    defer { video.close() }
+    video.key = false
+    video.alphaValue = 0.75
+    var presentations = 0
+    var pageWindowOpenDuringPresentation = false
+    scene.store.presentFloatingVideo(video, for: scene.tab) {
+      presentations += 1
+      pageWindowOpenDuringPresentation =
+        scene.closed == 0 && scene.store.pageWindowTabID == scene.tab
+    }
+    #expect(presentations == 0)
+    #expect(video.alphaValue == 0)
+    #expect(video.ignoresMouseEvents)
+    if alreadyLeaving {
+      await scene.turn()
+      #expect(scene.own.toggles == 2)
+    }
+
+    scene.own.elsewhere = true
+    scene.own.drawn = false
+    scene.browser.elsewhere = true
+    scene.browser.drawn = false
+    scene.own.report(NSWindow.didChangeOcclusionStateNotification)
+    await scene.turn()
+
+    #expect(presentations == 1)
+    #expect(pageWindowOpenDuringPresentation)
+    #expect(video.alphaValue == 0.75)
+    #expect(!video.ignoresMouseEvents)
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(scene.store.pageWindowTabID == nil)
   }
 
   @Test func pageMovesToItsWindowAndTheBrowserWindowStays() async throws {

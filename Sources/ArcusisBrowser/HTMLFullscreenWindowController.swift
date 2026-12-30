@@ -91,6 +91,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   private var escapeMonitor: Any?
   private var afterReturn: [() -> Void] = []
   private var pendingVideo: (tab: UUID, alreadyOpen: Bool, complete: (Bool) -> Void)?
+  private var holdingPageWindowForFloatingVideo: UUID?
 
   var onDismiss: (() -> Void)?
   var onPresented: (() -> Void)?
@@ -142,6 +143,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   }
 
   func detach() {
+    holdingPageWindowForFloatingVideo = nil
     finishVideoRequest(false)
     afterReturn.removeAll()
     onDismiss = nil
@@ -176,7 +178,8 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
 
   private var mayEnter: Bool {
     // The user's command waits for the page. A page that asks again must not hold it up.
-    guard afterReturn.isEmpty, pendingVideo == nil else { return false }
+    guard afterReturn.isEmpty, pendingVideo == nil, holdingPageWindowForFloatingVideo == nil
+    else { return false }
     // Another tab can be in fullscreen now. Only one page can have the window, so both leave.
     guard let presented else { return true }
     return host.page()?.tabID == presented.tabID
@@ -199,9 +202,20 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     dismissPageWindow()
   }
 
+  /// Keeps the off-Space page window open until an in-flight floating video request settles.
+  func holdPageWindowForFloatingVideo(for tab: UUID) {
+    guard tab == pageWindowTabID else { return }
+    holdingPageWindowForFloatingVideo = tab
+  }
+
+  func isHoldingPageWindowForFloatingVideo(for tab: UUID) -> Bool {
+    holdingPageWindowForFloatingVideo == tab && tab == pageWindowTabID
+  }
+
   /// Starts returning the page to the browser window without deferring a floating video.
   func dismissForFloatingVideo(for tab: UUID) {
     guard tab == pageWindowTabID else { return }
+    if holdingPageWindowForFloatingVideo == tab { holdingPageWindowForFloatingVideo = nil }
     cancelPictureInPicture(for: tab)
     dismissPageWindow()
   }
@@ -270,6 +284,13 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     guard state.phase != .idle || mayStart else { return }
     let hadLeft = state.phase == .left
     let surroundings = surroundings(of: browserWindow)
+    if let pending = pendingVideo, state.canFloatBeforeReturn(surroundings) {
+      handOffOffSpaceFloatingVideo(pending)
+      return
+    }
+    if let tab = holdingPageWindowForFloatingVideo, tab == pageWindowTabID {
+      return
+    }
     let canFloat = state.canFloatAfterReturn(surroundings)
     let action = state.next(surroundings, now: now())
     if let action { perform(action) }
@@ -288,6 +309,29 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     // A page can ask again while its last window is on its way out.
     if action == .returnPage && state.isRequested { scheduleUpdate() }
     scheduleRecheck()
+  }
+
+  private func handOffOffSpaceFloatingVideo(
+    _ pending: (tab: UUID, alreadyOpen: Bool, complete: (Bool) -> Void)
+  ) {
+    let wasTransitioning = transitioning
+    state.holdOffSpaceForFloatingVideo()
+    recheck?.cancel()
+    recheck = nil
+    if !pending.alreadyOpen {
+      holdingPageWindowForFloatingVideo = pending.tab
+    }
+    if wasTransitioning && !transitioning {
+      onTransitionEnded?()
+    }
+    // `onTransitionEnded` may have re-evaluated window presence and started an immediate
+    // floating video request, cancelling `pendingVideo` in the process.
+    if pendingVideo != nil {
+      finishVideoRequest(true)
+    }
+    if pending.alreadyOpen {
+      dismissForFloatingVideo(for: pending.tab)
+    }
   }
 
   private func surroundings(of browserWindow: NSWindow) -> HTMLFullscreenWindowState.Surroundings {
@@ -421,6 +465,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
     escapeMonitor = nil
     host.showEscapeHint(false)
+    holdingPageWindowForFloatingVideo = nil
     self.presented = nil
     let window = presented.page.window
     let hadKeyboard = window.isKeyWindow

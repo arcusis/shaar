@@ -153,12 +153,36 @@ struct HTMLFullscreenWindowState {
   /// Evaluate before taking the return action. A timeout can rescue the page without proving
   /// that macOS has left its fullscreen Space. In that case decline the floating window.
   func canFloatAfterReturn(_ surroundings: Surroundings) -> Bool {
-    switch phase {
+    let leftBothSpaces =
+      !surroundings.pageWindowIsOnActiveSpace && !surroundings.browserIsOnActiveSpace
+    return switch phase {
     case .shown(native: false): true
     case .shown, .deciding, .left: !surroundings.pageWindowIsOnActiveSpace
-    case .returning: surroundings.browserIsOnActiveSpace && surroundings.browserIsDrawn
+    case .leaving: leftBothSpaces
+    case .returning:
+      (surroundings.browserIsOnActiveSpace && surroundings.browserIsDrawn) || leftBothSpaces
     default: false
     }
+  }
+
+  /// The page window is already off the active Space, so a pending floating video must open or
+  /// present on the destination Space before closing the page window triggers Space teardown.
+  func canFloatBeforeReturn(_ surroundings: Surroundings) -> Bool {
+    switch phase {
+    case .shown(native: true), .deciding, .left:
+      !surroundings.pageWindowIsOnActiveSpace
+    case .leaving, .returning:
+      !surroundings.pageWindowIsOnActiveSpace && !surroundings.browserIsOnActiveSpace
+    default:
+      false
+    }
+  }
+
+  /// Keeps the page window open off-Space while a floating video opens on the destination Space,
+  /// clearing any in-flight exit animation state so window presence can re-evaluate immediately.
+  mutating func holdOffSpaceForFloatingVideo() {
+    guard ownsPageWindow else { return }
+    phase = .left
   }
 
   /// Returns true once after the app has ended a fullscreen that the page still asks for.
@@ -235,9 +259,13 @@ struct HTMLFullscreenWindowState {
     case .shown, .deciding, .left:
       return isRequested ? follow(surroundings, now: now) : leave(surroundings, now: now)
     case .leaving(let since):
-      return now - since >= Self.animationLimit ? comeBack() : nil
+      let leftBothSpaces =
+        !surroundings.pageWindowIsOnActiveSpace && !surroundings.browserIsOnActiveSpace
+      return leftBothSpaces || now - since >= Self.animationLimit ? comeBack() : nil
     case .returning(let since):
-      let isReady = surroundings.browserIsDrawn && surroundings.browserIsOnActiveSpace
+      let isReady =
+        (surroundings.browserIsDrawn && surroundings.browserIsOnActiveSpace)
+        || (!surroundings.pageWindowIsOnActiveSpace && !surroundings.browserIsOnActiveSpace)
       return isReady || now - since >= Self.returnLimit ? comeBack() : nil
     }
   }

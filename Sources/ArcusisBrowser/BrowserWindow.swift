@@ -342,7 +342,7 @@ struct BrowserWindow: View {
       .focusable()
       .focusEffectDisabled()
       .focused($pageIsFocused)
-      .overlay(alignment: FindFloatingBar.overlayAlignment) { FindFloatingOverlay(store: store) }
+      .floatingFindOverlay(store: store)
       .background {
         if store.commandIsOpen {
           GeometryReader { geometry in

@@ -29,18 +29,26 @@ class FloatingFindMouseTests(unittest.TestCase):
         case.browser.element.side_effect = lambda text: {"value": text} if text == "2 / 3" else None
         self.assertEqual(floating_find_mouse.match_status(case, 2, 3), {"value": "2 / 3"})
 
-    def test_page_clicks_filters_only_pointer_and_trap_events(self):
+    def test_page_clicks_filters_only_pointer_and_trap_events_across_pages(self):
+        case = mock.Mock()
+        case.site.events.side_effect = lambda page, since=0: (
+            [{"event": "state", "data": {}}, {"event": "mousedown", "data": {"target": "underneath"}}]
+            if page == "pane-one" else [{"event": "underneath", "data": {}}]
+        )
+        leaked = floating_find_mouse.page_clicks(case, 1.0, ("pane-one", "pane-two"))
+        self.assertEqual([(item["page"], item["event"]) for item in leaked],
+                         [("pane-one", "mousedown"), ("pane-two", "underneath")])
+
+    def test_latest_selected_paragraph_returns_last_non_empty_match(self):
         case = mock.Mock()
         case.site.events.return_value = [
-            {"event": "state", "data": {}},
-            {"event": "mousemove", "data": {}},
-            {"event": "mousedown", "data": {"target": "underneath"}},
-            {"event": "underneath", "data": {}},
+            {"event": "selection", "data": {"paragraph": "match-1"}},
+            {"event": "selection", "data": {"paragraph": ""}},
+            {"event": "selection", "data": {"paragraph": "match-2"}},
         ]
-        leaked = floating_find_mouse.page_clicks(case, 1.0)
-        self.assertEqual([item["event"] for item in leaked], ["mousedown", "underneath"])
+        self.assertEqual(floating_find_mouse.latest_selected_paragraph(case, "find-mouse", 1.0), "match-2")
 
-    def test_scenario_clicks_next_previous_and_close_with_mouse_only(self):
+    def test_counted_find_clicks_drive_next_previous_and_close_with_mouse_only(self):
         case = mock.Mock()
         case.site.events.return_value = []
         state = {"open": True, "active": 1}
@@ -68,17 +76,18 @@ class FloatingFindMouseTests(unittest.TestCase):
 
         case.browser.element.side_effect = fake_element
         case.desktop.click.side_effect = fake_click
-        with (mock.patch.object(floating_find_mouse, "open_page"),
-              mock.patch.object(floating_find_mouse, "app_nodes", return_value=list(buttons.values())),
+        with (mock.patch.object(floating_find_mouse, "app_nodes", return_value=list(buttons.values())),
               mock.patch.object(floating_find_mouse.time, "sleep")):
-            floating_find_mouse.floating_find_mouse_clicks(case)
+            floating_find_mouse.exercise_counted_find_clicks(
+                case, "split-left", pane_frame={"x": 0, "y": 0, "width": 400, "height": 600}
+            )
 
         self.assertEqual(case.desktop.click.call_args_list, [
             mock.call(213.0, 33.0),
             mock.call(183.0, 33.0),
             mock.call(243.0, 33.0),
         ])
-        self.assertEqual(case.check.call_count, 7)
+        self.assertEqual(case.check.call_count, 8)
         self.assertTrue(all(call.args[1] for call in case.check.call_args_list))
 
 

@@ -118,4 +118,88 @@ struct FindFloatingBarTests {
     #expect(store.pageFind == nil)
     #expect(requests.count == 2)
   }
+
+  @Test func narrowPaneShrinksCapsuleToFit300ptWithoutOverflow() throws {
+    #expect(
+      FindFloatingBar.effectiveMaxWidth(forAvailableWidth: nil) == FindFloatingBar.maxBarWidth)
+    #expect(
+      FindFloatingBar.effectiveMaxWidth(forAvailableWidth: 800) == FindFloatingBar.maxBarWidth)
+    let narrowMax = FindFloatingBar.effectiveMaxWidth(forAvailableWidth: 300)
+    #expect(narrowMax == 300 - FindFloatingBar.leadingMinimumInset - FindFloatingBar.trailingInset)
+    #expect(narrowMax == 274)
+
+    let store = store()
+    store.onFindRequest = { _, _ in true }
+    store.showPageFind()
+    store.updatePageFindQuery("albatross")
+    let searching = try #require(store.pageFind)
+    store.receiveFindResult(
+      tabID: searching.tabID, requestID: searching.requestID, count: 0, active: 0, final: true)
+    let noMatches = try #require(store.pageFind)
+
+    let host = NSHostingView(
+      rootView: FindFloatingBar(store: store, state: noMatches, availableWidth: 300))
+    host.layoutSubtreeIfNeeded()
+    #expect(host.fittingSize.width <= narrowMax)
+    #expect(host.fittingSize.height == FindFloatingBar.barHeight)
+  }
+
+  @Test func activeMatchOcclusionMovesCapsuleAwayFromOccludedCorner() throws {
+    let widePane = CGSize(width: 900, height: 600)
+    let capsuleWidth = FindFloatingBar.effectiveMaxWidth(forAvailableWidth: widePane.width)
+
+    // Clear match below the capsule keeps default top-trailing alignment.
+    #expect(
+      FindFloatingBar.resolvedAlignment(
+        for: CGRect(x: 640, y: 180, width: 80, height: 20),
+        in: widePane,
+        capsuleWidth: capsuleWidth,
+        layoutDirection: .leftToRight
+      ) == .topTrailing)
+
+    // Match in top-right (LTR) shifts capsule to top-leading.
+    #expect(
+      FindFloatingBar.resolvedAlignment(
+        for: CGRect(x: 720, y: 20, width: 80, height: 18),
+        in: widePane,
+        capsuleWidth: capsuleWidth,
+        layoutDirection: .leftToRight
+      ) == .topLeading)
+
+    // Match in top-left (RTL, where top-trailing is on the left) shifts capsule to top-leading (right).
+    #expect(
+      FindFloatingBar.resolvedAlignment(
+        for: CGRect(x: 40, y: 20, width: 80, height: 18),
+        in: widePane,
+        capsuleWidth: capsuleWidth,
+        layoutDirection: .rightToLeft
+      ) == .topLeading)
+
+    // In a narrow 300pt pane where top-trailing and top-leading overlap, fall back to bottom-trailing.
+    let narrowPane = CGSize(width: 300, height: 600)
+    let narrowWidth = FindFloatingBar.effectiveMaxWidth(forAvailableWidth: narrowPane.width)
+    #expect(
+      FindFloatingBar.resolvedAlignment(
+        for: CGRect(x: 120, y: 20, width: 60, height: 18),
+        in: narrowPane,
+        capsuleWidth: narrowWidth,
+        layoutDirection: .leftToRight
+      ) == .bottomTrailing)
+
+    // Store persists and clears activeMatchRect across results.
+    let store = store()
+    store.onFindRequest = { _, _ in true }
+    store.showPageFind()
+    store.updatePageFindQuery("needle")
+    let find = try #require(store.pageFind)
+    let matchRect = CGRect(x: 710, y: 22, width: 70, height: 18)
+    store.receiveFindResult(
+      tabID: find.tabID, requestID: find.requestID, count: 3, active: 1, final: true,
+      activeMatchRect: matchRect)
+    #expect(store.pageFind?.activeMatchRect == matchRect)
+
+    store.receiveFindResult(
+      tabID: find.tabID, requestID: find.requestID, count: 0, active: 0, final: true)
+    #expect(store.pageFind?.activeMatchRect == nil)
+  }
 }

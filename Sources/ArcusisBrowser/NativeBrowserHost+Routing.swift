@@ -177,9 +177,10 @@ extension NativeBrowserHost {
   }
 
   static func shouldRestoreSettingsFocusAfterExtensionInstall(
-    settingsWindow: NSWindow?, isSettingsVisible: Bool? = nil, keyWindow: NSWindow?
+    settingsWindow: NSWindow?, isSettingsVisible: Bool? = nil, keyWindow: NSWindow?,
+    isAppActive: Bool? = nil
   ) -> Bool {
-    guard let settingsWindow else { return false }
+    guard isAppActive ?? (NSApp?.isActive == true), let settingsWindow else { return false }
     let visible = isSettingsVisible ?? settingsWindow.isVisible
     return visible && keyWindow === settingsWindow
   }

@@ -51,7 +51,8 @@ final class BrowserSettingsState {
   var onFinishProfileDeletion: (UUID, Bool) -> Void = { _, _ in }
   var onRestart: (() -> String?)?
   var onClearHistory: (UUID) -> Void = { _ in }
-  var onUnpackedExtensionLoad: () -> Void = {}
+  var isSettingsWindowKey: (NSWindow?) -> Bool = { _ in false }
+  var onUnpackedExtensionLoad: (Bool) -> Void = { _ in }
 
   init(
     workspace: BrowserWorkspaceStore, preferences: BrowserPreferencesStore,
@@ -210,17 +211,27 @@ final class BrowserSettingsState {
     return nil
   }
 
-  func chooseUnpackedExtension(for profileID: UUID) {
+  func chooseUnpackedExtension(
+    for profileID: UUID,
+    keyWindow: () -> NSWindow? = { NSApp?.keyWindow },
+    isAppActive: () -> Bool = { NSApp?.isActive == true }
+  ) {
+    let hadKeyboardFocus = isAppActive() && isSettingsWindowKey(keyWindow())
     guard extensionManager(for: profileID) != nil,
       let url = SettingsFolderPanel.choose(
         message: SettingsL10n.string("Choose an unpacked extension folder."))
     else { return }
-    onUnpackedExtensionLoad()
+    onUnpackedExtensionLoad(hadKeyboardFocus && isAppActive())
     extensionManager(for: profileID)?.loadUnpacked(at: url, tabID: selectedTabID(for: profileID))
   }
 
-  func reloadUnpackedExtension(_ extensionID: String, for profileID: UUID) {
-    onUnpackedExtensionLoad()
+  func reloadUnpackedExtension(
+    _ extensionID: String, for profileID: UUID,
+    keyWindow: () -> NSWindow? = { NSApp?.keyWindow },
+    isAppActive: () -> Bool = { NSApp?.isActive == true }
+  ) {
+    let hadKeyboardFocus = isAppActive() && isSettingsWindowKey(keyWindow())
+    onUnpackedExtensionLoad(hadKeyboardFocus)
     extensionManager(for: profileID)?.reloadUnpacked(
       extensionID, tabID: selectedTabID(for: profileID))
   }
@@ -566,7 +577,13 @@ final class BrowserSettingsController: NSObject {
       applyDownloadDirectory: downloadDirectoryApplier)
     self.presentation = presentation
     super.init()
-    state.onUnpackedExtensionLoad = { [weak self] in self?.focusIfVisible() }
+    state.isSettingsWindowKey = { [weak self] keyWindow in
+      guard let settingsWindow = self?.window else { return false }
+      return keyWindow === settingsWindow
+    }
+    state.onUnpackedExtensionLoad = { [weak self] hadKeyboardFocus in
+      self?.focusIfVisible(wasKeyWindow: hadKeyboardFocus)
+    }
   }
 
   var profiles: [BrowserSettingsProfile] { state.profiles }
@@ -667,10 +684,13 @@ final class BrowserSettingsController: NSObject {
   }
 
   func focusIfVisible(
+    wasKeyWindow: Bool = true,
+    isAppActive: Bool? = nil,
     isWindowVisible: ((NSWindow) -> Bool)? = nil,
     makeKeyAndOrderFront: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
   ) {
-    guard let settingsWindow = window else { return }
+    guard wasKeyWindow, isAppActive ?? (NSApp?.isActive == true), let settingsWindow = window
+    else { return }
     let visible =
       isWindowVisible?(settingsWindow) ?? (presentation == .visible && settingsWindow.isVisible)
     guard visible else { return }

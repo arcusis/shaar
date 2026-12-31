@@ -543,6 +543,19 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
+        if self.lastActivatedTabID == tab {
+          let pageHadKeyboard = TextInputSessionGuard.shared.endSessionForDepartingPage(
+            self.pageView(for: tab),
+            in: self.runtime.window(forID: self.windowID),
+            reason: "document-committed",
+            onlyIfSecureInputEnabled: true)
+          if pageHadKeyboard {
+            DispatchQueue.main.async { [weak self] in
+              guard let self, self.lastActivatedTabID == tab else { return }
+              self.takeFreeKeyboard(for: tab)
+            }
+          }
+        }
         if self.notificationNoticeTab == tab { self.notificationNoticeTab = nil }
         self.pages[tab]?.documentID = UUID()
         self.localhostErrorPills[tab]?.reset()
@@ -1079,6 +1092,12 @@ final class BrowserEngine: PageKeyboard {
         let id = UUID(uuidString: identity)
       else { return }
       if self.fileViewerPane.handleTabClosed(tabID: id) { return }
+      if self.lastActivatedTabID == id {
+        TextInputSessionGuard.shared.endSessionForDepartingPage(
+          self.pageView(for: id),
+          in: self.runtime.window(forID: self.windowID),
+          reason: "tab-closed")
+      }
       self.tabsClosingChromiumNewTab.remove(id)
       self.store?.dismissHTTPAuth(forTabID: id)
       if self.tabsAwaitingProfileReassignment.remove(id) != nil {
@@ -1621,6 +1640,12 @@ final class BrowserEngine: PageKeyboard {
   }
 
   func endPage(_ id: UUID) {
+    if lastActivatedTabID == id {
+      TextInputSessionGuard.shared.endSessionForDepartingPage(
+        pageView(for: id),
+        in: runtime.window(forID: windowID),
+        reason: "tab-close")
+    }
     closesInFlight.insert(id)
     runtime.closeTabID(id.uuidString)
     closesInFlight.remove(id)
@@ -2006,6 +2031,10 @@ final class BrowserEngine: PageKeyboard {
         // Its release reconciles again. The page of this window's last tab stays until then.
         lastActivatedTabID = nil
       } else if !isLive || lastActivatedTabID != shown {
+        if let departing = lastActivatedTabID, departing != shown {
+          TextInputSessionGuard.shared.deactivateForTabSwitch(
+            departingPageView: pageView(for: departing))
+        }
         tabAwaitingActivation = shown
         wakeIfSleeping(shown)
         runtime.activateTabID(shown.uuidString)

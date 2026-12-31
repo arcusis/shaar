@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<!-- Invented fixture: tall scrollable page with no inputs to verify Space scrolls without clicking. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Scroll target</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 48px; min-height: 3200px; background: rgb(244, 238, 248); font: 20px system-ui; }</style>
+<p id="top">Top of tall page</p>
+<script src="/report.js"></script>
+<script>
+  addEventListener("scroll", () => report("scrolled", { y: window.scrollY }));
+</script>
+</html>

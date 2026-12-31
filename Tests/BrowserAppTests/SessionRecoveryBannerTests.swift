@@ -74,6 +74,41 @@ struct SessionRecoveryBannerTests {
     #expect(try render(partial) == render(oneTab))
     #expect(try render(partial) != render(fiveTabs))
   }
+
+  @Test @MainActor func messageWithTimestampLocalizesEnglishAndHebrew() {
+    let date = Date(timeIntervalSince1970: 1_798_660_000)
+    let en = SessionRecoveryBanner.message(
+      tabCount: 5, timestamp: date, now: date, language: .english)
+    let he = SessionRecoveryBanner.message(
+      tabCount: 5, timestamp: date, now: date, language: .hebrew)
+    #expect(en.contains("5 tabs"))
+    #expect(en.contains("from "))
+    #expect(he.contains("5 לשוניות"))
+    #expect(he.contains("מ־"))
+  }
+
+  @MainActor @Test func bannerRendersLightAndDarkAppearancesWithCountAndTimestamp() throws {
+    let date = Date(timeIntervalSince1970: 1_798_660_000)
+    let backup = WorkspaceFile.SessionBackup(
+      id: "backup-ts", url: URL(filePath: "/tmp/backup-ts.json"), timestamp: date, windowCount: 1,
+      tabCount: 12, restorableTabCount: 8)
+    func render(appearanceName: NSAppearance.Name) throws -> Data {
+      let banner = SessionRecoveryBanner(backup: backup, onRestore: {}, onDismiss: {})
+      let host = NSHostingView(rootView: banner)
+      host.appearance = NSAppearance(named: appearanceName)
+      host.frame = NSRect(x: 0, y: 0, width: 720, height: 48)
+      host.layoutSubtreeIfNeeded()
+      let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: bitmap)
+      return try #require(bitmap.representation(using: .png, properties: [:]))
+    }
+
+    let light = try render(appearanceName: .aqua)
+    let dark = try render(appearanceName: .darkAqua)
+    #expect(!light.isEmpty)
+    #expect(!dark.isEmpty)
+    #expect(light != dark)
+  }
 }
 
 @MainActor

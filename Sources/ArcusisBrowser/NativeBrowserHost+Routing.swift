@@ -233,10 +233,11 @@ extension NativeBrowserHost {
     })?.id ?? session.spaces.first(where: { $0.profileID == profileID })?.id
   }
 
-  /// Popups and windows without tabs must not replace the window Reopen Last Closed Window offers.
+  /// Popups and windows without ordinary tabs (0 ordinary tabs / pinned tabs only) must not be
+  /// recorded or replace saved windows.
   static func shouldRecordClosedWindow(_ window: WorkspaceWindow?, isPopup: Bool) -> Bool {
     guard !isPopup, let window else { return false }
-    return window.session.spaces.contains { !$0.tabs.isEmpty }
+    return !window.tabsOfItsOwn.isEmpty
   }
 
   static func localizedFailureNotice(for _: Error) -> String {

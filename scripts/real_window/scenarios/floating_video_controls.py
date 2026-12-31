@@ -307,7 +307,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "Navigate during drag": navigate, "Fullscreen app": over_fullscreen,
         "Desktop beside fullscreen": over_desktop, "Hebrew controls": hebrew,
     }
-    for number in range(1, 4):
+    for number in range(4, 6):
         for name, action_fn in cases.items():
             browser.site.reset()
             run_cases(browser, evidence, {f"{name} round {number}": action_fn})

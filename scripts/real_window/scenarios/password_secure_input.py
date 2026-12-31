@@ -12,21 +12,27 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import subprocess
 import tempfile
 import time
 
 from browser import Browser, BrowserError
 from desktop import center, remove, wait_until, walk
 from evidence import Evidence
-from scenarios.extensions_settings_pictures import (
-    enable_developer_mode,
-    load_unpacked_folders,
-)
+from scenarios.dev_mode_popover import click_settings, scroll_settings_down, settings_node
+from scenarios.extensions_settings_pictures import accept_unpacked_consent
 from scenarios.links_and_mini_windows import open_link
 from scenarios.open_from_other_apps import close_mini_windows, mini_windows
-from scenarios.session import close_settings, find, nodes, open_settings, press, text_of
-from steps import Case, run_cases, wait_for_control, with_new_profile
+from scenarios.private_settings import SECTION, open_settings as open_settings_window
+from scenarios.session import close_settings, find, nodes, press, text_of
+from steps import (
+    Case,
+    another_app_active,
+    go_to,
+    run_cases,
+    wait_for_control,
+    wait_for_new_window,
+    with_new_profile,
+)
 
 
 PW_PAGE = "pw-main"
@@ -42,12 +48,17 @@ def focus_password(case: Case, page: str) -> None:
         raise BrowserError(f"{page} password field did not receive focus")
 
 
+def is_secure_enabled(case: Case) -> bool:
+    state = case.desktop.secure_input()
+    return bool(state.get("enabled")) if isinstance(state, dict) else bool(state)
+
+
 def secure_on(case: Case, timeout: float = 5.0) -> bool:
-    return bool(wait_until(case.desktop.secure_input, timeout, 0.1))
+    return bool(wait_until(lambda: is_secure_enabled(case), timeout, 0.1))
 
 
 def secure_off(case: Case, timeout: float = 5.0) -> bool:
-    return bool(wait_until(lambda: not case.desktop.secure_input(), timeout, 0.1))
+    return bool(wait_until(lambda: not is_secure_enabled(case), timeout, 0.1))
 
 
 def make_password_extension(root: Path) -> Path:
@@ -104,6 +115,22 @@ def extension_password_field(area: dict) -> dict | None:
     return None
 
 
+def load_unpacked_extension_via_developer_settings(case: Case, ext_folder: Path) -> None:
+    open_settings_window(case)
+    click_settings(case, f"{SECTION}developer")
+    scroll_settings_down(case)
+    if not settings_node(case, "settings.extensions.loadUnpacked"):
+        click_settings(case, "settings.extensions.developerMode")
+        if not wait_until(lambda: settings_node(case, "settings.extensions.loadUnpacked"), 8, 0.2):
+            raise BrowserError("Load unpacked button did not appear after enabling Developer mode")
+    wait_for_new_window(case, lambda: click_settings(case, "settings.extensions.loadUnpacked"))
+    go_to(case, ext_folder)
+    time.sleep(0.5)
+    case.desktop.key("return")
+    accept_unpacked_consent(case.browser)
+    close_settings(case.browser)
+
+
 def click_password(case: Case) -> None:
     case.browser.open(f"/password-input.html?name={PW_PAGE}", PW_PAGE, "l")
     focus_password(case, PW_PAGE)
@@ -115,11 +142,26 @@ def app_switch_and_back(case: Case) -> None:
     focus_password(case, PW_PAGE)
     if not secure_on(case):
         raise BrowserError("Secure Event Input was not enabled before app switch")
-    subprocess.run(["osascript", "-e", 'tell application "Finder" to activate'], check=True)
-    case.check("switching to another app disables Secure Event Input", secure_off(case))
-    case.desktop.call("activate", case.browser.pid)
-    wait_until(lambda: case.desktop.session()["frontmostPID"] == case.browser.pid, 5, 0.1)
-    case.check("app switch and back with field focused restores Secure Event Input", secure_on(case))
+    shaar_pid = case.browser.pid
+    with another_app_active(case, "corner") as other:
+        frontmost = case.desktop.session()["frontmostPID"]
+        case.check(
+            "control: another app is frontmost before checking Secure Event Input",
+            frontmost != shaar_pid,
+            {"frontmostPID": frontmost, "shaarPID": shaar_pid, "otherPID": other.pid},
+        )
+        case.check(
+            "switching to another app disables Secure Event Input",
+            secure_off(case),
+            case.desktop.secure_input(),
+        )
+    case.browser.bring_to_front()
+    wait_until(lambda: case.desktop.session()["frontmostPID"] == shaar_pid, 5, 0.1)
+    case.check(
+        "app switch and back with field focused restores Secure Event Input",
+        secure_on(case),
+        case.desktop.secure_input(),
+    )
     typed = time.monotonic()
     case.desktop.type("x")
     received = case.site.wait(PW_PAGE, "input", since=typed, timeout=5)
@@ -148,10 +190,7 @@ def extension_panel_password(case: Case) -> None:
     temp_root = Path(tempfile.mkdtemp(prefix="shaar-pw-ext-"))
     try:
         ext_folder = make_password_extension(temp_root)
-        open_settings(browser, "extensions")
-        enable_developer_mode(browser)
-        load_unpacked_folders(case, [ext_folder])
-        close_settings(browser)
+        load_unpacked_extension_via_developer_settings(case, ext_folder)
         browser.bring_to_front()
 
         press(browser, "Extensions for ", "AXButton", prefix=True)

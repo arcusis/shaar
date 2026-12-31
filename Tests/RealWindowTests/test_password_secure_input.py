@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 import ast
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -49,15 +51,17 @@ class ScenarioIntegrityTests(unittest.TestCase):
 
 
 class FakeDesktop:
-    def __init__(self, secure_values: list[bool]) -> None:
+    def __init__(self, secure_values: list[bool], frontmost_pids: list[int] | None = None) -> None:
         self._secure = list(secure_values)
+        self._frontmost = list(frontmost_pids or [1234])
         self.keys: list[tuple[str, str]] = []
         self.typed: list[str] = []
         self.clicks: list[tuple[float, float]] = []
         self.calls: list[tuple[object, ...]] = []
 
-    def secure_input(self) -> bool:
-        return self._secure.pop(0) if len(self._secure) > 1 else self._secure[0]
+    def secure_input(self) -> dict:
+        val = self._secure.pop(0) if len(self._secure) > 1 else self._secure[0]
+        return {"enabled": val, "pid": 1234 if val else None}
 
     def key(self, name: str, modifiers: str = "") -> None:
         self.keys.append((name, modifiers))
@@ -74,7 +78,14 @@ class FakeDesktop:
         return {"activated": True}
 
     def session(self) -> dict:
-        return {"frontmostPID": 1234}
+        pid = self._frontmost.pop(0) if len(self._frontmost) > 1 else self._frontmost[0]
+        return {"frontmostPID": pid}
+
+    def windows(self) -> list[dict]:
+        return []
+
+    def assert_no_modifiers(self, _when: str) -> None:
+        return None
 
 
 class FakeSite:
@@ -107,10 +118,21 @@ class FakeBrowser:
     def close_address_field(self) -> bool:
         return True
 
+    def bring_to_front(self) -> None:
+        return None
+
+    def start_clean(self) -> None:
+        return None
+
 
 class PasswordSecureInputBehaviorTests(unittest.TestCase):
-    def _make_case(self, secure_values: list[bool], input_value: str | None = "x") -> tuple[Case, Evidence, FakeDesktop]:
-        desktop = FakeDesktop(secure_values)
+    def _make_case(
+        self,
+        secure_values: list[bool],
+        input_value: str | None = "x",
+        frontmost_pids: list[int] | None = None,
+    ) -> tuple[Case, Evidence, FakeDesktop]:
+        desktop = FakeDesktop(secure_values, frontmost_pids=frontmost_pids)
         site = FakeSite(input_value=input_value)
         browser = FakeBrowser(desktop, site)
         with tempfile.TemporaryDirectory() as tmp:
@@ -133,29 +155,45 @@ class PasswordSecureInputBehaviorTests(unittest.TestCase):
         statuses = {c.name: c.status for c in evidence.checks}
         self.assertEqual(statuses["opening address panel disables Secure Event Input"], FAIL)
 
-    def test_app_switch_verifies_typed_character_arrives(self) -> None:
-        case, evidence, desktop = self._make_case([True, False, True], input_value="x")
-        with mock.patch.object(psi.subprocess, "run"):
+    def test_app_switch_verifies_frontmost_other_app_and_typed_char(self) -> None:
+        case, evidence, desktop = self._make_case(
+            [True, False, False, True, True],
+            input_value="x",
+            frontmost_pids=[9999, 1234],
+        )
+
+        @contextmanager
+        def fake_other(_case: Case, _place: str):
+            yield SimpleNamespace(pid=9999)
+
+        with mock.patch.object(psi, "another_app_active", fake_other):
             psi.app_switch_and_back(case)
         self.assertEqual(desktop.typed, ["x"])
         statuses = {c.name: c.status for c in evidence.checks}
+        self.assertEqual(statuses["control: another app is frontmost before checking Secure Event Input"], PASS)
+        self.assertEqual(statuses["switching to another app disables Secure Event Input"], PASS)
         self.assertEqual(statuses["typed character arrives in password field after app switch"], PASS)
 
     def test_app_switch_fails_when_typed_character_missing(self) -> None:
-        case, evidence, _ = self._make_case([True, False, True], input_value=None)
-        with mock.patch.object(psi.subprocess, "run"):
+        case, evidence, _ = self._make_case(
+            [True, False, False, True, True],
+            input_value=None,
+            frontmost_pids=[9999, 1234],
+        )
+
+        @contextmanager
+        def fake_other(_case: Case, _place: str):
+            yield SimpleNamespace(pid=9999)
+
+        with mock.patch.object(psi, "another_app_active", fake_other):
             psi.app_switch_and_back(case)
         statuses = {c.name: c.status for c in evidence.checks}
         self.assertEqual(statuses["typed character arrives in password field after app switch"], FAIL)
-
 
     def test_run_uses_real_with_new_profile_and_run_cases_signature(self) -> None:
         from scenarios import tab_sound_ducking as tsd
 
         desktop = FakeDesktop([True])
-        desktop.assert_no_modifiers = lambda _when: None
-        desktop.session = lambda: {"frontmostPID": 1234}
-        desktop.windows = lambda: []
         site = FakeSite()
         browser = FakeBrowser(desktop, site)
         started: list[str] = []
@@ -166,7 +204,8 @@ class PasswordSecureInputBehaviorTests(unittest.TestCase):
             evidence = Evidence(Path(tmp))
             with mock.patch.dict(psi.CASES, {"smoke": lambda case: ran.append(case.name)}, clear=True):
                 psi.run(browser, evidence)
-            with mock.patch.object(tsd, "require_hosted_runner"),                  mock.patch.dict(tsd.CASES, {"duck-smoke": lambda case: ran.append(case.name)}, clear=True):
+            with mock.patch.object(tsd, "require_hosted_runner"), \
+                 mock.patch.dict(tsd.CASES, {"duck-smoke": lambda case: ran.append(case.name)}, clear=True):
                 tsd.run(browser, evidence)
 
         self.assertEqual(started, ["clean", "clean"])

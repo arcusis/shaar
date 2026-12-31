@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include <memory>
+#include <string>
 
 #include "base/run_loop.h"
 #include "base/test/scoped_feature_list.h"
@@ -16,7 +17,6 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/navigation_simulator.h"
 #include "content/public/test/test_renderer_host.h"
-#include "content/public/test/web_contents_tester.h"
 #include "media/base/media_content_type.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "services/media_session/public/cpp/features.h"
@@ -27,7 +27,11 @@
 namespace shaar::media {
 namespace {
 
-class ShaarMediaDuckingTest : public content::RenderViewHostTestHarness {
+using media_session::mojom::EnforcementMode;
+
+class ShaarMediaDuckingTest
+    : public content::RenderViewHostTestHarness,
+      public testing::WithParamInterface<EnforcementMode> {
  public:
   ShaarMediaDuckingTest()
       : content::RenderViewHostTestHarness(
@@ -35,23 +39,28 @@ class ShaarMediaDuckingTest : public content::RenderViewHostTestHarness {
 
  protected:
   void SetUp() override {
-    scoped_feature_list_.InitWithFeatures(
-        {media_session::features::kMediaSessionService,
-         media_session::features::kAudioFocusEnforcement},
-        {});
+    if (GetParam() == EnforcementMode::kNone) {
+      // Actual macOS shipping mode: kAudioFocusEnforcement is OFF.
+      scoped_feature_list_.InitWithFeatures(
+          {media_session::features::kMediaSessionService},
+          {media_session::features::kAudioFocusEnforcement});
+    } else {
+      scoped_feature_list_.InitWithFeatures(
+          {media_session::features::kMediaSessionService,
+           media_session::features::kAudioFocusEnforcement},
+          {});
+    }
     content::RenderViewHostTestHarness::SetUp();
 
     content::GetMediaSessionService().BindAudioFocusManager(
         audio_focus_remote_.BindNewPipeAndPassReceiver());
-    audio_focus_remote_->SetEnforcementMode(
-        media_session::mojom::EnforcementMode::kDefault);
+    audio_focus_remote_->SetEnforcementMode(GetParam());
     audio_focus_remote_.FlushForTesting();
   }
 
   void TearDown() override {
     if (audio_focus_remote_.is_bound()) {
-      audio_focus_remote_->SetEnforcementMode(
-          media_session::mojom::EnforcementMode::kDefault);
+      audio_focus_remote_->SetEnforcementMode(EnforcementMode::kDefault);
       audio_focus_remote_.FlushForTesting();
     }
     audio_focus_remote_.reset();
@@ -72,10 +81,8 @@ class ShaarMediaDuckingTest : public content::RenderViewHostTestHarness {
   mojo::Remote<media_session::mojom::AudioFocusManager> audio_focus_remote_;
 };
 
-TEST_F(ShaarMediaDuckingTest,
+TEST_P(ShaarMediaDuckingTest,
        EmbedderMultiplierSurvivesFocusChurnNewPlayersNavigationAndStacking) {
-  // Two real WebContents with two real MediaSessionImpl instances sharing the
-  // real AudioFocusManager.
   std::unique_ptr<content::WebContents> tab_a = CreateTestWebContents();
   std::unique_ptr<content::WebContents> tab_b = CreateTestWebContents();
   content::NavigationSimulator::NavigateAndCommitFromBrowser(
@@ -104,16 +111,17 @@ TEST_F(ShaarMediaDuckingTest,
   EXPECT_DOUBLE_EQ(observer_a->GetVolumeMultiplier(player_a1), 1.0);
   EXPECT_DOUBLE_EQ(observer_b->GetVolumeMultiplier(player_b1), 1.0);
 
-  // 1. SetEmbedderVolumeMultiplier(0.1) via ShaarDuckingController -> both
-  // observers receive 0.1.
+  // 1. SetTabDucking(0.1) -> both observers receive 0.1.
   SetTabDucking(tab_a.get(), 0.1);
   SetTabDucking(tab_b.get(), 0.1);
   EXPECT_NEAR(observer_a->GetVolumeMultiplier(player_a1), 0.1, 1e-6);
   EXPECT_NEAR(observer_b->GetVolumeMultiplier(player_b1), 0.1, 1e-6);
 
-  // 2. A 3rd session requests and abandons audio focus (including transient
-  // ducking focus) -> first two observers STILL have 0.1.
-  {
+  // 2. A 3rd session requests and abandons audio focus (both kTransient and
+  // kPersistent) -> AudioFocusManager::EnforceAudioFocus() runs, and first two
+  // observers STILL have 0.1 (old StartDucking() would be un-ducked to 1.0!).
+  for (const auto content_type : {::media::MediaContentType::kTransient,
+                                  ::media::MediaContentType::kPersistent}) {
     std::unique_ptr<content::WebContents> tab_c = CreateTestWebContents();
     content::NavigationSimulator::NavigateAndCommitFromBrowser(
         tab_c.get(), GURL("https://site-c.test/"));
@@ -122,7 +130,7 @@ TEST_F(ShaarMediaDuckingTest,
     ASSERT_NE(session_c, nullptr);
 
     auto observer_c = std::make_unique<content::MockMediaSessionPlayerObserver>(
-        tab_c->GetPrimaryMainFrame(), ::media::MediaContentType::kTransient);
+        tab_c->GetPrimaryMainFrame(), content_type);
     const int player_c = observer_c->StartNewPlayer();
     ASSERT_TRUE(session_c->AddPlayer(observer_c.get(), player_c));
     FlushAudioFocus();
@@ -133,8 +141,8 @@ TEST_F(ShaarMediaDuckingTest,
   EXPECT_NEAR(observer_a->GetVolumeMultiplier(player_a1), 0.1, 1e-6);
   EXPECT_NEAR(observer_b->GetVolumeMultiplier(player_b1), 0.1, 1e-6);
 
-  // 3. A new player added to the 1st session (both persistent and one-shot)
-  // immediately receives 0.1.
+  // 3. A new persistent player and a new one-shot player added to tab_a both
+  // immediately receive 0.1.
   const int player_a2 = observer_a->StartNewPlayer();
   ASSERT_TRUE(session_a->AddPlayer(observer_a.get(), player_a2));
   EXPECT_NEAR(observer_a->GetVolumeMultiplier(player_a2), 0.1, 1e-6);
@@ -145,8 +153,8 @@ TEST_F(ShaarMediaDuckingTest,
   ASSERT_TRUE(session_a->AddPlayer(oneshot_a.get(), player_a_oneshot));
   EXPECT_NEAR(oneshot_a->GetVolumeMultiplier(player_a_oneshot), 0.1, 1e-6);
 
-  // 4. Navigation inside 1st session -> embedder multiplier stays 0.1 and a
-  // player started after navigation receives 0.1.
+  // 4. Navigation inside tab_a -> embedder multiplier stays 0.1 and a player
+  // started after navigation receives 0.1.
   session_a->RemovePlayers(observer_a.get());
   session_a->RemovePlayers(oneshot_a.get());
   content::NavigationSimulator::NavigateAndCommitFromBrowser(
@@ -169,12 +177,10 @@ TEST_F(ShaarMediaDuckingTest,
   // 6. Unducking via ShaarDuckingController soft-ramps tab_a back to 1.0, and
   // SetEmbedderVolumeMultiplier(1.0) immediately restores tab_b to 1.0.
   SetTabDucking(tab_a.get(), 1.0);
-  // Halfway through the 10 x 25ms ramp, multiplier is between 0.1 and 1.0.
   task_environment()->FastForwardBy(base::Milliseconds(125));
   const double mid_ramp = observer_a_nav->GetVolumeMultiplier(player_a_nav);
   EXPECT_GT(mid_ramp, 0.1);
   EXPECT_LT(mid_ramp, 1.0);
-  // After the full 250ms ramp completes, multiplier is back to 1.0.
   task_environment()->FastForwardBy(base::Milliseconds(200));
   EXPECT_DOUBLE_EQ(observer_a_nav->GetVolumeMultiplier(player_a_nav), 1.0);
 
@@ -184,6 +190,14 @@ TEST_F(ShaarMediaDuckingTest,
   session_a->RemovePlayers(observer_a_nav.get());
   session_b->RemovePlayers(observer_b.get());
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    AudioFocusModes,
+    ShaarMediaDuckingTest,
+    testing::Values(EnforcementMode::kNone, EnforcementMode::kSingleSession),
+    [](const testing::TestParamInfo<EnforcementMode>& info) -> std::string {
+      return info.param == EnforcementMode::kNone ? "kNone" : "kSingleSession";
+    });
 
 }  // namespace
 }  // namespace shaar::media

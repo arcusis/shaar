@@ -143,6 +143,8 @@ final class MediaSessionProbe {
     checks.append("page volume changes report back, including sites with only play/pause")
   }
 
+  /// Exercises the bridge round-trip (0.10 -> 1.0) and confirms page `video.volume` and `muted`
+  /// remain untouched. Does not measure audio output level (the verification engine runs muted).
   private func checkDucking(_ media: UUID) async throws {
     let tabID = media.uuidString
     for invalid in [-0.1, 1.1, Double.nan, Double.infinity] {
@@ -174,7 +176,7 @@ final class MediaSessionProbe {
       "unducking soft-ramp completes with page volume and mute untouched")
     _ = try await waitForSession(media) { $0.isPlaying && !$0.muted && $0.volume == 1 }
     checks.append(
-      "embedder media ducking round-trips 0.10 -> 1.0 without altering page volume or mute")
+      "ducking bridge 0.10 -> 1.0 keeps page video.volume=1 and muted=false (not audio level)")
   }
 
   /// The fixture page keeps painting its canvas while live. Removing the Space closes its

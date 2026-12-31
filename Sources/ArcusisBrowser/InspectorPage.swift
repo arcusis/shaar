@@ -27,20 +27,16 @@ struct InspectorPage: View {
             isNativeFile: engine.nativeFileTabs.page(tabID) != nil
           )
           .overlay(alignment: .bottomTrailing) {
-            let pillState = engine.localhostErrorPills[tabID]
-            let reducePillMotion = BrowserWindow.reduceMotionEnabled(
-              systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion)
-            if let state = pillState,
-              Self.showsLocalhostErrorPill(state: state, store: engine.store, tabID: tabID)
+            if let state = engine.localhostErrorPills[tabID],
+              engine.store?.htmlFullscreenFillsWindow != true,
+              engine.store?.pageWindowTabID != tabID
             {
-              PageFloatingOverlay {
-                LocalhostErrorPill(
-                  state: state,
-                  reduceMotion: reducePillMotion,
-                  inspector: { inspector(for: state) }
-                )
-              }
-              .id(tabID)
+              LocalhostErrorPill(
+                state: state,
+                reduceMotion: BrowserWindow.reduceMotionEnabled(
+                  systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion),
+                inspector: { inspector(for: state) }
+              )
               .padding(12)
             }
           }
@@ -55,34 +51,6 @@ struct InspectorPage: View {
         }
       }
     )
-  }
-
-  static func showsLocalhostErrorPill(
-    state: LocalhostErrorPillState?, store: BrowserStore?, tabID: UUID
-  ) -> Bool {
-    showsLocalhostErrorPill(
-      count: state?.count ?? 0,
-      htmlFullscreenFillsWindow: store?.htmlFullscreenFillsWindow == true,
-      pageWindowTabID: store?.pageWindowTabID,
-      tabID: tabID,
-      commandIsOpen: store?.commandIsOpen == true,
-      hasSheet: store?.sheet != nil
-    )
-  }
-
-  static func showsLocalhostErrorPill(
-    count: Int,
-    htmlFullscreenFillsWindow: Bool,
-    pageWindowTabID: UUID?,
-    tabID: UUID,
-    commandIsOpen: Bool,
-    hasSheet: Bool
-  ) -> Bool {
-    count > 0
-      && !htmlFullscreenFillsWindow
-      && pageWindowTabID != tabID
-      && !commandIsOpen
-      && !hasSheet
   }
 
   func inspector(for state: LocalhostErrorPillState) -> InspectorModel? {

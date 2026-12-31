@@ -4,9 +4,10 @@
 
 """Clicking the localhost error pill over a Chromium page opens the Local issues popover (#4578).
 
-On macOS 26, SwiftUI .popover(isPresented:) failed to present from floating overlays above
-ChromiumPage even though clicks reached the button. Presenting Local issues in a native AppKit
-NSPopover anchored to the pill button lets a direct click open Local issues and launch Console.
+On macOS 26, the Capsule().strokeBorder(...) overlay on LocalhostErrorPill intercepted pointer
+hit-testing across the capsule interior without .allowsHitTesting(false). Marking the border
+overlay non-hit-testing and presenting Local issues in a native NSPopover lets a direct click
+open Local issues and launch Console.
 """
 
 from __future__ import annotations

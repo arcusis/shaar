@@ -143,16 +143,25 @@ def has_developer_mode_error(browser: Browser) -> bool:
     )
 
 
+def select_open_menu_item(browser: Browser, steps_down: int) -> None:
+    for _ in range(steps_down):
+        browser.desktop.key("down")
+        time.sleep(0.15)
+    browser.desktop.key("return")
+
+
 def enable_developer_mode(browser: Browser) -> None:
     open_add_menu(browser)
     if find(browser, "Load unpacked…", "AXMenuItem", timeout=1):
         browser.desktop.key("escape")
         time.sleep(0.2)
         return
-    dev_item = find(browser, "Developer mode", "AXMenuItem", timeout=5)
-    if not dev_item:
-        raise BrowserError("Developer mode menu item not found in Add Extensions menu")
-    browser.desktop.click(*center(dev_item["frame"]))
+    dev_item = find(browser, "Developer mode", "AXMenuItem", timeout=2)
+    if dev_item:
+        browser.desktop.click(*center(dev_item["frame"]))
+    else:
+        # macOS 27 omits SwiftUI Menu popups from AX; select "Developer mode" (2nd item) via keyboard.
+        select_open_menu_item(browser, 2)
     time.sleep(0.6)
 
 
@@ -209,11 +218,14 @@ def load_unpacked_folders(case: Case, folders: list[Path]) -> None:
     for folder in folders:
         bring_settings_front(browser)
         open_add_menu(browser)
-        load_item = find(browser, "Load unpacked…", "AXMenuItem", timeout=5)
-        if not load_item:
-            raise BrowserError(f"Load unpacked menu item missing before {folder.name}")
+        load_item = find(browser, "Load unpacked…", "AXMenuItem", timeout=2)
         before_count = len(browser.windows())
-        wait_for_new_window(case, lambda item=load_item: browser.desktop.click(*center(item["frame"])))
+        if load_item:
+            trigger = lambda item=load_item: browser.desktop.click(*center(item["frame"]))
+        else:
+            # macOS 27 omits SwiftUI Menu popups from AX; select "Load unpacked…" (3rd item) via keyboard.
+            trigger = lambda: select_open_menu_item(browser, 3)
+        wait_for_new_window(case, trigger)
         go_to(case, folder)
         time.sleep(0.25)
         case.desktop.key("return")

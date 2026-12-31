@@ -8,13 +8,15 @@
   import ChromiumBridge
   import Foundation
   import Testing
+  import os
 
   @testable import ArcusisBrowser
 
   private final class ZermMenuTestRuntime: ARCChromiumRuntime {
     nonisolated(unsafe) var page: NSView?
     nonisolated(unsafe) var owner: String?
-    override func endDeveloperSession(forTabID tabID: String, profileID: String, windowID: String) {}
+    override func endDeveloperSession(forTabID tabID: String, profileID: String, windowID: String) {
+    }
     override func view(forTabID tabID: String) -> NSView? { page }
     override func windowID(forTabID tabID: String) -> String? { "zerm-menu-window" }
     override func profileID(forTabID tabID: String) -> String? { owner }
@@ -95,7 +97,9 @@
           at: validApp, named: ZermReadAloudService.serviceName))
 
       let oldAppNoServices = try makeFakeZermBundle(services: nil)
-      defer { try? FileManager.default.removeItem(at: oldAppNoServices.deletingLastPathComponent()) }
+      defer {
+        try? FileManager.default.removeItem(at: oldAppNoServices.deletingLastPathComponent())
+      }
       #expect(
         !ZermReadAloudService.bundleDeclaresService(
           at: oldAppNoServices, named: ZermReadAloudService.serviceName))
@@ -149,7 +153,8 @@
         PageContextHit(value: ["page": url.absoluteString, "selection": "Hello world"], page: url))
       actions.append(hit, to: menu)
 
-      let copyNeighbor = try #require(menu.item(withTitle: ShellL10n.string("Copy Quote with Source")))
+      let copyNeighbor = try #require(
+        menu.item(withTitle: ShellL10n.string("Copy Quote with Source")))
       let item = try #require(menu.item(withTitle: ShellL10n.string("Read Aloud with Zerm")))
       #expect(item.image === copyNeighbor.image)
 
@@ -216,8 +221,9 @@
         })
 
       let url = URL(string: "https://example.org/he")!
-      let (_, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
+      let (store, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
       defer {
+        _ = store
         board.releaseGlobally()
         engine.suspensionTask?.cancel()
         engine.memoryPressureSource?.cancel()
@@ -250,8 +256,9 @@
 
       do {
         let service = ZermReadAloudService(locateApp: { _ in validApp })
-        let (_, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
+        let (store, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
         defer {
+          _ = store
           board.releaseGlobally()
           engine.suspensionTask?.cancel()
           engine.memoryPressureSource?.cancel()
@@ -265,8 +272,9 @@
 
       do {
         let service = ZermReadAloudService(locateApp: { _ in nil })
-        let (_, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
+        let (store, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
         defer {
+          _ = store
           board.releaseGlobally()
           engine.suspensionTask?.cancel()
           engine.memoryPressureSource?.cancel()
@@ -280,8 +288,9 @@
 
       do {
         let service = ZermReadAloudService(locateApp: { _ in oldApp })
-        let (_, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
+        let (store, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
         defer {
+          _ = store
           board.releaseGlobally()
           engine.suspensionTask?.cancel()
           engine.memoryPressureSource?.cancel()
@@ -297,9 +306,9 @@
     @Test func hiddenInPrivateWindowEvenWithSelectionAndValidZerm() throws {
       let validApp = try makeFakeZermBundle(services: validZermServices())
       defer { try? FileManager.default.removeItem(at: validApp.deletingLastPathComponent()) }
-      var located = false
+      let located = OSAllocatedUnfairLock(initialState: false)
       let service = ZermReadAloudService(locateApp: { _ in
-        located = true
+        located.withLock { $0 = true }
         return validApp
       })
 
@@ -331,7 +340,7 @@
       actions.append(hit, to: menu)
 
       #expect(menu.item(withTitle: ShellL10n.string("Read Aloud with Zerm")) == nil)
-      #expect(!located)
+      #expect(!located.withLock { $0 })
     }
   }
 #endif

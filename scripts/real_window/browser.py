@@ -84,6 +84,7 @@ class Browser:
             subprocess.run(["defaults", "write", self.info["CFBundleIdentifier"], name, "-bool", value], check=True)
         for env_key, pref_key in (
             ("A1_DISABLE_FEATURES", "A1DisableFeatures"),
+            ("A1_ENABLE_FEATURES", "A1EnableFeatures"),
             ("A1_TRACE_CATEGORIES", "A1TraceCategories"),
             ("A1_TRACE_DURATION", "A1TraceDuration"),
         ):
@@ -113,6 +114,8 @@ class Browser:
         extra_args: list[str] = []
         if val := os.environ.get("A1_DISABLE_FEATURES", "").strip():
             extra_args.append(f"--a1-disable-features={val}")
+        if val := os.environ.get("A1_ENABLE_FEATURES", "").strip():
+            extra_args.append(f"--a1-enable-features={val}")
         if cats := os.environ.get("A1_TRACE_CATEGORIES", "").strip():
             self._a1_trace_index = getattr(self, "_a1_trace_index", 0) + 1
             trace_dir = Path.cwd() / "build/real-window/traces"

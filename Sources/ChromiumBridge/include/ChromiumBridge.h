@@ -788,6 +788,7 @@ FOUNDATION_EXPORT void ARCHandleKeysBeforeAppKit(
 - (void)watchNotificationDelegateClass:(nullable Class)delegateClass;
 - (void)recordAgentInput;
 - (void)clearAgentInput;
+- (void)setHasActiveAgentTabs:(BOOL)hasActiveAgentTabs;
 @end
 
 FOUNDATION_EXPORT ARCActivationGuard *_Nullable ARCShaarActivationGuard(void);

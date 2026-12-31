@@ -32,9 +32,16 @@ extension BrowserEngine {
       }
     case "deviceChooserRequested":
       extensionPanel = nil
-      guard let request = deviceChooserRequest(payload, store: store),
-        store.requestDeviceChooser(request)
-      else {
+      guard let request = deviceChooserRequest(payload, store: store) else {
+        events.resolveDeviceChooser(id, windowID: windowID, optionID: nil)
+        return
+      }
+      if shouldHoldModalForAgent(request.tabID) {
+        reportAgentPageQuestion(in: request.tabID, asking: "device access")
+        events.resolveDeviceChooser(id, windowID: windowID, optionID: nil)
+        return
+      }
+      guard store.requestDeviceChooser(request) else {
         events.resolveDeviceChooser(id, windowID: windowID, optionID: nil)
         return
       }

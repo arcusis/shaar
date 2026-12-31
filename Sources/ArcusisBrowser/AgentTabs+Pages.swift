@@ -18,9 +18,16 @@
       try await turn(in: tab, by: request.agent) { [self] tab in
         let place = try await wake(tab, forGoto: request.method == .goto)
         let load = AgentPageLoad(of: tab, in: place.context.engine)
+        inUse.recordAgentInput(in: tab)
         try start(request, to: url, in: place)
         try await load.wait(request.patience)
-        return try describe(self.place(of: tab))
+        var described = try describe(self.place(of: tab))
+        let notes = inUse.takeNotes(in: tab)
+        if !notes.isEmpty, case .object(var facts) = described {
+          facts["note"] = .string(notes.joined(separator: " "))
+          described = .object(facts)
+        }
+        return described
       }
     }
 

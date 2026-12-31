@@ -125,6 +125,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("public_update", ("public_update",)),
     ("website_pictures", ("website_pictures",)),
     ("devtools_network_rules", ("devtools_network_rules",)),
+    ("engine84_features", ("engine84_features",)),
 )
 
 # About how many minutes the slower build of a shard takes, from full runs in December 2026. GitHub runs 50 macOS

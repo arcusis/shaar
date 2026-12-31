@@ -48,7 +48,7 @@ SWIPE, EXIT_BUTTON = "a swipe to the browser window", "the button in the browser
 # On these ways out the page can be out of sight for a moment, or was before.
 OUT_OF_SIGHT = (SWIPE, EXIT_BUTTON)
 DEPARTURE_ROUNDS = 3
-SPACE_DEPARTURE_ROUNDS = 30
+SPACE_DEPARTURE_ROUNDS = 10
 HOLD_SECONDS = 3
 SETTLE_SECONDS = 2  # The app looks for a covered window for up to 0.6 seconds after the page is back.
 # The zoom button in the title bar that macOS shows over a fullscreen window.

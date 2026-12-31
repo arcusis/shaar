@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Localhost errors</title>
+<link rel="icon" href="data:,">
+<p id="heading">Localhost errors test page</p>
+<script src="/report.js"></script>
+<script>
+  document.addEventListener("mousedown", (e) => {
+    window.shaarReport?.("mousedown", { x: e.clientX, y: e.clientY });
+  }, true);
+  console.error("Shaar localhost error pill error 1");
+  console.error("Shaar localhost error pill error 2");
+</script>
+</html>

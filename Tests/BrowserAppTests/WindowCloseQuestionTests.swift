@@ -4,7 +4,6 @@
 
 import AppKit
 import BrowserCore
-import BrowserTestSupport
 import ChromiumBridge
 import Testing
 import WebKit
@@ -1578,7 +1577,11 @@ private final class Fixture {
   /// Whether the state is reached. Counts looks and not time: other tests can hold the main thread
   /// for a minute, and nothing here goes on meanwhile.
   func reaches(_ state: @MainActor () -> Bool) async -> Bool {
-    await eventually(state)
+    for _ in 0..<2_000 {
+      if state() { return true }
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+    return state()
   }
 
   /// Lets everything run that is waiting for the main thread, and what follows from it.

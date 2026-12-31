@@ -546,5 +546,159 @@
       let second = try #require(client.readLine())
       #expect(second.contains(#""id":2"#))
     }
+
+    @Test func partialFrameTimesOutAndOversizeWithoutNewlineReturnsFrameTooLarge() async throws {
+      let (dir, socketPath) = try makeTempSocketPath()
+      defer { try? FileManager.default.removeItem(at: dir) }
+
+      let server = try #require(
+        ZermLinkServer(
+          path: socketPath,
+          verifier: ZermPeerVerifier(debugCheck: { _ in .allowed }),
+          partialReadTimeout: .milliseconds(60)
+        ) { req in .success(id: req.id, result: .currentPage(nil)) })
+      defer { server.stop() }
+
+      // Partial frame without newline must time out and close the connection.
+      let slowClient = try #require(ZermTestClient.connect(to: socketPath))
+      defer { slowClient.closeSocket() }
+      #expect(slowClient.writeRaw(#"{"version":1,"id":1"#))
+      try await Task.sleep(for: .milliseconds(140))
+      #expect(slowClient.readAllUntilEOF().isEmpty)
+
+      // Oversized payload with no newline at all must return frame_too_large and close.
+      let bigClient = try #require(ZermTestClient.connect(to: socketPath))
+      defer { bigClient.closeSocket() }
+      let payload = String(repeating: "a", count: ZermLinkProtocol.maxLineBytes + 64)
+      #expect(bigClient.writeRaw(payload))
+      let reply = try #require(bigClient.readLine())
+      #expect(reply.contains(#""code":"frame_too_large""#))
+
+      // Invalid JSON and invalid request ID type return invalid_json.
+      let badClient = try #require(ZermTestClient.connect(to: socketPath))
+      defer { badClient.closeSocket() }
+      #expect(badClient.writeRaw("not-json\n"))
+      let badReply = try #require(badClient.readLine())
+      #expect(badReply.contains(#""code":"invalid_json""#))
+
+      #expect(badClient.writeRaw(#"{"version":1,"id":true,"op":"current_page"}"# + "\n"))
+      let badIDReply = try #require(badClient.readLine())
+      #expect(badIDReply.contains(#""code":"invalid_json""#))
+    }
+
+    @MainActor @Test func serviceErrorMappingAndControlFailurePaths() throws {
+      @MainActor final class FailingHost: ZermLinkHost {
+        var nextError: any Error = ZermLinkServiceError.unavailable
+        func zermCurrentPage() -> ZermLinkPage? { nil }
+        func zermListSpaces() throws -> [ZermLinkSpace] { throw nextError }
+        func zermSwitchSpace(_ id: UUID) throws { throw nextError }
+        func zermOpenURL(_ url: URL) throws -> UUID { throw nextError }
+        func zermNewTab() throws { throw nextError }
+      }
+
+      enum UnexpectedFailure: Error { case boom }
+
+      // Deallocated host returns unavailable.
+      var ephemeralHost: FailingHost? = FailingHost()
+      let serviceWithReleasedHost = ZermLinkService(host: ephemeralHost!)
+      ephemeralHost = nil
+      let releasedResp = serviceWithReleasedHost.handle(
+        ZermLinkRequest(version: 1, id: .integer(1), op: "current_page", params: nil))
+      #expect(!releasedResp.ok)
+      #expect(releasedResp.error?.code == .unavailable)
+
+      let host = FailingHost()
+      let service = ZermLinkService(host: host)
+
+      // Missing url param returns invalid_params.
+      let missingURL = service.handle(
+        ZermLinkRequest(version: 1, id: .integer(2), op: "open_url", params: nil))
+      #expect(missingURL.error?.code == .invalidParams)
+
+      // Control character in URL is rejected by validatedOpenURL.
+      #expect(ZermLinkURLPolicy.validatedOpenURL("https://example.com/a\u{07}b") == nil)
+      #expect(ZermLinkURLPolicy.validatedOpenURL("https://example.com/a\u{7F}b") == nil)
+
+      // Host-thrown ZermLinkServiceError.invalidURL, .unavailable, and generic Error.
+      host.nextError = ZermLinkServiceError.invalidURL
+      let invalidURLResp = service.handle(
+        ZermLinkRequest(
+          version: 1, id: .integer(3), op: "open_url",
+          params: ZermLinkParams(spaceID: nil, url: "https://example.com")))
+      #expect(invalidURLResp.error?.code == .invalidURL)
+
+      host.nextError = ZermLinkServiceError.unavailable
+      let unavailableResp = service.handle(
+        ZermLinkRequest(version: 1, id: .integer(4), op: "new_tab", params: nil))
+      #expect(unavailableResp.error?.code == .unavailable)
+
+      host.nextError = UnexpectedFailure.boom
+      let genericResp = service.handle(
+        ZermLinkRequest(version: 1, id: .integer(5), op: "list_spaces", params: nil))
+      #expect(genericResp.error?.code == .unavailable)
+
+      // Default socket path ends with shaar/zerm-link.sock; invalid paths leave control stopped.
+      let defaultPath = try #require(ZermLinkServer.defaultSocketPath())
+      #expect(defaultPath.hasSuffix("/shaar/zerm-link.sock"))
+
+      let nilControl = ZermLinkControl(path: nil)
+      nilControl.start(host: host)
+      #expect(!nilControl.isListening)
+
+      let tooLongControl = ZermLinkControl(path: "/tmp/" + String(repeating: "x", count: 200))
+      tooLongControl.start(host: host)
+      #expect(!tooLongControl.isListening)
+    }
+
+    @MainActor @Test func nativeBrowserHostZermLinkOperationsAndQuittingGuards() throws {
+      let runtime = AgentTabsRuntime()
+      let host = NativeBrowserHost(
+        events: BrowserRuntimeEvents(runtime: runtime), workspace: try BrowserWorkspaceStore(),
+        presentation: .hiddenProbe, usesPrimaryWindow: false, keyWindow: { runtime.keyWindow })
+      defer {
+        host.detach()
+        for window in runtime.windows.values { window.close() }
+      }
+      try host.restore()
+
+      // List spaces returns live catalog spaces with profile names and selection.
+      let spaces = try host.zermListSpaces()
+      #expect(!spaces.isEmpty)
+      #expect(spaces.allSatisfy { !$0.profileName.isEmpty })
+      #expect(spaces.contains(where: { $0.isSelected }))
+
+      // Switch space succeeds for a valid catalog space and throws spaceNotFound for unknown UUID.
+      let targetSpaceID = try #require(UUID(uuidString: spaces[0].id))
+      try host.zermSwitchSpace(targetSpaceID)
+      #expect(throws: ZermLinkServiceError.spaceNotFound) {
+        try host.zermSwitchSpace(UUID())
+      }
+
+      // Open URL opens an https tab and rejects non-http(s) URLs.
+      let openedTabID = try host.zermOpenURL(try #require(URL(string: "https://example.org/zerm")))
+      let store = try #require(host.contexts.values.first).store
+      #expect(store.session.selectedPage?.tab.id == openedTabID)
+      #expect(throws: ZermLinkServiceError.invalidURL) {
+        try host.zermOpenURL(try #require(URL(string: "file:///etc/passwd")))
+      }
+
+      // New tab succeeds in the active regular window.
+      let countBeforeNewTab = store.session.selectedSpace.tabs.count
+      try host.zermNewTab()
+      #expect(store.session.selectedSpace.tabs.count >= countBeforeNewTab)
+
+      // Current page returns nil when app is not active / no key window.
+      #expect(host.zermCurrentPage() == nil)
+
+      // When runtime is quitting, all host operations fail closed.
+      runtime.quits = true
+      #expect(host.zermCurrentPage() == nil)
+      #expect(throws: ZermLinkServiceError.unavailable) { _ = try host.zermListSpaces() }
+      #expect(throws: ZermLinkServiceError.unavailable) { try host.zermSwitchSpace(targetSpaceID) }
+      #expect(throws: ZermLinkServiceError.unavailable) {
+        _ = try host.zermOpenURL(try #require(URL(string: "https://example.org/after-quit")))
+      }
+      #expect(throws: ZermLinkServiceError.unavailable) { try host.zermNewTab() }
+    }
   }
 #endif

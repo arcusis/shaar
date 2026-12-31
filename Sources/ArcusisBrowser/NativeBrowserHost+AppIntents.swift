@@ -54,7 +54,8 @@ extension NativeBrowserHost: ShaarIntentHost {
   }
 
   @discardableResult
-  func selectSpaceForExternalAction(_ id: UUID, opening url: URL?, foreground: Bool) throws -> UUID? {
+  func selectSpaceForExternalAction(_ id: UUID, opening url: URL?, foreground: Bool) throws -> UUID?
+  {
     try requireRunningBrowser()
     if let url, IncomingURLPolicy.url(from: url.absoluteString) == nil {
       throw ShaarIntentError.invalidURL

@@ -391,7 +391,20 @@
       #expect(engine.multiplierCalls.count == callsBeforeStop)
     }
 
-    @Test @MainActor func failsafeAutoRestoresWhenPingsStopAndPingExtendsLifetime() async throws {
+    @Test @MainActor func continuousDuckingClockFiresUnlessCancelled() async throws {
+      let clock = ContinuousDuckingClock()
+      var fired = 0
+      let alarm = try #require(clock.schedule(after: .milliseconds(1)) { fired += 1 })
+      await alarm.value
+      #expect(fired == 1)
+
+      let cancelled = try #require(clock.schedule(after: .milliseconds(1)) { fired += 1 })
+      cancelled.cancel()
+      await cancelled.value
+      #expect(fired == 1)
+    }
+
+    @Test @MainActor func failsafeAutoRestoresWhenPingsStopAndPingExtendsLifetime() {
       let engine = FakeAudioDuckingEngine()
       let musicTab = UUID()
       engine.setSnapshot(
@@ -399,17 +412,18 @@
           tabID: musicTab, isPrivate: false, isAudible: true, isUserMuted: false,
           isCapturingCall: false))
 
-      let ducker = ZermAudioDucker(engine: engine, failsafeTimeout: .milliseconds(120))
+      let clock = ManualDuckingClock()
+      let ducker = ZermAudioDucker(engine: engine, clock: clock)
       #expect(ducker.start(connectionID: 1))
       #expect(engine.currentMultipliers[musicTab] == 0.10)
 
-      try await Task.sleep(for: .milliseconds(70))
-      ducker.ping(connectionID: 1)
-      try await Task.sleep(for: .milliseconds(70))
+      clock.advance(by: .seconds(4))
+      #expect(ducker.ping(connectionID: 1))
+      clock.advance(by: .seconds(4))
       #expect(ducker.isDuckingActive)
       #expect(engine.currentMultipliers[musicTab] == 0.10)
 
-      try await Task.sleep(for: .milliseconds(180))
+      clock.advance(by: .seconds(1))
       #expect(!ducker.isDuckingActive)
       #expect(engine.currentMultipliers[musicTab] == 1.0)
     }
@@ -624,6 +638,26 @@
         runtime.duckingCalls == [
           .init(tabID: mediaTab.id.uuidString, multiplier: 0.10)
         ])
+    }
+  }
+
+  @MainActor
+  private final class ManualDuckingClock: DuckingClock {
+    private(set) var now = ContinuousClock.Instant.now
+    private var alarm: (deadline: ContinuousClock.Instant, fire: @MainActor () -> Void)?
+
+    func schedule(after delay: Duration, fire: @escaping @MainActor () -> Void) -> Task<
+      Void, Never
+    >? {
+      alarm = (now.advanced(by: delay), fire)
+      return nil
+    }
+
+    func advance(by duration: Duration) {
+      now = now.advanced(by: duration)
+      guard let alarm, alarm.deadline <= now else { return }
+      self.alarm = nil
+      alarm.fire()
     }
   }
 

@@ -594,6 +594,10 @@
         func zermSwitchSpace(_ id: UUID) throws { throw nextError }
         func zermOpenURL(_ url: URL) throws -> UUID { throw nextError }
         func zermNewTab() throws { throw nextError }
+        func zermDictationStart(connectionID: Int) throws { throw nextError }
+        func zermDictationPing(connectionID: Int) throws { throw nextError }
+        func zermDictationEnd(connectionID: Int) throws { throw nextError }
+        func zermDictationDisconnect(connectionID: Int) {}
       }
 
       enum UnexpectedFailure: Error { case boom }

@@ -86,7 +86,7 @@ struct LocalhostErrorPill: View {
 
 /// Presents `LocalhostIssuesView` via AppKit `NSPopover` anchored to the pill button.
 ///
-/// On macOS 26, SwiftUI `.popover(isPresented:)` fails to open from floating overlays above
+/// On macOS 26, SwiftUI popover presentation fails to open from floating overlays above
 /// `ChromiumPage` even when clicks reach the button. Using a native `NSPopover` anchored to an
 /// invisible hit-test-transparent `NSView` inside the pill button presents reliably on both
 /// macOS 26 and macOS 27.

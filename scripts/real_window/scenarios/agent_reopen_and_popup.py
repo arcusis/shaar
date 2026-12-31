@@ -17,6 +17,7 @@ from evidence import Evidence
 from steps import Case, click_dock_icon, run_cases, with_new_profile
 
 
+AGENT_PAGE_MARKER = "write"
 AWAY_SECONDS = 7.0  # Past ARCActivationGuard's 5-second leave window so _hasActiveAgentTabs is tested.
 
 
@@ -246,7 +247,7 @@ def localhost_popup_postmessage_and_close(case: Case) -> None:
         # Wait until the child loads its real localhost document (not a blocked error page).
         try:
             loaded = wait_until(
-                lambda: bool(tool.value(child_tab, "document.getElementById('field') !== null")),
+                lambda: bool(tool.value(child_tab, f"document.getElementById('{AGENT_PAGE_MARKER}') !== null")),
                 10,
                 0.2,
             )

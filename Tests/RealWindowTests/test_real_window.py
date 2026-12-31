@@ -633,6 +633,12 @@ class LatePromptTests(unittest.TestCase):
 
 
 class ScenarioHelperTests(unittest.TestCase):
+    def test_localhost_popup_waits_for_an_element_from_the_agent_page(self):
+        from scenarios import agent_reopen_and_popup as popup
+
+        html = (Path(__file__).parent / "pages/agent.html").read_text()
+        self.assertIn(f'id="{popup.AGENT_PAGE_MARKER}"', html)
+
     def test_public_page_text_is_measured_only_inside_the_screen(self):
         from scenarios import webkit_failed_pages as pages
         screen = dict(x=0, y=0, width=1024, height=768)

@@ -35,3 +35,11 @@ async function storageState() {
 window.stored = storageState();
 if (parent !== window) window.stored.then(state => parent.postMessage(state, new URL(document.referrer).origin));
 </script>
+<script>
+if (location.search === '?popup=1' && window.opener) {
+    window.stored.then(state => {
+        window.opener.postMessage(state, new URL(document.referrer).origin);
+        window.close();
+    });
+}
+</script>

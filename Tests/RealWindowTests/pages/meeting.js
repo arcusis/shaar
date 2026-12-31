@@ -27,6 +27,13 @@ async function call() {
         for (const track of stream.getTracks()) sender.addTrack(track, stream);
         const setup = performance.now() - start;
         const firstFrame = await receiver.receive(sender, start);
+        if (sender.iceGatheringState !== "complete") {
+            await Promise.race([new Promise(resolve => {
+                sender.addEventListener("icegatheringstatechange", () => {
+                    if (sender.iceGatheringState === "complete") resolve();
+                });
+            }), new Promise(resolve => setTimeout(resolve, 2000))]);
+        }
         const stats = [...(await sender.getStats()).values()];
         const sent = stats.find(row => row.type === 'outbound-rtp' && row.kind === 'video');
         return {...window.diagnostics, pair: selectedPair(stats), setup, firstFrame, codec: stats.find(row => row.id === sent.codecId)?.mimeType,
@@ -115,7 +122,7 @@ async function embedded() {
         }
         addEventListener('message', receiveStorage);
         document.body.append(frame);
-        setTimeout(() => resolve('timeout'), 3000);
+        setTimeout(() => resolve({error: "storage timeout"}), 3000);
     });
 }
 
@@ -135,4 +142,43 @@ function selectedPair(stats) {
     const remote = stats.find(item => item.id === pair?.remoteCandidateId);
     return {local: local?.candidateType, remote: remote?.candidateType,
             protocol: local?.relayProtocol || local?.protocol};
+}
+
+async function effects() {
+    async function elapsed(action) {
+        const start = performance.now();
+        const value = await attempt(action);
+        return {value, ms: performance.now() - start};
+    }
+    const webgl = await elapsed(() => !!document.createElement('canvas').getContext('webgl2'));
+    const webgpu = await elapsed(async () => {
+        const adapter = await navigator.gpu.requestAdapter();
+        if (!adapter) return false;
+        const device = await adapter.requestDevice();
+        device.destroy();
+        return true;
+    });
+    const threads = await elapsed(() => {
+        const memory = new WebAssembly.Memory({initial: 1, maximum: 2, shared: true});
+        return memory.buffer instanceof SharedArrayBuffer;
+    });
+    return {webgl, webgpu, threads, isolated: crossOriginIsolated};
+}
+
+function popupProbe() {
+    document.querySelector('button').onclick = () => {
+        window.popupResult = new Promise(resolve => {
+            const url = new URL('/embedded-meeting.html?popup=1', location.href);
+            url.hostname = 'localhost';
+            const child = window.open(url, '_blank', 'popup,width=460,height=400');
+            if (!child) return resolve({error: 'blocked'});
+            addEventListener('message', function reply(event) {
+                if (event.origin !== url.origin || event.source !== child) return;
+                removeEventListener('message', reply);
+                resolve({reply: event.data});
+            });
+            setTimeout(() => resolve({error: 'no reply'}), 5000);
+        });
+    };
+    return true;
 }

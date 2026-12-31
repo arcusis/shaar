@@ -150,6 +150,7 @@ NEEDS_ENGINE: dict[str, int] = {}
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {
     "meeting_comparison",
+    "meeting_routes",
     "drag_rounds",
     "extensions_settings_pictures",
     "early_keys_rounds",

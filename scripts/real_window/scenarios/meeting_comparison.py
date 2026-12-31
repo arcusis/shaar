@@ -88,15 +88,31 @@ def measure(evidence: Evidence, label: str, action) -> None:
 def call(client, url: str) -> dict:
     client.go(url)
     client.click()
-    return client.value("window.result")
+    result = client.value("window.result")
+    if not isinstance(result, dict) or "error" in result:
+        return result or {"error": "no result"}
+    route = result.get("pair", {})
+    if not result.get("firstFrame") or not route.get("local"):
+        result["error"] = "missing frame or selected pair"
+    elif "&relay=" in url and (route["local"] != "relay" or route.get("protocol") != url.split("&relay=")[1]):
+        result["error"] = "unexpected relay route"
+    return result
+
+
+def popup(client) -> dict:
+    client.value("popupProbe()")
+    client.click()
+    return client.value("window.popupResult")
 
 
 def probe(client, browser: Browser, evidence: Evidence, name: str) -> None:
     client.go(browser.site.other_origin + "/embedded-meeting.html")
     measure(evidence, name + "-seed", lambda: client.value("window.stored"))
     client.go(browser.site.origin + "/meeting.html")
+    measure(evidence, name + "-effects", lambda: client.value("effects()"))
     measure(evidence, name + "-capabilities", lambda: client.value("capabilities()"))
     measure(evidence, name + "-renew", lambda: client.value("embedded()"))
+    measure(evidence, name + "-popup", lambda: popup(client))
     measure(evidence, name + "-public", lambda: public_page(client))
 
 

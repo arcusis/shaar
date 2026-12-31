@@ -376,7 +376,7 @@ final class PictureInPictureControlsTests: XCTestCase {
       restored, "both video and controls panel must asynchronously restore CanJoinAllSpaces")
   }
 
-  func testPlacementCheckRetriesAcrossCheckpointsAndStopsOnceOnActiveSpace() async throws {
+  func testPlacementCheckRunsAllCheckpointsAndCatchesLateOffSpaceDrop() async throws {
     let video = ChromiumVideoWindow()
     defer { video.close() }
     let center = NotificationCenter()
@@ -384,18 +384,24 @@ final class PictureInPictureControlsTests: XCTestCase {
     defer { controls.detach() }
     controls.attach(to: video, tabID: UUID(), video: nil)
 
+    // Still on the active Space past the 150ms checkpoint, then drops off-Space when Chromium
+    // re-shows the window later in the transition.
+    center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    try await Task.sleep(for: .milliseconds(220))
+    XCTAssertEqual(video.timesOrderedFront, 0)
+
     video.openedOnAnotherSpace = true
     video.onOrderFront = {
       if video.timesOrderedFront >= 2 { video.openedOnAnotherSpace = false }
     }
-    center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
 
     let recovered = await eventually(within: .seconds(2)) {
       video.timesOrderedFront == 2 && !video.openedOnAnotherSpace
     }
-    XCTAssertTrue(recovered, "placement check must retry across checkpoints until on active Space")
+    XCTAssertTrue(
+      recovered, "later checkpoints must catch a window that drops off-Space after 150ms")
     try await Task.sleep(for: .milliseconds(500))
-    XCTAssertEqual(video.timesOrderedFront, 2, "must stop retrying once on active Space")
+    XCTAssertEqual(video.timesOrderedFront, 2, "must not reorder once back on active Space")
   }
 
   func testOcclusionChangeWhileOffActiveSpaceTriggersPlacementRecovery() async throws {
@@ -404,7 +410,7 @@ final class PictureInPictureControlsTests: XCTestCase {
     let controls = PictureInPictureControls()
     defer { controls.detach() }
     controls.attach(to: video, tabID: UUID(), video: nil)
-    try await Task.sleep(for: .milliseconds(250))
+    try await Task.sleep(for: .milliseconds(1300))
     XCTAssertEqual(video.timesOrderedFront, 0)
 
     video.openedOnAnotherSpace = true

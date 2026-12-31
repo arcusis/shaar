@@ -244,17 +244,17 @@ final class PictureInPictureControls {
   }
 
   /// WindowServer can remove the old fullscreen Space or pin a reused PiP window to Space 1
-  /// during Chromium's ShowInactive() fade-in. Check across bounded intervals and stop as soon
-  /// as the window is on the active Space, without polling during ordinary playback.
+  /// when Chromium re-shows it later in the transition. Check all four bounded intervals without
+  /// polling during ordinary playback.
   private func checkPlacementAfterTransition() {
     placementCheck?.cancel()
     placementCheck = Task { [weak self] in
       for (step, delay) in Self.placementCheckIntervals.enumerated() {
         do { try await Task.sleep(for: delay) } catch { return }
-        guard let window = self?.videoWindow, window.isVisible, !window.isMiniaturized,
-          !NSApp.isHidden
-        else { return }
-        guard !window.isOnActiveSpace else { return }
+        guard let window = self?.videoWindow, !window.isMiniaturized, !NSApp.isHidden else {
+          return
+        }
+        guard window.isVisible, !window.isOnActiveSpace else { continue }
         let frame = window.frame
         Self.logger.notice(
           "PiP off active Space at check \(step + 1): isOnActiveSpace=\(window.isOnActiveSpace) behavior=0x\(String(window.collectionBehavior.rawValue, radix: 16), privacy: .public) alpha=\(window.alphaValue) frame=\(NSStringFromRect(frame), privacy: .public)"

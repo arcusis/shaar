@@ -65,24 +65,76 @@ struct SharePanelModel: Identifiable {
   let id = UUID()
   let rawURL: URL
   let cleanedURL: URL
+  /// True when a URL is being shared (page share or `navigator.share` with a URL).
+  let hasSharedURL: Bool
   /// True only when tracking parameters or redirect wrappers were actually removed.
   let wasCleaned: Bool
+  let requestingOriginLabel: String?
   let title: String
+  let previewText: String?
   let subject: String?
   let favicon: NSImage?
+  let copyText: String
+  let copyActionTitle: String
+  let copyShortcut: String?
+  let showsCloseButton: Bool
+  let sharingItems: [Any]
 
   init?(tab: BrowserTab, favicon: NSImage? = nil) {
     guard let pageShare = PageShare(tab) else { return nil }
     self.rawURL = tab.url
     self.cleanedURL = pageShare.url
+    self.hasSharedURL = true
     self.wasCleaned = pageShare.url.absoluteString != tab.url.absoluteString
+    self.requestingOriginLabel = nil
     self.subject = pageShare.title
     self.title = pageShare.title ?? Self.fallbackTitle(for: pageShare.url)
+    self.previewText = nil
     self.favicon = favicon
+    self.copyText = pageShare.url.absoluteString
+    self.copyActionTitle = "Copy Link"
+    self.copyShortcut = SharePanel.copyLinkShortcut
+    self.showsCloseButton = false
+    self.sharingItems = [pageShare.url as NSURL]
   }
 
-  var sharingItems: [Any] {
-    [cleanedURL as NSURL]
+  init(webShare request: WebShareRequest, favicon: NSImage? = nil) {
+    if let sharedURL = request.url {
+      let cleaned = CleanLink.clean(sharedURL)
+      self.rawURL = sharedURL
+      self.cleanedURL = cleaned
+      self.hasSharedURL = true
+      self.wasCleaned = cleaned.absoluteString != sharedURL.absoluteString
+      self.copyText = cleaned.absoluteString
+      self.copyActionTitle = "Copy Link"
+    } else {
+      self.rawURL = request.requestingOrigin
+      self.cleanedURL = request.requestingOrigin
+      self.hasSharedURL = false
+      self.wasCleaned = false
+      self.copyText = !request.text.isEmpty ? request.text : request.title
+      self.copyActionTitle = "Copy"
+    }
+    let resolvedTitle =
+      if !request.title.isEmpty {
+        request.title
+      } else if !request.text.isEmpty {
+        request.text
+      } else {
+        Self.fallbackTitle(for: self.cleanedURL)
+      }
+    self.requestingOriginLabel = request.originLabel
+    self.title = resolvedTitle
+    self.previewText = !request.text.isEmpty && request.text != resolvedTitle ? request.text : nil
+    self.subject = !request.title.isEmpty ? request.title : nil
+    self.favicon = favicon
+    self.copyShortcut = nil
+    self.showsCloseButton = true
+    var items: [Any] = []
+    if self.hasSharedURL { items.append(self.cleanedURL as NSURL) }
+    if !request.title.isEmpty { items.append(request.title as NSString) }
+    if !request.text.isEmpty { items.append(request.text as NSString) }
+    self.sharingItems = items
   }
 
   /// Scheme-free, tracking-free address shown under the page title.
@@ -186,7 +238,7 @@ struct ShareToolbarButton: View {
 /// available quick targets (AirDrop, Mail, Messages, Notes), and More… system sharing picker.
 struct SharePanel: View {
   static let width: CGFloat = 320
-  static let copyLinkShortcut = "⇧⌘C"
+  nonisolated static let copyLinkShortcut = "⇧⌘C"
 
   let model: SharePanelModel
   let actions: SharePanelActions
@@ -204,7 +256,29 @@ struct SharePanel: View {
   var body: some View {
     let targets = availableTargets
     VStack(alignment: .leading, spacing: 0) {
+      if let requestingOriginLabel = model.requestingOriginLabel {
+        Text(requestingOriginLabel)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .truncationMode(.middle)
+          .environment(\.layoutDirection, .leftToRight)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 16)
+          .padding(.top, 12)
+          .accessibilityIdentifier("share-panel-origin")
+      }
       header
+      if let previewText = model.previewText {
+        Text(previewText)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .lineLimit(3)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 16)
+          .padding(.bottom, 12)
+          .accessibilityIdentifier("share-panel-preview-text")
+      }
       copyLinkBar
       if !targets.isEmpty {
         Divider()
@@ -238,9 +312,22 @@ struct SharePanel: View {
           .accessibilityIdentifier("share-panel-url")
       }
       Spacer(minLength: 0)
+      if model.showsCloseButton {
+        Button(action: actions.close) {
+          Image(systemName: "xmark")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 24, height: 24)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.cancelAction)
+        .accessibilityLabel(ShellL10n.string("Close"))
+        .accessibilityIdentifier("share-panel-close")
+      }
     }
     .padding(.horizontal, 16)
-    .padding(.top, 16)
+    .padding(.top, model.requestingOriginLabel == nil ? 16 : 8)
     .padding(.bottom, 12)
   }
 
@@ -272,10 +359,10 @@ struct SharePanel: View {
   private var copyLinkBar: some View {
     Button(action: actions.copyLink) {
       HStack(spacing: 8) {
-        Image(systemName: "link")
+        Image(systemName: model.hasSharedURL ? "link" : "doc.on.doc")
           .font(.system(size: 13, weight: .semibold))
           .foregroundStyle(Color.accentColor)
-        ShellL10n.text("Copy Link")
+        ShellL10n.text(model.copyActionTitle)
           .font(.body.weight(.medium))
           .foregroundStyle(.primary)
           .lineLimit(1)
@@ -283,10 +370,12 @@ struct SharePanel: View {
           cleanBadge
         }
         Spacer(minLength: 6)
-        Text(Self.copyLinkShortcut)
-          .font(.callout)
-          .foregroundStyle(.secondary)
-          .environment(\.layoutDirection, .leftToRight)
+        if let shortcut = model.copyShortcut {
+          Text(shortcut)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .environment(\.layoutDirection, .leftToRight)
+        }
       }
       .padding(.horizontal, 12)
       .frame(height: 38)

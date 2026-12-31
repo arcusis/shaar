@@ -4,15 +4,20 @@
 
 #import "ChromiumRuntimeInternal.h"
 #import "ChromiumShaarFeatureTransport.h"
+#import <objc/runtime.h>
 #include <cmath>
 #include <atomic>
+
+static const void *kARCPiPMovingToActiveSpaceKey = &kARCPiPMovingToActiveSpaceKey;
 
 // Chromium's picture-in-picture windows are frameless views widgets that float on every Space.
 // Shaar's own windows and Chromium's bubbles do not combine these traits.
 BOOL ARCIsPictureInPictureWindow(NSWindow *window) {
-  return [NSStringFromClass(window.class) hasPrefix:@"NativeWidgetMac"]
-    && window.level == NSFloatingWindowLevel
-    && (window.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllSpaces) != 0;
+  if (![NSStringFromClass(window.class) hasPrefix:@"NativeWidgetMac"] ||
+      window.level != NSFloatingWindowLevel)
+    return NO;
+  if ((window.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllSpaces) != 0) return YES;
+  return objc_getAssociatedObject(window, kARCPiPMovingToActiveSpaceKey) != nil;
 }
 
 // Chromium's window classes have this method. It makes a window non-activating, as a panel can be.
@@ -28,18 +33,53 @@ void ARCShowVideoWindowOverFullscreenApps(NSWindow *window) {
   [window setActivationIndependence:YES];
   // Chromium also keeps such a window on screen while the app is hidden. Shaar does not want that.
   window.canHide = YES;
-  const NSWindowCollectionBehavior primary =
-      NSWindowCollectionBehaviorPrimary | NSWindowCollectionBehaviorFullScreenPrimary;
-  const NSWindowCollectionBehavior auxiliary = NSWindowCollectionBehaviorFullScreenAuxiliary;
-  const NSWindowCollectionBehavior behavior = (window.collectionBehavior & ~primary) | auxiliary;
-  // Chromium reuses its video window. The previous fullscreen Space can disappear
-  // with the window still marked auxiliary but absent from the destination Space.
-  // Reapplying identical flags does not ask AppKit to reconsider membership.
-  if (window.isVisible && !window.isOnActiveSpace && window.collectionBehavior == behavior)
-    window.collectionBehavior = behavior & ~auxiliary;
-  window.collectionBehavior = behavior;
-  // A window that opened while the other app was already fullscreen got its Space before this.
-  if (window.isVisible && !window.isOnActiveSpace) [window orderFrontRegardless];
+  const NSWindowCollectionBehavior incompatible =
+      NSWindowCollectionBehaviorPrimary | NSWindowCollectionBehaviorFullScreenPrimary |
+      NSWindowCollectionBehaviorMoveToActiveSpace;
+  const NSWindowCollectionBehavior steadyMembership =
+      NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorCanJoinAllSpaces;
+  const NSWindowCollectionBehavior behavior =
+      (window.collectionBehavior & ~incompatible) | steadyMembership;
+  if (window.isVisible && !window.isOnActiveSpace) {
+    // Chromium's ShowInactive() orders a reused PiP window relative to NSApp.mainWindow, which can
+    // pin it to Space 1 while another app's fullscreen Space is active. Mirror Chromium's
+    // MoveToActiveFullscreenSpace(): temporarily replace CanJoinAllSpaces with MoveToActiveSpace,
+    // order front, and restore CanJoinAllSpaces asynchronously so WindowServer commits the move.
+    NSNumber *generation = @([objc_getAssociatedObject(window, kARCPiPMovingToActiveSpaceKey)
+                                unsignedLongLongValue] + 1);
+    objc_setAssociatedObject(window, kARCPiPMovingToActiveSpaceKey, generation,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    const NSWindowCollectionBehavior moveBehavior =
+        (behavior & ~NSWindowCollectionBehaviorCanJoinAllSpaces) |
+        NSWindowCollectionBehaviorMoveToActiveSpace;
+    window.collectionBehavior = moveBehavior;
+    for (NSWindow *child in window.childWindows) {
+      child.collectionBehavior =
+          (child.collectionBehavior & ~(incompatible | NSWindowCollectionBehaviorCanJoinAllSpaces)) |
+          NSWindowCollectionBehaviorFullScreenAuxiliary |
+          NSWindowCollectionBehaviorMoveToActiveSpace;
+    }
+    [window orderFrontRegardless];
+    __weak NSWindow *weakWindow = window;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      NSWindow *strongWindow = weakWindow;
+      if (!strongWindow) return;
+      NSNumber *current = objc_getAssociatedObject(strongWindow, kARCPiPMovingToActiveSpaceKey);
+      if (![current isEqual:generation]) return;
+      objc_setAssociatedObject(strongWindow, kARCPiPMovingToActiveSpaceKey, nil,
+                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      strongWindow.collectionBehavior = behavior;
+      for (NSWindow *child in strongWindow.childWindows) {
+        child.collectionBehavior = (child.collectionBehavior & ~incompatible) | steadyMembership;
+      }
+    });
+    return;
+  }
+  if (objc_getAssociatedObject(window, kARCPiPMovingToActiveSpaceKey) != nil) {
+    objc_setAssociatedObject(window, kARCPiPMovingToActiveSpaceKey, nil,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  if (window.collectionBehavior != behavior) window.collectionBehavior = behavior;
 }
 
 static BOOL ARCIsPictureInPictureVideoWindow(NSWindow *window) {

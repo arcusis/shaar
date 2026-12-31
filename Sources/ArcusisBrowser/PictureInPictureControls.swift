@@ -4,6 +4,7 @@
 
 import AppKit
 import ChromiumBridge
+import OSLog
 
 /// Shaar's controls for Chromium's video picture-in-picture window. Chromium draws the video
 /// and keeps playing it; a transparent child panel above it adds close, minimize, back to
@@ -18,6 +19,12 @@ final class PictureInPictureControls {
   }
 
   static let skipInterval: TimeInterval = 10
+  private static let logger = Logger(
+    subsystem: "com.arcusis.browser", category: "picture-in-picture")
+  /// Bounded recheck intervals (150ms, 400ms, 800ms, 1200ms) after attach or Space transitions.
+  private static let placementCheckIntervals: [Duration] = [
+    .milliseconds(150), .milliseconds(250), .milliseconds(400), .milliseconds(400),
+  ]
 
   /// The tab whose video the controls drive.
   private(set) var tabID: UUID?
@@ -35,19 +42,46 @@ final class PictureInPictureControls {
   /// The window the user moved or resized. Chromium shows the same window again after closing it,
   /// so its place stays the user's choice.
   private weak var windowPlacedByUser: NSWindow?
+  /// Remembers each display's non-fullscreen visible frame (excluding menu bar and Dock).
+  /// On a fullscreen Space, AppKit reports `visibleFrame == frame`, so direct fullscreen-to-fullscreen
+  /// transitions would otherwise place the floating video behind the Dock.
+  struct VisibleFrameCache {
+    private var desktopFrames: [CGRect: CGRect] = [:]
+
+    mutating func resolve(frame: CGRect, visibleFrame: CGRect) -> CGRect {
+      if visibleFrame != frame {
+        desktopFrames[frame] = visibleFrame
+        return visibleFrame
+      }
+      return desktopFrames[frame] ?? visibleFrame
+    }
+  }
+
   private let workspaceCenter: NotificationCenter
-  private let visibleFrameForWindow: (NSWindow) -> CGRect?
+  private let customVisibleFrameForWindow: ((NSWindow) -> CGRect?)?
+  private var visibleFrameCache = VisibleFrameCache()
 
   init(
     workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
-    visibleFrameForWindow: @escaping (NSWindow) -> CGRect? = { window in
-      (window.screen ?? NSScreen.main)?.visibleFrame
-    }
+    visibleFrameForWindow: ((NSWindow) -> CGRect?)? = nil
   ) {
     self.workspaceCenter = workspaceCenter
-    self.visibleFrameForWindow = visibleFrameForWindow
+    self.customVisibleFrameForWindow = visibleFrameForWindow
+    refreshVisibleFrameCache()
     view.onControl = { [weak self] in self?.press($0) }
     view.onGesture = { [weak self] in self?.handle($0) }
+  }
+
+  private func refreshVisibleFrameCache() {
+    for screen in NSScreen.screens {
+      _ = visibleFrameCache.resolve(frame: screen.frame, visibleFrame: screen.visibleFrame)
+    }
+  }
+
+  private func visibleFrame(for window: NSWindow) -> CGRect? {
+    if let customVisibleFrameForWindow { return customVisibleFrameForWindow(window) }
+    guard let screen = window.screen ?? NSScreen.main else { return nil }
+    return visibleFrameCache.resolve(frame: screen.frame, visibleFrame: screen.visibleFrame)
   }
 
   isolated deinit {
@@ -124,7 +158,7 @@ final class PictureInPictureControls {
 
   func minimize() {
     guard let window = videoWindow, untuckedFrame == nil,
-      let screen = visibleFrameForWindow(window)
+      let screen = visibleFrame(for: window)
     else { return }
     untuckedFrame = window.frame
     view.presentation.tuckedLeft = PictureInPictureGeometry.tucksLeft(window.frame, in: screen)
@@ -220,26 +254,42 @@ final class PictureInPictureControls {
       observe(name, of: window, in: center) { $0.followVideoWindow() }
     }
     observe(NSWindow.willCloseNotification, of: window, in: center) { $0.detach() }
+    observe(NSWindow.didChangeOcclusionStateNotification, of: window, in: center) {
+      guard let video = $0.videoWindow, video.isVisible, !video.isOnActiveSpace,
+        !video.isMiniaturized, !NSApp.isHidden
+      else { return }
+      $0.checkPlacementAfterTransition()
+    }
     // The Space can change before macOS reports the new screen area, so both events count.
     observe(NSWorkspace.activeSpaceDidChangeNotification, in: workspaceCenter) {
+      $0.refreshVisibleFrameCache()
       $0.checkPlacementAfterTransition()
       $0.keepClearOfDock()
     }
     observe(NSApplication.didChangeScreenParametersNotification, in: center) {
+      $0.refreshVisibleFrameCache()
       $0.keepClearOfDock()
     }
   }
 
-  /// WindowServer can remove the old fullscreen Space after the initial placement.
-  /// Check once after the transition, without polling during ordinary playback.
+  /// WindowServer can remove the old fullscreen Space or pin a reused PiP window to Space 1
+  /// when Chromium re-shows it later in the transition. Check all four bounded intervals without
+  /// polling during ordinary playback.
   private func checkPlacementAfterTransition() {
     placementCheck?.cancel()
     placementCheck = Task { [weak self] in
-      do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-      guard let window = self?.videoWindow, window.isVisible, !window.isOnActiveSpace,
-        !window.isMiniaturized, !NSApp.isHidden
-      else { return }
-      ARCShowVideoWindowOverFullscreenApps(window)
+      for (step, delay) in Self.placementCheckIntervals.enumerated() {
+        do { try await Task.sleep(for: delay) } catch { return }
+        guard let self, let window = self.videoWindow, !window.isMiniaturized, !NSApp.isHidden
+        else { return }
+        self.keepClearOfDock()
+        guard window.isVisible, !window.isOnActiveSpace else { continue }
+        let frame = window.frame
+        Self.logger.notice(
+          "PiP off active Space at check \(step + 1): isOnActiveSpace=\(window.isOnActiveSpace) behavior=0x\(String(window.collectionBehavior.rawValue, radix: 16), privacy: .public) alpha=\(window.alphaValue) frame=\(NSStringFromRect(frame), privacy: .public)"
+        )
+        ARCShowVideoWindowOverFullscreenApps(window)
+      }
     }
   }
 
@@ -260,7 +310,7 @@ final class PictureInPictureControls {
   /// fullscreen that is still the whole screen, and the Dock then comes up over the video.
   private func keepClearOfDock() {
     guard let window = videoWindow, window !== windowPlacedByUser, untuckedFrame == nil,
-      gesture == nil, let screen = visibleFrameForWindow(window)
+      gesture == nil, let screen = visibleFrame(for: window)
     else { return }
     let frame = PictureInPictureGeometry.moved(window.frame, into: screen)
     if frame != window.frame { window.setFrame(frame, display: true) }

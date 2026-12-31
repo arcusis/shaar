@@ -8,6 +8,7 @@
 #import <objc/runtime.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <cmath>
+#include <cfloat>
 
 static const NSUInteger ARCMediaTextLimit = 300;
 static const NSUInteger ARCMediaArtworkLimit = 2048;
@@ -229,7 +230,8 @@ static NSMutableDictionary *ShaarMediaCache(ARCShaarRuntime *runtime, const void
 }
 
 static NSString *ShaarMediaActionName(NSNumber *command) {
-  if (![command isKindOfClass:NSNumber.class]) return nil;
+  if (![command isKindOfClass:NSNumber.class] || ARCMediaIsJSONBoolean(command) ||
+      !std::isfinite(command.doubleValue) || command.doubleValue != command.intValue) return nil;
   switch (command.intValue) {
     case SHAAR_MEDIA_PLAY: return @"play";
     case SHAAR_MEDIA_PAUSE: return @"pause";
@@ -238,6 +240,34 @@ static NSString *ShaarMediaActionName(NSNumber *command) {
     case SHAAR_MEDIA_SEEK_BACKWARD: return @"seekbackward";
     case SHAAR_MEDIA_SEEK_FORWARD: return @"seekforward";
     case SHAAR_MEDIA_SEEK_TO: return @"seekto";
+    default: return nil;
+  }
+}
+
+static BOOL MediaNumber(id value, double limit) {
+  if (![value isKindOfClass:NSNumber.class] || ARCMediaIsJSONBoolean(value)) return NO;
+  double number = [value doubleValue];
+  return std::isfinite(number) && number >= 0 && number <= limit;
+}
+
+static NSDictionary *MediaPosition(id sample) {
+  if (![sample isKindOfClass:NSDictionary.class]) return nil;
+  id duration = sample[@"duration"];
+  if (duration != NSNull.null && (!MediaNumber(duration, 86400) || [duration doubleValue] == 0))
+    return nil;
+  if (!MediaNumber(sample[@"position"], duration == NSNull.null ? DBL_MAX : [duration doubleValue]) ||
+      !MediaNumber(sample[@"ageMs"], DBL_MAX) || !MediaNumber(sample[@"rate"], 16)) return nil;
+  return @{@"position": sample[@"position"], @"duration": duration,
+           @"rate": sample[@"rate"], @"ageMs": sample[@"ageMs"]};
+}
+
+static NSString *CallActionName(id command) {
+  if (!MediaNumber(command, SHAAR_MEDIA_HANG_UP) ||
+      [command doubleValue] != [command intValue]) return nil;
+  switch ([command intValue]) {
+    case SHAAR_MEDIA_TOGGLE_MICROPHONE: return @"togglemicrophone";
+    case SHAAR_MEDIA_TOGGLE_CAMERA: return @"togglecamera";
+    case SHAAR_MEDIA_HANG_UP: return @"hangup";
     default: return nil;
   }
 }
@@ -267,11 +297,27 @@ NSDictionary<NSString *, id> *ARCShaarMediaPublicState(NSDictionary<NSString *, 
     @"silent": @(ARCMediaFlag(native[@"silent"]) || ARCMediaFlag(native[@"tabMuted"])),
     @"volume": ARCMediaVolume(native[@"pageVolume"]),
   } mutableCopy];
-  if ([native[@"pipVideoState"] isEqual:@"inPictureInPicture"])
+  NSDictionary *position = MediaPosition(native[@"position"]);
+  if (position) state[@"position"] = position;
+  for (NSString *key in @[@"microphone", @"camera"]) {
+    id value = native[key];
+    NSString *inactive = [key isEqual:@"camera"] ? @"off" : @"muted";
+    if ([value isEqual:@"on"] || [value isEqual:inactive]) state[key] = value;
+  }
+  if ([native[@"pipVideoState"] isEqual:@"inPictureInPicture"]) {
+    NSMutableArray *offers = [actions mutableCopy];
+    for (id command in supported) {
+      NSString *name = CallActionName(command);
+      if (name) [offers addObject:name];
+    }
     state[@"pictureInPicture"] = @{
+      @"actions": offers, @"position": position ?: NSNull.null,
+      @"microphone": state[@"microphone"] ?: NSNull.null,
+      @"camera": state[@"camera"] ?: NSNull.null,
       @"playing": @([playback isEqualToString:@"playing"]),
       @"live": @(![native[@"pipVideoIsLive"] isKindOfClass:NSNumber.class] ||
                  ARCMediaFlag(native[@"pipVideoIsLive"]))};
+  }
   return state;
 }
 

@@ -6,16 +6,20 @@ import AppKit
 import ChromiumBridge
 import OSLog
 
-/// Shaar's controls for Chromium's video picture-in-picture window. Chromium draws the video
-/// and keeps playing it; a transparent child panel above it adds close, minimize, back to
-/// tab, skip back, play/pause and skip forward, and moves and resizes the video window.
-/// The engine's own overlay offers neither skipping nor minimizing.
+/// A borderless panel can accept keyboard input after a click without activating the app.
+private final class VideoControlsPanel: NSPanel {
+  override var canBecomeKey: Bool { true }
+}
+
+/// Chromium owns video playback. A transparent child panel hosts the controls.
 @MainActor
 final class PictureInPictureControls {
   /// Commands that reach the page or the engine; minimize and restore stay here.
   enum Command: Equatable {
     case play, pause, close, backToTab
     case skip(TimeInterval)
+    case seek(TimeInterval)
+    case action(PictureInPictureAction)
   }
 
   static let skipInterval: TimeInterval = 10
@@ -38,6 +42,7 @@ final class PictureInPictureControls {
   /// Waits for Chromium to show the window it reported.
   private var pendingAttachment: Task<Void, Never>?
   private var placementCheck: Task<Void, Never>?
+  private var previousFrame: CGRect?
   private var gesture: (frame: CGRect, edges: PictureInPictureGeometry.Edges)?
   /// The window the user moved or resized. Chromium shows the same window again after closing it,
   /// so its place stays the user's choice.
@@ -69,6 +74,12 @@ final class PictureInPictureControls {
     self.customVisibleFrameForWindow = visibleFrameForWindow
     refreshVisibleFrameCache()
     view.onControl = { [weak self] in self?.press($0) }
+    view.onSeek = { [weak self] seconds in
+      guard let self, let clock = view.presentation.clock, !view.presentation.isLive,
+        seconds.isFinite, (0...clock.duration).contains(seconds)
+      else { return }
+      send(.seek(seconds))
+    }
     view.onGesture = { [weak self] in self?.handle($0) }
   }
 
@@ -147,13 +158,21 @@ final class PictureInPictureControls {
     tabID = nil
     untuckedFrame = nil
     gesture = nil
+    previousFrame = nil
+    view.resetInteraction()
     view.presentation = .init()
   }
 
   /// Applies the page's latest report. Until the page reports, skipping stays hidden.
   func update(_ video: PictureInPictureVideo?) {
-    view.presentation.isPlaying = video?.isPlaying ?? true
-    view.presentation.isLive = video?.isLive ?? true
+    var state = view.presentation
+    state.isPlaying = video?.isPlaying ?? true
+    state.isLive = video?.isLive ?? true
+    state.clock = video?.clock
+    state.actions = video?.actions ?? []
+    state.microphoneOn = video?.microphoneOn
+    state.cameraOn = video?.cameraOn
+    view.presentation = state
   }
 
   func minimize() {
@@ -176,8 +195,35 @@ final class PictureInPictureControls {
 
   func close() { send(.close) }
 
+  private func toggleSize() {
+    guard let window = videoWindow, untuckedFrame == nil,
+      let screen = visibleFrame(for: window)
+    else { return }
+    if let previousFrame {
+      window.setFrame(PictureInPictureGeometry.moved(previousFrame, into: screen), display: true)
+      self.previousFrame = nil
+    } else {
+      let frame = window.frame
+      let area = screen.insetBy(dx: 12, dy: 12)
+      let scale = min(
+        2, min(area.width, window.maxSize.width) / frame.width,
+        min(area.height, window.maxSize.height) / frame.height)
+      guard scale > 1 else { return }
+      previousFrame = frame
+      let enlarged = frame.insetBy(
+        dx: frame.width * (1 - scale) / 2,
+        dy: frame.height * (1 - scale) / 2)
+      window.setFrame(PictureInPictureGeometry.moved(enlarged, into: screen), display: true)
+    }
+    view.presentation.enlarged = previousFrame != nil
+  }
+
   private func press(_ control: PictureInPictureControlsView.Control) {
     switch control {
+    case .enlarge: toggleSize()
+    case .previous, .next, .microphone, .camera, .hangUp:
+      guard let action = control.action, view.presentation.actions.contains(action) else { return }
+      send(.action(action))
     case .minimize: minimize()
     case .restore: restore()
     case .close: close()
@@ -202,6 +248,10 @@ final class PictureInPictureControls {
       gesture = (window.frame, edges)
     case .changed(let delta):
       guard let gesture else { return }
+      if !gesture.edges.isEmpty {
+        previousFrame = nil
+        view.presentation.enlarged = false
+      }
       windowPlacedByUser = window
       window.setFrame(frame(for: gesture, moved: delta, in: window), display: true)
     case .ended:
@@ -222,7 +272,7 @@ final class PictureInPictureControls {
   }
 
   private func makePanel(over window: NSWindow) -> NSPanel {
-    let panel = NSPanel(
+    let panel = VideoControlsPanel(
       contentRect: window.frame, styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered, defer: false)
     panel.isReleasedWhenClosed = false
@@ -234,6 +284,7 @@ final class PictureInPictureControls {
     panel.level = window.level
     panel.collectionBehavior = window.collectionBehavior
     panel.contentView = view
+    panel.initialFirstResponder = view
     view.frame = NSRect(origin: .zero, size: window.frame.size)
     view.autoresizingMask = [.width, .height]
     matchVisibility(of: window, panel: panel)

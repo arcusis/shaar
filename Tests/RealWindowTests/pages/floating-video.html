@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Floating video controls</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 18px system-ui; background: #e6edf4; }
+  video { display: block; width: 480px; height: 270px; background: black; }
+  button { margin-top: 12px; padding: 12px; }
+</style>
+<video id="clip" src="/audible-clip.webm" playsinline loop></video>
+<button id="float">Float video</button>
+<script src="/report.js"></script>
+<script>
+  const clip = document.querySelector('video');
+  clip.onclick = () => clip.play();
+  document.getElementById('float').onclick = () => clip.requestPictureInPicture();
+  // Register after load, before any playback. No capture device is opened.
+  addEventListener('load', () => {
+    const session = navigator.mediaSession;
+    const call = pageName === 'call';
+    const actions = call ? ['togglemicrophone', 'togglecamera', 'hangup'] : ['previoustrack', 'nexttrack'];
+    for (const action of actions) {
+      session.setActionHandler(action, () => {
+        if (action === 'togglemicrophone') session.setMicrophoneActive(false);
+        if (action === 'togglecamera') session.setCameraActive(false);
+        report(action);
+      });
+    }
+    if (call) {
+      session.setMicrophoneActive(true);
+      session.setCameraActive(true);
+    }
+    report('registered');
+  });
+</script>
+</html>

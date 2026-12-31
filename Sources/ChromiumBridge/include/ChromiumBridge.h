@@ -60,6 +60,10 @@ typedef NS_ENUM(NSInteger, ARCPictureInPictureCommand) {
   ARCPictureInPictureCommandPause,
   /// Seeks by `seconds`, negative to go back; ignored for live video.
   ARCPictureInPictureCommandSkip,
+  ARCPictureInPictureCommandSeek,
+  ARCPictureInPictureCommandMicrophone,
+  ARCPictureInPictureCommandCamera,
+  ARCPictureInPictureCommandHangUp,
 };
 
 /// How the selected page reloads.

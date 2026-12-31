@@ -286,6 +286,20 @@ extension BrowserEngine {
       runtime.sendPictureInPictureCommand(.play, seconds: 0, tabID: identity)
     case .pause:
       runtime.sendPictureInPictureCommand(.pause, seconds: 0, tabID: identity)
+    case .seek(let seconds):
+      runtime.sendPictureInPictureCommand(.seek, seconds: seconds, tabID: identity)
+    case .action(let action):
+      switch action {
+      case .previous, .next:
+        let track: ARCMediaSessionAction = action == .previous ? .previousTrack : .nextTrack
+        runtime.sendMediaSessionAction(track, seconds: 0, tabID: identity)
+      case .microphone:
+        runtime.sendPictureInPictureCommand(.microphone, seconds: 0, tabID: identity)
+      case .camera:
+        runtime.sendPictureInPictureCommand(.camera, seconds: 0, tabID: identity)
+      case .hangUp:
+        runtime.sendPictureInPictureCommand(.hangUp, seconds: 0, tabID: identity)
+      }
     case .skip(let seconds):
       runtime.sendPictureInPictureCommand(.skip, seconds: seconds, tabID: identity)
     case .close:

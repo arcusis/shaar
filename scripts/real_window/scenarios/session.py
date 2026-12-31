@@ -354,6 +354,12 @@ def open_more(browser: Browser) -> list[str]:
     return tabs(browser)
 
 
+def banner_matches_count(text: str | None, missing: int) -> bool:
+    """Matches the recovery banner tab count with or without the #4640 timestamp suffix."""
+    expected = f"Previous session available ({missing} {'tab' if missing == 1 else 'tabs'})"
+    return text is not None and (text == expected or text.startswith(f"{expected} — "))
+
+
 def accept_offer(steps: Steps, full: list[str]) -> None:
     """Kills the app, launches it and takes the offer. The tabs it promises have to appear."""
     browser = steps.browser
@@ -368,9 +374,10 @@ def accept_offer(steps: Steps, full: list[str]) -> None:
     missing = len(full) - len(left)
     expected_banner = f"Previous session available ({missing} {'tab' if missing == 1 else 'tabs'})"
     banner = find(browser, "Previous session available (", "AXStaticText", prefix=True, timeout=2)
+    actual_banner = banner and text_of(banner)
     steps.check("the offer counts only unrestored tabs",
-                banner is not None and text_of(banner) == expected_banner,
-                {"expected": expected_banner, "actual": banner and text_of(banner)})
+                banner_matches_count(actual_banner, missing),
+                {"expected": expected_banner, "actual": actual_banner})
     press(browser, RESTORE, "AXButton")
     time.sleep(4)
     steps.shoot("restored")
@@ -381,13 +388,21 @@ def accept_offer(steps: Steps, full: list[str]) -> None:
 
 
 def offer_after_closed_window(steps: Steps) -> None:
-    """The window with all tabs is closed when the app dies."""
+    """Closing the sole regular window before a kill auto-restores all its tabs on relaunch (#4638)."""
     browser = steps.browser
     full = open_more(browser)
     browser.desktop.key("w", "cmd+shift")
     time.sleep(3)
     steps.shoot("window-closed")
-    accept_offer(steps, full)
+    kill(browser)
+    browser.launch()
+    time.sleep(3)
+    restored = tabs(browser)
+    steps.shoot("relaunched-after-closed-window")
+    steps.check("relaunch restores all tabs from the closed sole window",
+                restored == full, {"before": full, "after": restored})
+    steps.check("no recovery banner when all tabs are already restored",
+                not browser.element(RESTORE))
 
 
 def offer_after_closed_tabs(steps: Steps) -> None:

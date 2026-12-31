@@ -176,6 +176,15 @@ extension NativeBrowserHost {
     makeKeyAndOrderFront(window)
   }
 
+  static func shouldRestoreSettingsFocusAfterExtensionInstall(
+    settingsWindow: NSWindow?, isSettingsVisible: Bool? = nil, keyWindow: NSWindow?,
+    isAppActive: Bool? = nil
+  ) -> Bool {
+    guard isAppActive ?? (NSApp?.isActive == true), let settingsWindow else { return false }
+    let visible = isSettingsVisible ?? settingsWindow.isVisible
+    return visible && keyWindow === settingsWindow
+  }
+
   static func routeOpenFileSelection(_ urls: [URL], open: (URL) -> Void) {
     for url in urls {
       guard let fileURL = IncomingFileOpenPolicy.readableFileURL(url) else { continue }

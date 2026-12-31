@@ -214,6 +214,7 @@ final class NativeBrowserHost:
   private let downloadDirectoryApplier: ProfileDownloadDirectoryApplier?
   let sharedExtensions: SharedExtensionSettingsModel?
   private(set) var settingsController: BrowserSettingsController?
+  private var restoreSettingsFocusAfterInstallSheet = false
   private var privateHost: PrivateBrowserHost?
   /// How the page of a new private window goes fullscreen. A probe simulates its windows.
   lazy var privateFullscreen: (FullscreenPageWindows) -> any HTMLFullscreenPresenting = {
@@ -2129,6 +2130,17 @@ final class NativeBrowserHost:
     store.onShowExtensionSettings = { [weak self, weak store] in
       self?.settingsController?.show(
         for: store?.session.selectedSpace.profileID, section: .extensions)
+    }
+    store.onExtensionInstallSheetPresented = { [weak self] in
+      guard let self else { return }
+      self.restoreSettingsFocusAfterInstallSheet =
+        Self.shouldRestoreSettingsFocusAfterExtensionInstall(
+          settingsWindow: self.settingsController?.window, keyWindow: self.keyWindow())
+    }
+    store.onExtensionInstallSheetDismissed = { [weak self] in
+      guard let self, self.restoreSettingsFocusAfterInstallSheet else { return }
+      self.restoreSettingsFocusAfterInstallSheet = false
+      self.settingsController?.focusIfVisible()
     }
     store.onExportBookmarks = { [weak self, weak context] in
       if let context { self?.exportBookmarks(in: context) }

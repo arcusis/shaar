@@ -8,6 +8,10 @@ import SwiftUI
 /// All profiles in a strip above the page, and what belongs to the chosen one below it.
 struct SettingsProfilesPane: View {
   let state: BrowserSettingsState
+
+  static func chipLabelColor(isSelected: Bool) -> Color {
+    isSelected ? .white : .primary
+  }
   @State private var deletingProfile: BrowserSettingsProfile?
 
   var body: some View {
@@ -292,7 +296,7 @@ private struct ProfileStrip: View {
   private func chip(_ profile: BrowserSettingsProfile) -> some View {
     Group {
       if profile.id == selectedProfileID {
-        button(profile).buttonStyle(.glassProminent)
+        button(profile).buttonStyle(.glassProminent).foregroundStyle(.white)
       } else {
         button(profile).buttonStyle(.glass)
       }
@@ -314,6 +318,7 @@ private struct ProfileStrip: View {
           Text(profile.name).fontWeight(isSelected ? .semibold : .regular).lineLimit(1)
           Text(spaces).font(.caption).opacity(0.75)
         }
+        .foregroundStyle(SettingsProfilesPane.chipLabelColor(isSelected: isSelected))
       }
       .frame(maxWidth: 190)
     }

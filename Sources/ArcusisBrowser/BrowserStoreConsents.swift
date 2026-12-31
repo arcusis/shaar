@@ -609,6 +609,10 @@ extension BrowserStore {
     else { return }
     presentedConsentID = request.id
     sheet = request
+    if case .extensionInstall = request {
+      presentedSheetWasExtensionInstall = true
+      onExtensionInstallSheetPresented?()
+    }
     consentDidAppear()
     if case .javascriptDialog(let dialog) = request, dialog.kind == .beforeUnload,
       !mayShowLeaveQuestion(dialog.tabID)
@@ -643,7 +647,12 @@ extension BrowserStore {
   func sheetDidDismiss() {
     // The report of an old sheet can come when the next question is already on screen.
     guard sheet == nil else { return }
+    let wasExtensionInstall = presentedSheetWasExtensionInstall
+    presentedSheetWasExtensionInstall = false
     if let id = presentedConsentID { resolveConsent(id, accepted: false) }
     presentNextConsent()
+    if wasExtensionInstall && sheet == nil {
+      onExtensionInstallSheetDismissed?()
+    }
   }
 }

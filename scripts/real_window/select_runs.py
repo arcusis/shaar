@@ -130,6 +130,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("hebrew_menus", ("hebrew_menus",)),
     ("notifications_60s_proof", ("notifications_60s_proof",)),
     ("agent_reopen_and_popup", ("agent_reopen_and_popup",)),
+    ("floating_video_controls", ("floating_video_controls",)),
+    ("meeting_cookie_scope", ("meeting_cookie_scope",)),
 )
 
 # About how many minutes the slower build of a shard takes, from full runs in December 2026. GitHub runs 50 macOS

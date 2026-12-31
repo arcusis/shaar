@@ -78,5 +78,7 @@ All scenarios below are wired into `scripts/real_window/select_runs.py` (`SHARDS
 | Agent focus isolation (`#4630`) + Dock / external link + localhost popup (`#4677`) | `agent_reopen_and_popup`, `agent_focus_isolation`, `agent_start`, `last_window_tabs`, `open_from_other_apps` | `agent_reopen_and_popup` on `test/combined-swift-proofs-2`; others present | Added + `agent_reopen_and_popup` shard (foreground `Login popup` + Case 4 localhost `postMessage`/`window.close()`) |
 | 300-page window close | `close_window_time` | Present (`close_window_time` shard) | Present |
 | First floating video | `own_fullscreen_window` | Present (`own_fullscreen_window` shard) | Present |
+| Floating video control bar (`#4684`) | `floating_video_controls` (+ `floating-video.html`) | On PR `#4684` (`feat/floating-video-control-bar`) | Added + `floating_video_controls` shard |
+| Teams sign-in cookie scope (`#4686` / `#4683`) | `meeting_cookie_scope` (+ `cookie-frame.html`) | On `test/meeting-comparison-4683` | Added + `meeting_cookie_scope` shard |
 
 See [[Releasing]] and [[Real_Window_Tests]].

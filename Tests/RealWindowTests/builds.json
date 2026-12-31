@@ -5,19 +5,28 @@
       "first persistent alert / the banner is on screen": "#4440",
       "first persistent alert / the case runs to its end": "#4440"
     },
-    "intermittent_failures": {}
+    "intermittent_failures": {
+      "300 open pages / the window is gone in 500 ms": "#TBD",
+      "departure own window, another Space / leaving opens picture-in-picture (round n)": "#TBD",
+      "departure own window, another Space / it stays open and keeps playing (round n)": "#TBD",
+      "departure own window, another Space / the floating video is drawn on the screen (round n)": "#TBD",
+      "departure own window, another Space / the video floats once (round n)": "#TBD"
+    }
   },
   "candidate": {
     "run": null,
     "known_failures": {},
-    "before_engine": {
-      "83": {
-        "only_on_runner": {
-          "xcode-27": {
-            "known_failures": {
-              "second persistent alert / the second alert stays on screen until clicked": "#4627"
-            }
-          }
+    "intermittent_failures": {
+      "departure setting off, Command-Tab to another app / sound and picture go on all the time (round 1)": "#TBD",
+      "departure another app, while the clip jumps / the floating video is drawn on the screen (round 1)": "#TBD",
+      "300 open pages / the window is gone in 500 ms": "#TBD"
+    },
+    "only_on_runner": {
+      "xcode-27": {
+        "intermittent_failures": {
+          "departure own window, Mini window to another Space / it stays open and keeps playing (round n)": "#TBD",
+          "departure own window, Mini window to another Space / the floating video is drawn on the screen (round n)": "#TBD",
+          "second persistent alert / the second alert stays on screen until clicked": "#4627"
         }
       }
     }

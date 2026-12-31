@@ -109,6 +109,10 @@ final class SleepingTabScheduler {
     capturing[id] = nil
   }
 
+  func isAudible(_ id: UUID) -> Bool {
+    audible[id] == true
+  }
+
   func noteSignal(_ id: UUID, audible isAudible: Bool, capturing isCapturing: Bool) {
     audible[id] = isAudible
     capturing[id] = isCapturing

@@ -242,7 +242,7 @@ final class PageFloatingOverlayAnchorView<Content: View>: NSView {
     panel.alphaValue = hidden ? 0 : parentWindow.alphaValue
     panel.ignoresMouseEvents = hidden || parentWindow.ignoresMouseEvents
 
-    if parentWindow.isVisible, !parentWindow.isMiniaturized {
+    if Self.shouldAttachPanel(to: parentWindow, appIsHidden: NSApp.isHidden) {
       if attachedParent !== parentWindow {
         detachPanel()
         parentWindow.addChildWindow(panel, ordered: .above)
@@ -254,6 +254,15 @@ final class PageFloatingOverlayAnchorView<Content: View>: NSView {
     } else {
       detachPanel()
     }
+  }
+
+  static func shouldAttachPanel(
+    to parentWindow: NSWindow,
+    appIsHidden: Bool = NSApp.isHidden,
+    hasAttachedSheet: Bool? = nil
+  ) -> Bool {
+    let sheetActive = hasAttachedSheet ?? (parentWindow.attachedSheet != nil)
+    return parentWindow.isVisible && !parentWindow.isMiniaturized && !appIsHidden && !sheetActive
   }
 
   private func detachPanel() {
@@ -276,8 +285,11 @@ final class PageFloatingOverlayAnchorView<Content: View>: NSView {
       NSWindow.didChangeOcclusionStateNotification,
       NSWindow.didBecomeKeyNotification,
       NSWindow.didBecomeMainNotification,
+      NSWindow.willMiniaturizeNotification,
       NSWindow.didMiniaturizeNotification,
       NSWindow.didDeminiaturizeNotification,
+      NSWindow.willBeginSheetNotification,
+      NSWindow.didEndSheetNotification,
     ]
     for name in syncNames {
       windowObservers.append(
@@ -286,13 +298,34 @@ final class PageFloatingOverlayAnchorView<Content: View>: NSView {
         }
       )
     }
+    for name in [
+      NSWindow.willCloseNotification,
+      NSWindow.willMiniaturizeNotification,
+      NSWindow.willBeginSheetNotification,
+    ] {
+      windowObservers.append(
+        center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+          MainActor.assumeIsolated { self?.detachPanel() }
+        }
+      )
+    }
     windowObservers.append(
       center.addObserver(
-        forName: NSWindow.willCloseNotification, object: window, queue: .main
+        forName: NSApplication.willHideNotification, object: nil, queue: .main
       ) { [weak self] _ in
         MainActor.assumeIsolated { self?.detachPanel() }
       }
     )
+    for name in [
+      NSApplication.didUnhideNotification,
+      NSApplication.didChangeScreenParametersNotification,
+    ] {
+      windowObservers.append(
+        center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+          MainActor.assumeIsolated { self?.syncPanel() }
+        }
+      )
+    }
   }
 
   private func removeWindowObservers() {

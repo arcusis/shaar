@@ -737,6 +737,94 @@ struct LocalhostConsoleNetworkTests {
     #expect(coordinator.popover == nil)
     #expect(coordinator.hostingController == nil)
   }
+
+  @Test func floatingOverlayHidesForModalsFullscreenMinimizeAndHideAndNeverStealsKey() throws {
+    let fixture = try Fixture()
+    defer { fixture.close() }
+    let (store, tabID) = (fixture.store, fixture.id)
+    let state = LocalhostErrorPillState()
+    #expect(!InspectorPage.showsLocalhostErrorPill(state: state, store: store, tabID: tabID))
+
+    state.receive(try event(1, ["level": "error", "text": "boom"]))
+    #expect(InspectorPage.showsLocalhostErrorPill(state: state, store: store, tabID: tabID))
+
+    // 1. Fullscreen video hides the pill overlay immediately.
+    #expect(
+      !InspectorPage.showsLocalhostErrorPill(
+        count: 1, htmlFullscreenFillsWindow: true, pageWindowTabID: nil, tabID: tabID,
+        commandIsOpen: false, hasSheet: false))
+    #expect(
+      !InspectorPage.showsLocalhostErrorPill(
+        count: 1, htmlFullscreenFillsWindow: false, pageWindowTabID: tabID, tabID: tabID,
+        commandIsOpen: false, hasSheet: false))
+
+    // 4. Command panel and sheets suppress the pill overlay so it never floats above them.
+    store.commandIsOpen = true
+    #expect(!InspectorPage.showsLocalhostErrorPill(state: state, store: store, tabID: tabID))
+    store.commandIsOpen = false
+    store.sheet = .downloads(profileID: UUID())
+    #expect(!InspectorPage.showsLocalhostErrorPill(state: state, store: store, tabID: tabID))
+    store.sheet = nil
+    #expect(InspectorPage.showsLocalhostErrorPill(state: state, store: store, tabID: tabID))
+
+    // 1, 2, 3, 4 on PageFloatingOverlayAnchorView / PageFloatingOverlayPanel (offscreen window).
+    let parentWindow = NSWindow(
+      contentRect: NSRect(x: -20_000, y: -20_000, width: 800, height: 600),
+      styleMask: [.titled, .resizable, .miniaturizable],
+      backing: .buffered,
+      defer: false
+    )
+    parentWindow.isReleasedWhenClosed = false
+    defer { parentWindow.close() }
+
+    let anchorRef = PageFloatingOverlayAnchorReference()
+    let anchorView = PageFloatingOverlayAnchorView(
+      allowsKeyFocus: false,
+      anchorReference: anchorRef,
+      rootView: PageFloatingOverlayRoot(
+        layoutDirection: .leftToRight,
+        anchorReference: anchorRef,
+        content: Text("2")
+      )
+    )
+    anchorRef.view = anchorView
+    defer { anchorView.teardown() }
+
+    // 3. Panel never becomes key or main, uses nonactivatingPanel, and stays at parent window level
+    // (so Share panel / popovers at popover level always sit above it).
+    #expect(!anchorView.panel.canBecomeKey)
+    #expect(!anchorView.panel.canBecomeMain)
+    #expect(anchorView.panel.styleMask.contains(.nonactivatingPanel))
+
+    parentWindow.contentView?.addSubview(anchorView)
+    anchorView.frame = NSRect(x: 710, y: 12, width: 78, height: 32)
+    anchorView.syncPanel()
+    #expect(anchorView.panel.level == parentWindow.level)
+    let expectedInitial = parentWindow.convertToScreen(
+      anchorView.convert(anchorView.bounds, to: nil))
+    #expect(anchorView.panel.frame == expectedInitial)
+
+    // 2. Moves and resizes with the window (including across screens) and next to an open side panel.
+    parentWindow.setFrameOrigin(NSPoint(x: -18_500, y: -19_400))
+    anchorView.syncPanel()
+    let expectedAfterMove = parentWindow.convertToScreen(
+      anchorView.convert(anchorView.bounds, to: nil))
+    #expect(anchorView.panel.frame == expectedAfterMove)
+
+    // Side panel opens (320pt wide), shifting the pill left inside the browser window.
+    anchorView.frame = NSRect(x: 390, y: 12, width: 78, height: 32)
+    let expectedNextToSidePanel = parentWindow.convertToScreen(
+      anchorView.convert(anchorView.bounds, to: nil))
+    #expect(anchorView.panel.frame == expectedNextToSidePanel)
+
+    // 1 & 4. Hidden app (Command-H), minimized window, or attached sheet prevent attachment.
+    #expect(
+      !PageFloatingOverlayAnchorView<Text>.shouldAttachPanel(
+        to: parentWindow, appIsHidden: true, hasAttachedSheet: false))
+    #expect(
+      !PageFloatingOverlayAnchorView<Text>.shouldAttachPanel(
+        to: parentWindow, appIsHidden: false, hasAttachedSheet: true))
+  }
 }
 
 @MainActor

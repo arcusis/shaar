@@ -30,11 +30,9 @@ struct InspectorPage: View {
             let pillState = engine.localhostErrorPills[tabID]
             let reducePillMotion = BrowserWindow.reduceMotionEnabled(
               systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion)
-            let showsPill =
-              pillState.map { $0.count > 0 } == true
-              && engine.store?.htmlFullscreenFillsWindow != true
-              && engine.store?.pageWindowTabID != tabID
-            if let state = pillState, showsPill {
+            if let state = pillState,
+              Self.showsLocalhostErrorPill(state: state, store: engine.store, tabID: tabID)
+            {
               PageFloatingOverlay {
                 LocalhostErrorPill(
                   state: state,
@@ -42,6 +40,7 @@ struct InspectorPage: View {
                   inspector: { inspector(for: state) }
                 )
               }
+              .id(tabID)
               .padding(12)
             }
           }
@@ -56,6 +55,34 @@ struct InspectorPage: View {
         }
       }
     )
+  }
+
+  static func showsLocalhostErrorPill(
+    state: LocalhostErrorPillState?, store: BrowserStore?, tabID: UUID
+  ) -> Bool {
+    showsLocalhostErrorPill(
+      count: state?.count ?? 0,
+      htmlFullscreenFillsWindow: store?.htmlFullscreenFillsWindow == true,
+      pageWindowTabID: store?.pageWindowTabID,
+      tabID: tabID,
+      commandIsOpen: store?.commandIsOpen == true,
+      hasSheet: store?.sheet != nil
+    )
+  }
+
+  static func showsLocalhostErrorPill(
+    count: Int,
+    htmlFullscreenFillsWindow: Bool,
+    pageWindowTabID: UUID?,
+    tabID: UUID,
+    commandIsOpen: Bool,
+    hasSheet: Bool
+  ) -> Bool {
+    count > 0
+      && !htmlFullscreenFillsWindow
+      && pageWindowTabID != tabID
+      && !commandIsOpen
+      && !hasSheet
   }
 
   func inspector(for state: LocalhostErrorPillState) -> InspectorModel? {

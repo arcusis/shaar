@@ -211,43 +211,54 @@ class Departure:
             return
         samples: list[dict] = []
         started = time.monotonic()
-        with tempfile.TemporaryDirectory() as scratch:
-            tmp_full = Path(scratch) / "full.png"
-            for second in range(1, FOLLOW_UP_SECONDS + 1):
-                remaining = started + second * FOLLOW_UP_INTERVAL - time.monotonic()
-                if remaining > 0:
-                    time.sleep(remaining)
-                windows = self.browser.floating_windows()
-                frame = windows[0]["frame"] if windows else initial_frame
-                crop_path = self.view.path(f"{label}-draw-fail-+{second:02d}s.png")
-                self.browser.desktop.screenshot(tmp_full)
-                cx, cy = frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2
-                center_pixels = self.browser.desktop.pixels(tmp_full, [(cx, cy)])
-                center_rgb = center_pixels[0] if center_pixels else None
-                rows = [self.clip_row(tmp_full, frame, height) for height in CLIP_ROWS]
-                saved_png: str | None = None
-                if crop_window(frame, crop_path):
-                    saved_png = crop_path.name
-                elif tmp_full.is_file():
-                    crop_path.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(tmp_full, crop_path)
-                    saved_png = crop_path.name
-                shaded = any(sum(map(is_shaded_clip, row)) >= 2 for row in rows)
-                samples.append({
-                    "second": second,
-                    "png": saved_png,
-                    "frame": frame,
-                    "window_present": bool(windows),
-                    "center": center_rgb,
-                    "pixels": rows,
-                    "drawn": shaded,
-                })
-                print(
-                    f"[draw-fail-followup] {self.view.name} {label} +{second:02d}s "
-                    f"center={center_rgb} drawn={shaded} frame={frame}",
-                    flush=True,
-                )
-        self.view.save(f"{label}-draw-fail-followup.json", samples)
+        try:
+            with tempfile.TemporaryDirectory() as scratch:
+                tmp_full = Path(scratch) / "full.png"
+                for second in range(1, FOLLOW_UP_SECONDS + 1):
+                    remaining = started + second * FOLLOW_UP_INTERVAL - time.monotonic()
+                    if remaining > 0:
+                        time.sleep(remaining)
+                    entry: dict[str, object] = {"second": second, "frame": initial_frame}
+                    try:
+                        windows = self.browser.floating_windows()
+                        frame = windows[0]["frame"] if windows else initial_frame
+                        crop_path = self.view.path(f"{label}-draw-fail-+{second:02d}s.png")
+                        self.browser.desktop.screenshot(tmp_full)
+                        cx, cy = frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2
+                        center_pixels = self.browser.desktop.pixels(tmp_full, [(cx, cy)])
+                        center_rgb = center_pixels[0] if center_pixels else None
+                        rows = [self.clip_row(tmp_full, frame, height) for height in CLIP_ROWS]
+                        saved_png: str | None = None
+                        if crop_window(frame, crop_path):
+                            saved_png = crop_path.name
+                        elif tmp_full.is_file():
+                            crop_path.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(tmp_full, crop_path)
+                            saved_png = crop_path.name
+                        shaded = any(sum(map(is_shaded_clip, row)) >= 2 for row in rows)
+                        entry.update({
+                            "png": saved_png,
+                            "frame": frame,
+                            "window_present": bool(windows),
+                            "center": center_rgb,
+                            "pixels": rows,
+                            "drawn": shaded,
+                        })
+                        print(
+                            f"[draw-fail-followup] {self.view.name} {label} +{second:02d}s "
+                            f"center={center_rgb} drawn={shaded} frame={frame}",
+                            flush=True,
+                        )
+                    except Exception as error:
+                        entry["error"] = str(error)
+                        print(
+                            f"[draw-fail-followup] {self.view.name} {label} +{second:02d}s error={error}",
+                            flush=True,
+                        )
+                    samples.append(entry)
+            self.view.save(f"{label}-draw-fail-followup.json", samples)
+        except Exception as error:
+            print(f"[draw-fail-followup] {self.view.name} {label} failed to save followup: {error}", flush=True)
 
     def check_above_dock(self, label: str) -> None:
         """The Dock ends the screen area that macOS calls visible. No window at all is for the other checks."""

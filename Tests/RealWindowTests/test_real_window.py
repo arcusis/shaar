@@ -469,6 +469,23 @@ class FloatingVideoTests(unittest.TestCase):
             desktop.screenshot.assert_not_called()
             crop.assert_not_called()
 
+    def test_draw_failure_followup_errors_do_not_abort_round(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev, desktop = evidence.Evidence(Path(directory)), fake_desktop()
+            desktop.pixels.side_effect = lambda _, points: [[25, 25, 25]] * len(points)
+            desktop.screenshot.side_effect = RuntimeError("screencapture failed")
+            app = mock.Mock(desktop=desktop)
+            app.floating_windows.return_value = [{"title": "Picture in Picture", "layer": 3, "frame": self.FRAME}]
+            with mock.patch.object(departures, "FOLLOW_UP_INTERVAL", 0):
+                departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
+            self.assertEqual([(c.name, c.status) for c in ev.checks],
+                             [(f"{departures.DRAWN} (round 1)", evidence.FAIL)])
+            followup_files = list(Path(directory).rglob("round 1-draw-fail-followup.json"))
+            self.assertEqual(len(followup_files), 1)
+            samples = json.loads(followup_files[0].read_text(encoding="utf-8"))
+            self.assertEqual([item["second"] for item in samples], list(range(1, 11)))
+            self.assertTrue(all("screencapture failed" in item.get("error", "") for item in samples))
+
     def above_dock(self, *tops):
         """The results for a video at this place, on the screen of a hosted runner."""
         with tempfile.TemporaryDirectory() as directory:

@@ -41,10 +41,11 @@ struct BrowserSettingsControllerTests {
     let ext = try #require(
       BrowserExtension(
         id: String(repeating: "a", count: 32), name: "Local Dev", version: "1.0.0"))
-    let request = try #require(ExtensionInstallRequest(
-      id: "req-1", profileID: profileID, tabID: tabID,
-      sourceURL: URL(string: "https://example.test")!,
-      browserExtension: ext, kind: .install, permissions: []))
+    let request = try #require(
+      ExtensionInstallRequest(
+        id: "req-1", profileID: profileID, tabID: tabID,
+        sourceURL: URL(string: "https://example.test")!,
+        browserExtension: ext, kind: .install, permissions: []))
 
     var presented = 0
     var dismissed = 0
@@ -75,14 +76,16 @@ struct BrowserSettingsControllerTests {
     let ext2 = try #require(
       BrowserExtension(
         id: String(repeating: "b", count: 32), name: "Second", version: "1.0.0"))
-    let first = try #require(ExtensionInstallRequest(
-      id: "req-1", profileID: profileID, tabID: tabID,
-      sourceURL: URL(string: "https://example.test")!,
-      browserExtension: ext1, kind: .install, permissions: []))
-    let second = try #require(ExtensionInstallRequest(
-      id: "req-2", profileID: profileID, tabID: tabID,
-      sourceURL: URL(string: "https://example.test")!,
-      browserExtension: ext2, kind: .install, permissions: []))
+    let first = try #require(
+      ExtensionInstallRequest(
+        id: "req-1", profileID: profileID, tabID: tabID,
+        sourceURL: URL(string: "https://example.test")!,
+        browserExtension: ext1, kind: .install, permissions: []))
+    let second = try #require(
+      ExtensionInstallRequest(
+        id: "req-2", profileID: profileID, tabID: tabID,
+        sourceURL: URL(string: "https://example.test")!,
+        browserExtension: ext2, kind: .install, permissions: []))
 
     var dismissed = 0
     store.onExtensionInstallSheetDismissed = { dismissed += 1 }
@@ -129,11 +132,13 @@ struct BrowserSettingsControllerTests {
     let window = try #require(controller.window)
 
     var focused: NSWindow?
-    controller.focusIfVisible(isWindowVisible: { _ in true }, makeKeyAndOrderFront: { focused = $0 })
+    controller.focusIfVisible(
+      isWindowVisible: { _ in true }, makeKeyAndOrderFront: { focused = $0 })
     #expect(focused === window)
 
     focused = nil
-    controller.focusIfVisible(isWindowVisible: { _ in false }, makeKeyAndOrderFront: { focused = $0 })
+    controller.focusIfVisible(
+      isWindowVisible: { _ in false }, makeKeyAndOrderFront: { focused = $0 })
     #expect(focused == nil)
   }
 }

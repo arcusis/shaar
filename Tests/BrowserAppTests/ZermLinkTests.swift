@@ -649,12 +649,14 @@
       #expect(await slowClient.readAllUntilEOF().isEmpty)
 
       // Oversized payload with no newline at all must return frame_too_large and close.
+      // Server may reject and close once it reads maxLineBytes, so the tail write can hit EPIPE.
       let bigClient = try #require(await ZermTestClient.connect(to: socketPath))
       defer { bigClient.closeSocket() }
       let payload = String(repeating: "a", count: ZermLinkProtocol.maxLineBytes + 64)
-      #expect(await bigClient.writeRaw(payload))
+      _ = await bigClient.writeRaw(payload)
       let reply = try requireLine(await bigClient.readLine(timeoutMs: 30_000))
       #expect(reply.contains(#""code":"frame_too_large""#))
+      #expect(await bigClient.readAllUntilEOF().isEmpty)
 
       // Invalid JSON and invalid request ID type return invalid_json.
       let badClient = try #require(await ZermTestClient.connect(to: socketPath))

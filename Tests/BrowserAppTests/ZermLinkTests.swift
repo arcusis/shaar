@@ -4,6 +4,7 @@
 
 #if !SHAAR_APPSTORE
   import Darwin
+  import Dispatch
   import Foundation
   import Testing
 
@@ -37,78 +38,154 @@
     }
   }
 
-  private struct ZermTestClient {
+  private struct ZermTestClient: Sendable {
+    enum ReadLineResult: Equatable, Sendable {
+      case line(String)
+      case timedOut
+      case closed(partial: String)
+    }
+
+    private static let ioQueue = DispatchQueue(
+      label: "com.arcusis.shaar.zerm-link.test-client",
+      qos: .userInitiated,
+      attributes: .concurrent
+    )
+
     let fd: Int32
 
-    static func connect(to path: String) -> ZermTestClient? {
-      let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-      guard fd >= 0 else { return nil }
-      var address = sockaddr_un()
-      address.sun_family = sa_family_t(AF_UNIX)
-      let bytes = Array(path.utf8) + [0]
-      withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
-      let ok = withUnsafePointer(to: &address) { ptr in
-        ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-          Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
+    private static func runBlocking<T: Sendable>(
+      _ body: @escaping @Sendable () -> T
+    ) async -> T {
+      await withCheckedContinuation { continuation in
+        ioQueue.async {
+          continuation.resume(returning: body())
         }
       }
-      guard ok else {
-        close(fd)
-        return nil
+    }
+
+    static func connect(to path: String) async -> ZermTestClient? {
+      await runBlocking {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8) + [0]
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
+        let ok = withUnsafePointer(to: &address) { ptr in
+          ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
+          }
+        }
+        guard ok else {
+          close(fd)
+          return nil
+        }
+        return ZermTestClient(fd: fd)
       }
-      return ZermTestClient(fd: fd)
     }
 
     func closeSocket() { close(fd) }
 
-    func writeRaw(_ text: String) -> Bool {
-      let data = Data(text.utf8)
-      return data.withUnsafeBytes { raw in
-        guard let base = raw.baseAddress else { return false }
-        var offset = 0
-        while offset < data.count {
-          let n = Darwin.write(fd, base.advanced(by: offset), data.count - offset)
-          if n <= 0 { return false }
-          offset += n
+    func writeRaw(_ text: String) async -> Bool {
+      let fd = self.fd
+      return await Self.runBlocking {
+        let data = Data(text.utf8)
+        return data.withUnsafeBytes { raw in
+          guard let base = raw.baseAddress else { return false }
+          var offset = 0
+          while offset < data.count {
+            let n = Darwin.write(fd, base.advanced(by: offset), data.count - offset)
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { return false }
+            offset += n
+          }
+          return true
         }
-        return true
       }
     }
 
-    func readLine(timeoutMs: Int32 = 2000) -> String? {
-      var data = Data()
-      var byte: UInt8 = 0
-      while true {
-        var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        let ready = poll(&pfd, 1, timeoutMs)
-        guard ready > 0 else { return nil }
-        let n = Darwin.read(fd, &byte, 1)
-        if n <= 0 {
-          return data.isEmpty ? nil : String(decoding: data, as: UTF8.self)
+    func readLine(timeoutMs: Int32 = 30_000) async -> ReadLineResult {
+      let fd = self.fd
+      return await Self.runBlocking {
+        var data = Data()
+        var byte: UInt8 = 0
+        let deadlineNs =
+          clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + UInt64(max(0, timeoutMs)) * 1_000_000
+        while true {
+          let nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+          guard nowNs < deadlineNs else { return .timedOut }
+          let remainingMs = Int32(
+            min(Int64(Int32.max), Int64((deadlineNs - nowNs + 999_999) / 1_000_000)))
+          var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+          let ready = poll(&pfd, 1, max(1, remainingMs))
+          if ready < 0 {
+            if errno == EINTR { continue }
+            return .closed(partial: String(decoding: data, as: UTF8.self))
+          }
+          if ready == 0 { return .timedOut }
+          let n = Darwin.read(fd, &byte, 1)
+          if n < 0 && errno == EINTR { continue }
+          if n <= 0 {
+            return .closed(partial: String(decoding: data, as: UTF8.self))
+          }
+          if byte == UInt8(ascii: "\n") {
+            return .line(String(decoding: data, as: UTF8.self))
+          }
+          data.append(byte)
         }
-        if byte == UInt8(ascii: "\n") {
-          return String(decoding: data, as: UTF8.self)
-        }
-        data.append(byte)
       }
     }
 
-    func readAllUntilEOF(timeoutMs: Int32 = 1000) -> Data {
-      var result = Data()
-      var buf = [UInt8](repeating: 0, count: 1024)
-      while true {
-        var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        let ready = poll(&pfd, 1, timeoutMs)
-        if ready <= 0 { break }
-        let n = Darwin.read(fd, &buf, buf.count)
-        if n <= 0 { break }
-        result.append(contentsOf: buf.prefix(n))
+    func readAllUntilEOF(timeoutMs: Int32 = 5_000) async -> Data {
+      let fd = self.fd
+      return await Self.runBlocking {
+        var result = Data()
+        var buf = [UInt8](repeating: 0, count: 1024)
+        let deadlineNs =
+          clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + UInt64(max(0, timeoutMs)) * 1_000_000
+        while true {
+          let nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+          guard nowNs < deadlineNs else { break }
+          let remainingMs = Int32(
+            min(Int64(Int32.max), Int64((deadlineNs - nowNs + 999_999) / 1_000_000)))
+          var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+          let ready = poll(&pfd, 1, max(1, remainingMs))
+          if ready < 0 && errno == EINTR { continue }
+          if ready <= 0 { break }
+          let n = Darwin.read(fd, &buf, buf.count)
+          if n < 0 && errno == EINTR { continue }
+          if n <= 0 { break }
+          result.append(contentsOf: buf.prefix(n))
+        }
+        return result
       }
-      return result
     }
   }
 
   struct ZermLinkTests {
+    private enum ReadLineFailure: Error, CustomStringConvertible {
+      case unexpected(ZermTestClient.ReadLineResult)
+
+      var description: String {
+        switch self {
+        case .unexpected(let result):
+          "Expected .line from ZermLinkServer, got \(result)"
+        }
+      }
+    }
+
+    private func requireLine(
+      _ result: ZermTestClient.ReadLineResult,
+      sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> String {
+      guard case .line(let line) = result else {
+        Issue.record(
+          "Expected .line from ZermLinkServer, got \(result)", sourceLocation: sourceLocation)
+        throw ReadLineFailure.unexpected(result)
+      }
+      return line
+    }
+
     private func makeTempSocketPath() throws -> (URL, String) {
       let dir = FileManager.default.temporaryDirectory.appending(
         path: "zl-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
@@ -142,7 +219,7 @@
       #expect(ZermLinkURLPolicy.validatedOpenURL("https://example.com/ok?a=1") != nil)
     }
 
-    @Test func unauthorizedPeerClosedSilentlyWithZeroBytes() throws {
+    @Test func unauthorizedPeerClosedSilentlyWithZeroBytes() async throws {
       let (dir, socketPath) = try makeTempSocketPath()
       defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -156,9 +233,9 @@
         })
       defer { server.stop() }
 
-      let client = try #require(ZermTestClient.connect(to: socketPath))
+      let client = try #require(await ZermTestClient.connect(to: socketPath))
       defer { client.closeSocket() }
-      let bytes = client.readAllUntilEOF()
+      let bytes = await client.readAllUntilEOF()
       #expect(bytes.isEmpty)
     }
 
@@ -209,18 +286,18 @@
       defer { Task { @MainActor in control.stop() } }
       #expect(await MainActor.run { control.isListening })
 
-      let client = try #require(ZermTestClient.connect(to: socketPath))
+      let client = try #require(await ZermTestClient.connect(to: socketPath))
       defer { client.closeSocket() }
 
-      func roundTrip(_ jsonLine: String) throws -> [String: Any] {
-        #expect(client.writeRaw(jsonLine + "\n"))
-        let reply = try #require(client.readLine())
+      func roundTrip(_ jsonLine: String) async throws -> [String: Any] {
+        #expect(await client.writeRaw(jsonLine + "\n"))
+        let reply = try requireLine(await client.readLine(timeoutMs: 30_000))
         let obj = try JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any]
         return try #require(obj)
       }
 
       // 1. current_page when private/inactive/no-page -> explicit {"page": null}
-      let r1 = try roundTrip(#"{"version":1,"id":1,"op":"current_page"}"#)
+      let r1 = try await roundTrip(#"{"version":1,"id":1,"op":"current_page"}"#)
       #expect(r1["ok"] as? Bool == true)
       #expect(r1["id"] as? Int == 1)
       let res1 = try #require(r1["result"] as? [String: Any])
@@ -231,14 +308,14 @@
       await MainActor.run {
         host.currentPageValue = ZermLinkPage(tabID: tabID, url: "https://example.org/live")
       }
-      let r2 = try roundTrip(#"{"version":1,"id":"req-2","op":"current_page"}"#)
+      let r2 = try await roundTrip(#"{"version":1,"id":"req-2","op":"current_page"}"#)
       let res2 = try #require(r2["result"] as? [String: Any])
       let page2 = try #require(res2["page"] as? [String: Any])
       #expect(page2["tab_id"] as? String == tabID)
       #expect(page2["url"] as? String == "https://example.org/live")
 
       // 3. list_spaces includes profile_name for disambiguation
-      let r3 = try roundTrip(#"{"version":1,"id":3,"op":"list_spaces"}"#)
+      let r3 = try await roundTrip(#"{"version":1,"id":3,"op":"list_spaces"}"#)
       let res3 = try #require(r3["result"] as? [String: Any])
       let spaces = try #require(res3["spaces"] as? [[String: Any]])
       #expect(spaces.count == 2)
@@ -248,54 +325,54 @@
       #expect(spaces[1]["is_selected"] as? Bool == false)
 
       // 4. switch_space valid & missing
-      let r4 = try roundTrip(
+      let r4 = try await roundTrip(
         #"{"version":1,"id":4,"op":"switch_space","params":{"space_id":"\#(workSpaceB.uuidString)"}}"#
       )
       #expect(r4["ok"] as? Bool == true)
       #expect(await MainActor.run { host.switchedSpaceIDs } == [workSpaceB])
 
-      let r4Missing = try roundTrip(
+      let r4Missing = try await roundTrip(
         #"{"version":1,"id":5,"op":"switch_space","params":{"space_id":"\#(UUID().uuidString)"}}"#)
       #expect(r4Missing["ok"] as? Bool == false)
       #expect((r4Missing["error"] as? [String: Any])?["code"] as? String == "space_not_found")
 
       // 5. open_url valid & invalid scheme
-      let r5 = try roundTrip(
+      let r5 = try await roundTrip(
         #"{"version":1,"id":6,"op":"open_url","params":{"url":"https://arcusis.com/docs"}}"#)
       #expect(r5["ok"] as? Bool == true)
       #expect(
         await MainActor.run { host.openedURLs.last?.absoluteString } == "https://arcusis.com/docs")
 
-      let r5Bad = try roundTrip(
+      let r5Bad = try await roundTrip(
         #"{"version":1,"id":7,"op":"open_url","params":{"url":"file:///etc/passwd"}}"#)
       #expect(r5Bad["ok"] as? Bool == false)
       #expect((r5Bad["error"] as? [String: Any])?["code"] as? String == "invalid_url")
 
       // 6. new_tab
-      let r6 = try roundTrip(#"{"version":1,"id":8,"op":"new_tab"}"#)
+      let r6 = try await roundTrip(#"{"version":1,"id":8,"op":"new_tab"}"#)
       #expect(r6["ok"] as? Bool == true)
       #expect(await MainActor.run { host.newTabCount } == 1)
 
       // 7. Reserved dictation ops return unavailable
       for op in ["dictation_start", "dictation_end"] {
-        let r = try roundTrip(#"{"version":1,"id":"d","op":"\#(op)"}"#)
+        let r = try await roundTrip(#"{"version":1,"id":"d","op":"\#(op)"}"#)
         #expect(r["ok"] as? Bool == false)
         #expect((r["error"] as? [String: Any])?["code"] as? String == "unavailable")
       }
 
       // 8. Unsupported version, unknown op, malformed JSON
-      let rVer = try roundTrip(#"{"version":2,"id":9,"op":"list_spaces"}"#)
+      let rVer = try await roundTrip(#"{"version":2,"id":9,"op":"list_spaces"}"#)
       #expect((rVer["error"] as? [String: Any])?["code"] as? String == "unsupported_version")
 
-      let rUnknown = try roundTrip(#"{"version":1,"id":10,"op":"delete_everything"}"#)
+      let rUnknown = try await roundTrip(#"{"version":1,"id":10,"op":"delete_everything"}"#)
       #expect((rUnknown["error"] as? [String: Any])?["code"] as? String == "unknown_op")
 
-      let rBadJSON = try roundTrip(#"{"id":11,"broken":true}"#)
+      let rBadJSON = try await roundTrip(#"{"id":11,"broken":true}"#)
       #expect(rBadJSON["id"] as? Int == 11)
       #expect((rBadJSON["error"] as? [String: Any])?["code"] as? String == "invalid_json")
     }
 
-    @Test func oversizeFrameReturnsFrameTooLargeAndCloses() throws {
+    @Test func oversizeFrameReturnsFrameTooLargeAndCloses() async throws {
       let (dir, socketPath) = try makeTempSocketPath()
       defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -307,12 +384,12 @@
         ) { req in .success(id: req.id, result: .currentPage(nil)) })
       defer { server.stop() }
 
-      let client = try #require(ZermTestClient.connect(to: socketPath))
+      let client = try #require(await ZermTestClient.connect(to: socketPath))
       defer { client.closeSocket() }
 
       let huge = String(repeating: "x", count: 512) + "\n"
-      #expect(client.writeRaw(huge))
-      let reply = try #require(client.readLine())
+      #expect(await client.writeRaw(huge))
+      let reply = try requireLine(await client.readLine(timeoutMs: 30_000))
       let obj = try #require(
         try JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
       #expect(obj["ok"] as? Bool == false)
@@ -424,7 +501,7 @@
       #expect(seenErrorCodes == allErrorCodes)
     }
 
-    @Test func verifiedOverflowConnectionReceivesBusyAndUnauthorizedGetsZeroBytes() throws {
+    @Test func verifiedOverflowConnectionReceivesBusyAndUnauthorizedGetsZeroBytes() async throws {
       let (dir, socketPath) = try makeTempSocketPath()
       defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -436,14 +513,14 @@
         ) { req in .success(id: req.id, result: .currentPage(nil)) })
       defer { server.stop() }
 
-      let first = try #require(ZermTestClient.connect(to: socketPath))
+      let first = try #require(await ZermTestClient.connect(to: socketPath))
       defer { first.closeSocket() }
-      #expect(first.writeRaw(#"{"version":1,"id":1,"op":"current_page"}"# + "\n"))
-      #expect(first.readLine() != nil)
+      #expect(await first.writeRaw(#"{"version":1,"id":1,"op":"current_page"}"# + "\n"))
+      _ = try requireLine(await first.readLine(timeoutMs: 30_000))
 
-      let second = try #require(ZermTestClient.connect(to: socketPath))
+      let second = try #require(await ZermTestClient.connect(to: socketPath))
       defer { second.closeSocket() }
-      let reply = try #require(second.readLine())
+      let reply = try requireLine(await second.readLine(timeoutMs: 30_000))
       let obj = try #require(
         try JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
       #expect(obj["ok"] as? Bool == false)
@@ -460,12 +537,14 @@
         ) { req in .success(id: req.id, result: .currentPage(nil)) })
       defer { deniedServer.stop() }
 
-      let deniedClient = try #require(ZermTestClient.connect(to: socketPath2))
+      let deniedClient = try #require(await ZermTestClient.connect(to: socketPath2))
       defer { deniedClient.closeSocket() }
-      #expect(deniedClient.readAllUntilEOF().isEmpty)
+      #expect(await deniedClient.readAllUntilEOF().isEmpty)
     }
 
-    @Test func twentySequentialRequestsOverReusedConnectionNeverTrapOnBufferStartIndex() throws {
+    @Test func twentySequentialRequestsOverReusedConnectionNeverTrapOnBufferStartIndex()
+      async throws
+    {
       let (dir, socketPath) = try makeTempSocketPath()
       defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -476,13 +555,13 @@
         ) { req in .success(id: req.id, result: .currentPage(nil)) })
       defer { server.stop() }
 
-      let client = try #require(ZermTestClient.connect(to: socketPath))
+      let client = try #require(await ZermTestClient.connect(to: socketPath))
       defer { client.closeSocket() }
 
       // First 15 sequential one-at-a-time requests on the same persistent connection.
       for i in 1...15 {
-        #expect(client.writeRaw(#"{"version":1,"id":\#(i),"op":"current_page"}"# + "\n"))
-        let reply = try #require(client.readLine())
+        #expect(await client.writeRaw(#"{"version":1,"id":\#(i),"op":"current_page"}"# + "\n"))
+        let reply = try requireLine(await client.readLine(timeoutMs: 30_000))
         #expect(reply.contains(#""id":\#(i)"#))
         #expect(reply.contains(#""ok":true"#))
       }
@@ -491,9 +570,9 @@
       let batch =
         (16...20).map { #"{"version":1,"id":\#($0),"op":"current_page"}"# }
         .joined(separator: "\n") + "\n"
-      #expect(client.writeRaw(batch))
+      #expect(await client.writeRaw(batch))
       for i in 16...20 {
-        let reply = try #require(client.readLine())
+        let reply = try requireLine(await client.readLine(timeoutMs: 30_000))
         #expect(reply.contains(#""id":\#(i)"#))
         #expect(reply.contains(#""ok":true"#))
       }
@@ -511,17 +590,17 @@
         ) { req in .success(id: req.id, result: .currentPage(nil)) })
       defer { server.stop() }
 
-      let client = try #require(ZermTestClient.connect(to: socketPath))
+      let client = try #require(await ZermTestClient.connect(to: socketPath))
       defer { client.closeSocket() }
 
-      #expect(client.writeRaw(#"{"version":1,"id":1,"op":"current_page"}"# + "\n"))
-      #expect(client.readLine() != nil)
+      #expect(await client.writeRaw(#"{"version":1,"id":1,"op":"current_page"}"# + "\n"))
+      _ = try requireLine(await client.readLine(timeoutMs: 30_000))
 
       // Idle longer than partialReadTimeout between sequential requests — connection must stay alive.
       try await Task.sleep(for: .milliseconds(160))
 
-      #expect(client.writeRaw(#"{"version":1,"id":2,"op":"current_page"}"# + "\n"))
-      let second = try #require(client.readLine())
+      #expect(await client.writeRaw(#"{"version":1,"id":2,"op":"current_page"}"# + "\n"))
+      let second = try requireLine(await client.readLine(timeoutMs: 30_000))
       #expect(second.contains(#""id":2"#))
     }
 
@@ -538,29 +617,29 @@
       defer { server.stop() }
 
       // Partial frame without newline must time out and close the connection.
-      let slowClient = try #require(ZermTestClient.connect(to: socketPath))
+      let slowClient = try #require(await ZermTestClient.connect(to: socketPath))
       defer { slowClient.closeSocket() }
-      #expect(slowClient.writeRaw(#"{"version":1,"id":1"#))
+      #expect(await slowClient.writeRaw(#"{"version":1,"id":1"#))
       try await Task.sleep(for: .milliseconds(140))
-      #expect(slowClient.readAllUntilEOF().isEmpty)
+      #expect(await slowClient.readAllUntilEOF().isEmpty)
 
       // Oversized payload with no newline at all must return frame_too_large and close.
-      let bigClient = try #require(ZermTestClient.connect(to: socketPath))
+      let bigClient = try #require(await ZermTestClient.connect(to: socketPath))
       defer { bigClient.closeSocket() }
       let payload = String(repeating: "a", count: ZermLinkProtocol.maxLineBytes + 64)
-      #expect(bigClient.writeRaw(payload))
-      let reply = try #require(bigClient.readLine())
+      #expect(await bigClient.writeRaw(payload))
+      let reply = try requireLine(await bigClient.readLine(timeoutMs: 30_000))
       #expect(reply.contains(#""code":"frame_too_large""#))
 
       // Invalid JSON and invalid request ID type return invalid_json.
-      let badClient = try #require(ZermTestClient.connect(to: socketPath))
+      let badClient = try #require(await ZermTestClient.connect(to: socketPath))
       defer { badClient.closeSocket() }
-      #expect(badClient.writeRaw("not-json\n"))
-      let badReply = try #require(badClient.readLine())
+      #expect(await badClient.writeRaw("not-json\n"))
+      let badReply = try requireLine(await badClient.readLine(timeoutMs: 30_000))
       #expect(badReply.contains(#""code":"invalid_json""#))
 
-      #expect(badClient.writeRaw(#"{"version":1,"id":true,"op":"current_page"}"# + "\n"))
-      let badIDReply = try #require(badClient.readLine())
+      #expect(await badClient.writeRaw(#"{"version":1,"id":true,"op":"current_page"}"# + "\n"))
+      let badIDReply = try requireLine(await badClient.readLine(timeoutMs: 30_000))
       #expect(badIDReply.contains(#""code":"invalid_json""#))
     }
 

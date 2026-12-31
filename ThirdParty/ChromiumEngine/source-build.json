@@ -69,7 +69,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "af2a965ee69a70f93ce87ae5e50f8485796a4b09b53dff795aacbe6462e7e5a0",
+    "sha256": "d689674d94e9bb649dacc60ae40a6e0fb2735c8e3e490c613b92593e90e2dedd",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "cfcfa722929e5d38b68b09325da62c7a07aed1a3e8e1bc98638b6e3e8a3d8d16",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "c6f45ce1c07bfa8b82dc1708b54fa6f4c33d7eda683906240605df87770276a8",
@@ -232,11 +232,11 @@
       "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h": "b311ded1398cec43c4ea2dcf1ef81e96281718ce29bfcda0771f5b46dfd4acaf",
       "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.mm": "7872eada9b6428f64d44293883de1dd93fdfe8b06e2994e40315b4c29ea21907",
       "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h": "250c7c1d55e8889781ec9792a655fbb80ab923839825e3861646134ca561a3b9",
-      "chrome/browser/shaar/windows_tabs/shaar_page_view_host.mm": "12c89da1a0cf96fe1ec26fcecc933ccf0a3fffcd84b4be3d8c8c00f9edbdbea8",
+      "chrome/browser/shaar/windows_tabs/shaar_page_view_host.mm": "c8dc33d17b23e0194de85c6a325bfcba7fd6ceb47344bdaf321e035f2a01231a",
       "chrome/browser/shaar/windows_tabs/shaar_page_view_host_unittest.mm": "4d144537e7b74eebf31e0f2f55991d98f175dcfb132770ee95cf8877c9fe76e6",
       "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h": "8bbb620121551a046f1e495a80f65916b88cd97f6847419d8e1d592d2374df65",
-      "chrome/browser/shaar/windows_tabs/shaar_page_visibility.mm": "6b599f822a7c9789ef8ade2a373f36d2d64220fe4b8079f7b91a009255452f53",
-      "chrome/browser/shaar/windows_tabs/shaar_page_visibility_unittest.mm": "db1104fb889611b1dbcd2e8d302c23b5f767a4c5d88447ca0d7c11b993f28fe5",
+      "chrome/browser/shaar/windows_tabs/shaar_page_visibility.mm": "65277550f4cc390ea2d0fb7f8029ea5590d9a52dac6fe207bcde7028145dc788",
+      "chrome/browser/shaar/windows_tabs/shaar_page_visibility_unittest.mm": "b297938940cbccbc8aecc59e2b8bc155a3fc4c92975cc5647a8ca629571a0e28",
       "chrome/browser/shaar/windows_tabs/shaar_source_page_unittest.cc": "70e41c98df843943d6db1a81a76994156609aefc6c2883540e9b0cab960ea670",
       "chrome/browser/shaar/windows_tabs/shaar_split_fullscreen_unittest.cc": "de02745680f54cb01342e970ca78d5fe85dc4acdd5c64fdecaebf21b555f14de",
       "chrome/browser/shaar/windows_tabs/shaar_visibility_probe_window.h": "5a72cebcb9110cf56a6ff80a8bfbd89019b40831b5f483dd4026ea8d24c9b5ae",

@@ -40,9 +40,11 @@ extension DeletedProfileFilesTests {
 
   @Test func clearHistoryReachesPagesThatWereOpenInAnOlderCopy() async throws {
     let store = try store
+    let firstCapture = Date(timeIntervalSinceNow: -10)
+    let secondCapture = firstCapture.addingTimeInterval(WorkspaceFile.repeatBackupInterval + 1)
     let staying = try open(Self.openPage, in: store)
     let closed = try open(Self.closedPage, in: store)
-    manager.capturePreCloseBackup()
+    manager.capturePreCloseBackup(now: firstCapture)
     store.nativeTabClosed(closed)
     #expect(store.reopenLastClosedTab())
     let reopened = try #require(store.session.selectedSpace.selectedTabID)
@@ -50,7 +52,7 @@ extension DeletedProfileFilesTests {
     store.nativeTabClosed(reopened)
     let left = try open(Self.closedPage, in: store)
     _ = try open(Self.openPage, in: store)
-    manager.capturePreCloseBackup()
+    manager.capturePreCloseBackup(now: secondCapture)
     store.session.updateTab(left, url: Self.ownAddress, title: "")
     store.save()
     try await waitForWrites()
@@ -220,7 +222,11 @@ extension DeletedProfileFilesTests {
     }
     try Data(Self.closedPage.utf8).write(
       to: file.backupsDirectoryURL.appending(path: ".\(written).\(UUID()).tmp"))
-    #expect(try files(with: Self.closedPage).count == 6)
+    try FileManager.default.createDirectory(
+      at: file.protectedBackupsDirectoryURL, withIntermediateDirectories: true)
+    try Data(Self.closedPage.utf8).write(
+      to: file.protectedBackupsDirectoryURL.appending(path: ".\(written).\(UUID()).tmp"))
+    #expect(try files(with: Self.closedPage).count == 7)
 
     if deletingTheProfile {
       try await delete(movingSpaces: false)
@@ -259,5 +265,97 @@ extension DeletedProfileFilesTests {
       #expect(launched.previousSessionBackup == nil)
       try expectNoFile(with: Self.closedPage)
     }
+  }
+
+  /// Triggers a sharp drop (>= 5 ordinary tabs) so the pre-drop snapshot is copied into
+  /// `workspace-backups-protected` alongside the rolling backups.
+  private func createProtectedBackupWithClosedPages(
+    includeOtherProfile: Bool = false
+  ) async throws -> (staying: UUID, otherTab: UUID?) {
+    let store = try store
+    let staying = try open(Self.openPage, in: store)
+    var closedIDs: [UUID] = []
+    for _ in 0..<WorkspaceFile.sharpDropMinTabs {
+      closedIDs.append(try open(Self.closedAddress, in: store))
+    }
+    var otherTab: UUID?
+    if includeOtherProfile {
+      store.cycleSpace(by: 1)
+      otherTab = try open(Self.otherPage, in: store)
+      store.cycleSpace(by: 1)
+    }
+    try await waitForWrites()
+    let beforeDrop = Date().addingTimeInterval(1)
+    manager.capturePreCloseBackup(now: beforeDrop)
+    try await waitForWrites()
+    for id in closedIDs {
+      store.nativeTabClosed(id)
+    }
+    manager.capturePreCloseBackup(now: beforeDrop.addingTimeInterval(2))
+    try await waitForWrites()
+    #expect(!file.listProtectedBackups().isEmpty)
+    #expect(
+      try files(with: Self.closedPage).contains { $0.hasPrefix("workspace-backups-protected/") })
+    return (staying, otherTab)
+  }
+
+  @Test(arguments: [
+    nil,
+    HistoryDeletion.page(closedAddress.absoluteString),
+    HistoryDeletion.website(closedPage),
+    HistoryDeletion.day(Date(timeIntervalSinceNow: -60)..<Date.distantFuture),
+  ])
+  func clearHistoryScrubsProtectedBackups(_ deletion: HistoryDeletion?) async throws {
+    let (staying, _) = try await createProtectedBackupWithClosedPages()
+
+    if let deletion {
+      try await manager.forget(deletion, ofProfile: deleted)
+    } else {
+      try await manager.clearClosedTabs(ofProfile: deleted)
+    }
+
+    try expectNoFile(with: Self.closedPage)
+    let protected = file.listProtectedBackups()
+    #expect(!protected.isEmpty)
+    for backup in protected {
+      let saved = try file.loadBackup(at: backup.url)
+      #expect(saved.windows[0].tabsOfItsOwn.map(\.id) == [staying])
+    }
+    #expect(manager.previousSessionBackup == nil)
+  }
+
+  @Test func deleteProfileScrubsProtectedBackups() async throws {
+    let (_, otherTab) = try await createProtectedBackupWithClosedPages(includeOtherProfile: true)
+    let keptOther = try #require(otherTab)
+
+    try await delete(movingSpaces: false)
+
+    try expectNoFile(with: Self.closedPage)
+    try expectNoFile(with: deleted.uuidString)
+    let protected = file.listProtectedBackups()
+    #expect(!protected.isEmpty)
+    for backup in protected {
+      let saved = try file.loadBackup(at: backup.url)
+      #expect(saved.catalog.profiles.map(\.id) == [other])
+      #expect(saved.windows[0].tabsOfItsOwn.contains { $0.id == keptOther })
+    }
+  }
+
+  @Test func clearHistorySaysWhenAProtectedBackupStays() async throws {
+    _ = try await createProtectedBackupWithClosedPages()
+    let protectedDir = file.protectedBackupsDirectoryURL
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o500], ofItemAtPath: protectedDir.path)
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o700], ofItemAtPath: protectedDir.path)
+    }
+
+    await #expect(throws: SavedCopiesError.self) {
+      try await manager.clearClosedTabs(ofProfile: deleted)
+    }
+    let remaining = try files(with: Self.closedPage)
+    #expect(!remaining.isEmpty)
+    #expect(remaining.allSatisfy { $0.hasPrefix("workspace-backups-protected/") })
   }
 }

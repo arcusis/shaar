@@ -330,17 +330,89 @@ final class PictureInPictureControlsTests: XCTestCase {
     controls.attach(to: video, tabID: tab, video: nil)
     video.behaviors.removeAll()
     video.openedOnAnotherSpace = true
+    video.onOrderFront = { video.openedOnAnotherSpace = false }
     center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-    let placed = await eventually(within: .seconds(3)) { video.timesOrderedFront == 1 }
+    let placed = await eventually(within: .seconds(3)) {
+      video.timesOrderedFront == 1
+        && video.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary])
+        && !video.collectionBehavior.contains(.moveToActiveSpace)
+    }
     XCTAssertTrue(placed)
-    XCTAssertTrue(video.behaviors.contains { !$0.contains(.fullScreenAuxiliary) })
-    XCTAssertTrue(
-      video.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]))
+    XCTAssertTrue(video.behaviorsAtOrderFront.contains { $0.contains(.moveToActiveSpace) })
     XCTAssertEqual(video.independentAtBehaviorChange, true)
+    video.openedOnAnotherSpace = true
     center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
     controls.detach()
-    try await Task.sleep(for: .milliseconds(750))
+    try await Task.sleep(for: .milliseconds(500))
     XCTAssertEqual(video.timesOrderedFront, 1)
+  }
+
+  func testOffSpaceVideoUsesMoveToActiveSpaceAndRestoresAllSpacesAsynchronously() async throws {
+    let video = ChromiumVideoWindow()
+    defer { video.close() }
+    video.openedOnAnotherSpace = true
+    let controls = PictureInPictureControls()
+    defer { controls.detach() }
+    controls.attach(to: video, tabID: UUID(), video: nil)
+
+    let panel = try XCTUnwrap(controls.panel)
+    XCTAssertEqual(video.timesOrderedFront, 1)
+    let atOrderFront = try XCTUnwrap(video.behaviorsAtOrderFront.first)
+    XCTAssertTrue(
+      atOrderFront.contains(.moveToActiveSpace),
+      "off-Space orderFrontRegardless must set MoveToActiveSpace so WindowServer moves the window")
+    XCTAssertTrue(atOrderFront.contains(.fullScreenAuxiliary))
+    XCTAssertFalse(
+      atOrderFront.contains(.canJoinAllSpaces),
+      "MoveToActiveSpace is incompatible with CanJoinAllSpaces while ordering front")
+
+    let restored = await eventually(within: .seconds(1)) {
+      video.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary])
+        && !video.collectionBehavior.contains(.moveToActiveSpace)
+        && panel.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary])
+        && !panel.collectionBehavior.contains(.moveToActiveSpace)
+    }
+    XCTAssertTrue(restored, "both video and controls panel must asynchronously restore CanJoinAllSpaces")
+  }
+
+  func testPlacementCheckRetriesAcrossCheckpointsAndStopsOnceOnActiveSpace() async throws {
+    let video = ChromiumVideoWindow()
+    defer { video.close() }
+    let center = NotificationCenter()
+    let controls = PictureInPictureControls(workspaceCenter: center)
+    defer { controls.detach() }
+    controls.attach(to: video, tabID: UUID(), video: nil)
+
+    video.openedOnAnotherSpace = true
+    video.onOrderFront = {
+      if video.timesOrderedFront >= 2 { video.openedOnAnotherSpace = false }
+    }
+    center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+
+    let recovered = await eventually(within: .seconds(2)) {
+      video.timesOrderedFront == 2 && !video.openedOnAnotherSpace
+    }
+    XCTAssertTrue(recovered, "placement check must retry across checkpoints until on active Space")
+    try await Task.sleep(for: .milliseconds(500))
+    XCTAssertEqual(video.timesOrderedFront, 2, "must stop retrying once on active Space")
+  }
+
+  func testOcclusionChangeWhileOffActiveSpaceTriggersPlacementRecovery() async throws {
+    let video = ChromiumVideoWindow()
+    defer { video.close() }
+    let controls = PictureInPictureControls()
+    defer { controls.detach() }
+    controls.attach(to: video, tabID: UUID(), video: nil)
+    try await Task.sleep(for: .milliseconds(250))
+    XCTAssertEqual(video.timesOrderedFront, 0)
+
+    video.openedOnAnotherSpace = true
+    video.onOrderFront = { video.openedOnAnotherSpace = false }
+    NotificationCenter.default.post(
+      name: NSWindow.didChangeOcclusionStateNotification, object: video)
+
+    let recovered = await eventually(within: .seconds(1)) { video.timesOrderedFront == 1 }
+    XCTAssertTrue(recovered, "occlusion state change while off-Space must schedule recovery")
   }
 
   func testWindowsOfOtherClassesKeepTheirBehavior() {
@@ -506,7 +578,14 @@ private final class ChromiumVideoWindow: NSWindow {
     }
   }
 
+  private(set) var behaviorsAtOrderFront: [NSWindow.CollectionBehavior] = []
+  var onOrderFront: (() -> Void)?
+
   override var isVisible: Bool { openedOnAnotherSpace }
   override var isOnActiveSpace: Bool { !openedOnAnotherSpace }
-  override func orderFrontRegardless() { timesOrderedFront += 1 }
+  override func orderFrontRegardless() {
+    timesOrderedFront += 1
+    behaviorsAtOrderFront.append(collectionBehavior)
+    onOrderFront?()
+  }
 }

@@ -97,6 +97,117 @@ struct SettingsWindowTests {
     let editor = try #require(window.firstResponder as? NSTextView)
     #expect(editor.isFieldEditor)
   }
+
+  private func sidebarTable(in host: NSView) -> NSTableView? {
+    if let table = host as? NSTableView { return table }
+    return host.subviews.lazy.compactMap(sidebarTable(in:)).first
+  }
+
+  private func sendArrow(_ key: Int, keyCode: UInt16, to window: NSWindow) throws {
+    let scalar = try #require(UnicodeScalar(key))
+    let chars = String(scalar)
+    let event = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: chars,
+        charactersIgnoringModifiers: chars, isARepeat: false, keyCode: keyCode))
+    window.sendEvent(event)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+  }
+
+  @Test func selectingASidebarRowFocusesTheListForArrowKeys() throws {
+    let controller = try controller()
+    controller.show()
+    defer { controller.close() }
+    let window = try #require(controller.window)
+    let host = try #require(window.contentView)
+    host.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    let table = try #require(sidebarTable(in: host))
+
+    window.makeFirstResponder(nil)
+    table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+
+    #expect(controller.state.navigation.section == .appearance)
+    #expect(window.firstResponder === table)
+
+    try sendArrow(NSDownArrowFunctionKey, keyCode: 125, to: window)
+    #expect(controller.state.navigation.section == .profiles)
+
+    try sendArrow(NSUpArrowFunctionKey, keyCode: 126, to: window)
+    #expect(controller.state.navigation.section == .appearance)
+  }
+
+  private func focusBridge(in host: NSView) -> SidebarListFocusView? {
+    if let bridge = host as? SidebarListFocusView { return bridge }
+    return host.subviews.lazy.compactMap(focusBridge(in:)).first
+  }
+
+  @Test func clickingAnAlreadySelectedSidebarRowRestoresKeyboardFocus() throws {
+    let controller = try controller()
+    controller.show()
+    defer { controller.close() }
+    let window = try #require(controller.window)
+    let host = try #require(window.contentView)
+    host.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    let table = try #require(sidebarTable(in: host))
+    let bridge = try #require(focusBridge(in: host))
+
+    window.makeFirstResponder(nil)
+    #expect(window.firstResponder === window)
+
+    let selectedRowRect = table.rect(ofRow: table.selectedRow)
+    let clickPoint = table.convert(
+      NSPoint(x: selectedRowRect.midX, y: selectedRowRect.midY), to: nil)
+    bridge.handleSidebarClick(at: clickPoint)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+
+    #expect(window.firstResponder === table)
+    try sendArrow(NSDownArrowFunctionKey, keyCode: 125, to: window)
+    #expect(controller.state.navigation.section == .appearance)
+  }
+
+  @Test func searchingKeepsFocusInSearchFieldUntilAResultIsSelected() throws {
+    let controller = try controller()
+    controller.show()
+    defer { controller.close() }
+    let window = try #require(controller.window)
+    let host = try #require(window.contentView)
+    host.layoutSubtreeIfNeeded()
+
+    let cmdF = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: "f",
+        charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+    #expect(window.performKeyEquivalent(with: cmdF))
+    for _ in 0..<10 where !(window.firstResponder is NSTextView) {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+    #expect(window.firstResponder is NSTextView)
+
+    controller.state.navigation.query = "profile"
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    host.layoutSubtreeIfNeeded()
+    #expect(
+      window.firstResponder is NSTextView,
+      "Typing a search query keeps focus in the search field")
+
+    let searchTable = try #require(sidebarTable(in: host))
+    #expect(searchTable.numberOfRows >= 2)
+    window.makeFirstResponder(nil)
+    searchTable.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+
+    let firstDestination = controller.state.navigation.destination?.row
+    #expect(firstDestination != nil)
+    #expect(window.firstResponder === searchTable)
+
+    try sendArrow(NSDownArrowFunctionKey, keyCode: 125, to: window)
+    #expect(controller.state.navigation.destination?.row != firstDestination)
+  }
 }
 
 @Suite(.serialized, .keyboardTurn) @MainActor

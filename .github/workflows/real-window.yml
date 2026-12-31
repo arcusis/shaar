@@ -66,7 +66,15 @@ on:
         type: string
         default: ''
       a1_disable_features:
-        description: Temporary Engine 83 A1 diagnostic switch (empty, all, or comma-separated feature names)
+        description: Temporary Engine 8301 A1 diagnostic switch (comma-separated features to disable)
+        type: string
+        default: ''
+      a1_trace_categories:
+        description: Temporary Engine 8301 startup trace categories
+        type: string
+        default: ''
+      a1_trace_duration:
+        description: Temporary Engine 8301 startup trace duration in seconds
         type: string
         default: ''
   # The nightly run. It gives what it needs; every other input is empty then.
@@ -162,7 +170,9 @@ jobs:
           SCENARIOS: ${{ matrix.shard.scenarios }}
           RELEASE: ${{ inputs.release }}
           UPDATE_FROM: ${{ inputs.update_from }}
-          A1_DISABLE_CR159_FEATURES: ${{ inputs.a1_disable_features }}
+          A1_DISABLE_FEATURES: ${{ inputs.a1_disable_features }}
+          A1_TRACE_CATEGORIES: ${{ inputs.a1_trace_categories }}
+          A1_TRACE_DURATION: ${{ inputs.a1_trace_duration }}
         # exec: a request to stop goes to this process only, and the report should say which scenario was cut off.
         run: exec python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE" --runner "${{ needs.select.outputs.runner }}"
       - name: Withhold raw memory dumps

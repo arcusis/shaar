@@ -82,11 +82,16 @@ class Browser:
             settings["SUEnableAutomaticChecks"] = "NO"
         for name, value in settings.items():
             subprocess.run(["defaults", "write", self.info["CFBundleIdentifier"], name, "-bool", value], check=True)
-        if a1_features := os.environ.get("A1_DISABLE_CR159_FEATURES", "").strip():
-            subprocess.run(
-                ["defaults", "write", self.info["CFBundleIdentifier"], "A1DisableCr159Features", "-string", a1_features],
-                check=True,
-            )
+        for env_key, pref_key in (
+            ("A1_DISABLE_FEATURES", "A1DisableFeatures"),
+            ("A1_TRACE_CATEGORIES", "A1TraceCategories"),
+            ("A1_TRACE_DURATION", "A1TraceDuration"),
+        ):
+            if val := os.environ.get(env_key, "").strip():
+                subprocess.run(
+                    ["defaults", "write", self.info["CFBundleIdentifier"], pref_key, "-string", val],
+                    check=True,
+                )
 
     def knows_setting(self, name: str) -> bool:
         """Whether this build has the hidden setting. An older one ignores it without a word."""
@@ -105,8 +110,25 @@ class Browser:
         if self.stderr_log is not None:
             self.stderr_log.parent.mkdir(parents=True, exist_ok=True)
             command = ["open", "--stderr", self.stderr_log, "-a", self.app]
-        if a1_features := os.environ.get("A1_DISABLE_CR159_FEATURES", "").strip():
-            command.extend(["--args", f"--a1-disable-cr159-features={a1_features}"])
+        extra_args: list[str] = []
+        if val := os.environ.get("A1_DISABLE_FEATURES", "").strip():
+            extra_args.append(f"--a1-disable-features={val}")
+        if cats := os.environ.get("A1_TRACE_CATEGORIES", "").strip():
+            self._a1_trace_index = getattr(self, "_a1_trace_index", 0) + 1
+            trace_dir = Path.cwd() / "build/real-window/traces"
+            trace_dir.mkdir(parents=True, exist_ok=True)
+            trace_file = str(trace_dir / f"a1-startup-trace-{self._a1_trace_index:02d}.json")
+            subprocess.run(
+                ["defaults", "write", self.info["CFBundleIdentifier"], "A1TraceFile", "-string", trace_file],
+                check=True,
+            )
+            extra_args.append(f"--a1-trace-categories={cats}")
+            extra_args.append(f"--a1-trace-file={trace_file}")
+            if dur := os.environ.get("A1_TRACE_DURATION", "").strip():
+                extra_args.append(f"--a1-trace-duration={dur}")
+        if extra_args:
+            command.append("--args")
+            command.extend(extra_args)
         subprocess.run(command, check=True)
 
     def launch(self, start: Callable[[], object] | None = None) -> None:

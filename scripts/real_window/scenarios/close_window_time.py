@@ -106,7 +106,44 @@ def closing_time(case: Case) -> dict:
     screen, or None for a window that is still there after 60 seconds."""
     window = case.browser.window()["id"]
     case.desktop.before_key()
+    sampler = None
+    sample_path = "/tmp/a4-orderout-sample.txt"
+    if case.name == "300 open pages":
+        sampler = subprocess.Popen(
+            ["/usr/bin/sample", str(case.browser.pid), "2", "1", "-file", sample_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        time.sleep(0.05)
     timing = case.desktop.call("time-window-close", window, KEYS["w"], "cmd+shift", timeout=65)
+    if sampler is not None:
+        try:
+            sampler.wait(timeout=10)
+            text = open(sample_path, encoding="utf-8", errors="replace").read()
+            case.save("orderout-sample.txt", text)
+            lines = text.splitlines()
+            print("=== A4 SAMPLE BEGIN ===", flush=True)
+            in_main = False
+            printed = 0
+            for line in lines:
+                if "Thread_" in line and ("main" in line.lower() or "com.apple.main-thread" in line):
+                    in_main = True
+                elif in_main and line.startswith("    Thread_"):
+                    break
+                if in_main and printed < 160:
+                    print(line, flush=True)
+                    printed += 1
+            print("=== A4 SAMPLE TOP ===", flush=True)
+            in_top = False
+            top_printed = 0
+            for line in lines:
+                if line.startswith("Total number in stack"):
+                    in_top = True
+                if in_top and top_printed < 40:
+                    print(line, flush=True)
+                    top_printed += 1
+            print("=== A4 SAMPLE END ===", flush=True)
+        except Exception as err:
+            print(f"A4 SAMPLE ERROR: {err}", flush=True)
     started, closed = timing["started"], timing["window"]
     wait_until(lambda: not open_pages(case.site), 15, 0.2)  # They can end after their window is gone.
     ends = [round((when - started) * 1000) for when in case.site.latest("pagehide", since=started).values()]

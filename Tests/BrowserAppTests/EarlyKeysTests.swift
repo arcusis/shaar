@@ -14,22 +14,124 @@ import Testing
 /// Keys typed right after Command-T, before the field has the keyboard, go to the field.
 @Suite(.serialized, .keyboardTurn, .timeLimit(.minutes(1))) @MainActor
 struct EarlyKeysTests {
-  @Test func typingAfterASecondLossReachesTheCommandField() async throws {
+  @Test(arguments: [1, 2])
+  func typingDuringFocusRecoveryReachesTheCommandField(losses: Int) async throws {
     let fixture = try EarlyKeysFixture()
     defer { fixture.cleanUp() }
     try fixture.press("t", .command)
     _ = try await fixture.field(CommandPanel.searchPrompt)
-    try await Task.sleep(for: .milliseconds(100))
     let window = try #require(fixture.window as? EarlyKeysWindow)
-    window.dropNextRestore = true
+    fixture.store.earlyKeys.deliver { fixture.store.keyboardHolder }
+    window.losses = losses
+    window.onLoss = { try fixture.type("x") }
+    defer { window.onLoss = nil }
     _ = window.makeFirstResponder(nil)
-    for _ in 0..<100 where window.dropNextRestore {
-      try await Task.sleep(for: .milliseconds(1))
-    }
-    try #require(!window.dropNextRestore)
-    try await Task.sleep(for: .milliseconds(4))
-    try fixture.type("x")
     #expect(await fixture.eventually { fixture.store.commandQuery == "x" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test(arguments: [false, true], [false, true])
+  func findYieldsToThePageImmediately(isPrivate: Bool, tab: Bool) async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    if isPrivate { try fixture.openPrivateWindow() }
+    fixture.store.showPageFind()
+    let editor = try await fixture.field(PanelsL10n.string("Find in page"))
+    let field = try #require(editor.delegate as? NSTextField)
+    fixture.store.earlyKeys.deliver { fixture.store.keyboardHolder }
+    field.nextKeyView = fixture.page
+    _ = fixture.window.makeFirstResponder(nil)
+    try fixture.type("a")
+    if tab {
+      fixture.window.selectKeyView(following: field)
+    } else {
+      _ = fixture.window.makeFirstResponder(fixture.page)
+    }
+    try #require(fixture.window.firstResponder === fixture.page)
+    try fixture.type("bc")
+    #expect(fixture.page.keys == ["down a", "up a", "down b", "up b", "down c", "up c"])
+    #expect(fixture.store.pageFind?.query == "")
+  }
+
+  @Test(arguments: [false, true])
+  func escapeDuringRecoveryClosesTheFieldImmediately(find: Bool) async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    if find {
+      fixture.store.showPageFind()
+      _ = try await fixture.field(PanelsL10n.string("Find in page"))
+    } else {
+      try fixture.press("t", .command)
+      _ = try await fixture.field(CommandPanel.searchPrompt)
+    }
+    fixture.store.earlyKeys.deliver { fixture.store.keyboardHolder }
+    _ = fixture.window.makeFirstResponder(nil)
+    try fixture.type("a")
+    try fixture.press("\u{1B}", code: 53)
+    #expect(!fixture.store.commandIsOpen && fixture.store.pageFind == nil)
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test(arguments: [false, true])
+  func aClickBeforeTheFieldSettlesLetsThePageType(find: Bool) async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    if find {
+      fixture.store.showPageFind()
+      _ = try await fixture.field(PanelsL10n.string("Find in page"))
+    } else {
+      try fixture.press("t", .command)
+      _ = try await fixture.field(CommandPanel.searchPrompt)
+    }
+    // Recreate the pending first delivery even if the editor already settled.
+    fixture.store.earlyKeys.start(for: fixture.store.keyboardHolder)
+    try fixture.type("x")
+    try #require(fixture.window.makeFirstResponder(fixture.page))
+    try fixture.type("abc")
+    #expect(fixture.page.keys == ["down a", "up a", "down b", "up b", "down c", "up c"])
+  }
+
+  @Test func aTransientResponderDoesNotEndFocusRecovery() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    let editor = try await fixture.field(CommandPanel.searchPrompt)
+    let field = try #require(editor.delegate as? NSTextField)
+    try #require(fixture.window.makeFirstResponder(fixture.page))
+    try #require(fixture.window.makeFirstResponder(field))
+    await Task.yield()
+    _ = fixture.window.makeFirstResponder(nil)
+    #expect(await fixture.eventually { fixture.window.firstResponder === field.currentEditor() })
+  }
+
+  @Test func recoveryReplaysShortcutsOnceInOrder() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    _ = try await fixture.field(CommandPanel.searchPrompt)
+    let keys = fixture.store.earlyKeys
+    keys.deliver { fixture.store.keyboardHolder }
+    var replay: [UInt16] = []
+    keys.send = { replay.append($0.keyCode) }
+    _ = fixture.window.makeFirstResponder(nil)
+    try fixture.press("t", .command, code: 17)
+    try fixture.press("w", .command, code: 13)
+    #expect(replay.isEmpty)
+    #expect(await fixture.eventually { replay == [17, 13] })
+    keys.deliver { fixture.store.keyboardHolder }
+    #expect(replay == [17, 13])
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test func findKeepsTypingDuringFocusRecovery() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    fixture.store.showPageFind()
+    _ = try await fixture.field(PanelsL10n.string("Find in page"))
+    fixture.store.earlyKeys.deliver { fixture.store.keyboardHolder }
+    _ = fixture.window.makeFirstResponder(nil)
+    try fixture.type("xy")
+    #expect(await fixture.eventually { fixture.store.pageFind?.query == "xy" })
     #expect(fixture.page.keys.isEmpty)
   }
 
@@ -475,7 +577,35 @@ struct EarlyKeysTests {
     #expect(fixture.page.keys.contains("down b"))
   }
 
-  @Test func theKeepingEndsWhenNoFieldTakesTheKeyboard() async throws {
+  @Test func slowFieldStillReceivesItsKeys() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    try fixture.type("x")
+    let keys = fixture.store.earlyKeys
+    for _ in 0..<25 { keys.advanceLimit() }
+    #expect(await fixture.eventually { fixture.store.commandQuery == "x" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test func deliveryWaitsForTheSameWindowToBecomeKeyAgain() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    _ = try await fixture.field(CommandPanel.searchPrompt)
+    let keys = fixture.store.earlyKeys
+    keys.start(for: .commandPanel)
+    try fixture.type("x")
+    fixture.giveKeyboard(to: nil)
+    keys.deliver { fixture.store.keyboardHolder }
+    #expect(fixture.store.commandQuery.isEmpty)
+    fixture.giveKeyboard(to: fixture.window)
+    NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: fixture.window)
+    #expect(await fixture.eventually { fixture.store.commandQuery == "x" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
+  @Test func theKeepingEndsWhenNoFieldTakesTheKeyboard() throws {
     let keys = EarlyKeys()
     let sent = Counter()
     keys.send = { _ in sent.count += 1 }
@@ -487,9 +617,12 @@ struct EarlyKeysTests {
     #expect(!keys.keep(key, holder: .commandPanel))
     keys.start(for: .commandPanel)
     #expect(keys.keep(key, holder: .commandPanel))
-    #expect(await eventually { !keys.keep(key, holder: .commandPanel) })
+    // A field that never appears must release the keyboard after ten responsive seconds.
+    for _ in 0..<99 { keys.advanceLimit() }
+    #expect(keys.keep(key, holder: .commandPanel))
+    keys.advanceLimit()
+    #expect(!keys.keep(key, holder: .commandPanel))
     keys.deliver { .commandPanel }
-    try await Task.sleep(for: .milliseconds(50))
     #expect(sent.count == 0)
   }
 }
@@ -765,18 +898,25 @@ private final class EarlyKeysFixture {
 private final class EarlyKeysPage: NSView {
   var keys: [String] = []
   override var acceptsFirstResponder: Bool { true }
+  override var canBecomeKeyView: Bool { true }
   override func keyDown(with event: NSEvent) { keys.append("down \(event.characters ?? "")") }
   override func keyUp(with event: NSEvent) { keys.append("up \(event.characters ?? "")") }
 }
 
 private final class EarlyKeysWindow: NSWindow {
-  var dropNextRestore = false
+  var losses = 0
+  var onLoss: (() throws -> Void)?
 
   override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
     let accepted = super.makeFirstResponder(responder)
-    if accepted, responder is NSTextField, dropNextRestore {
-      dropNextRestore = false
+    if accepted, responder is NSTextField, losses > 0 {
+      losses -= 1
       _ = super.makeFirstResponder(nil)
+      if losses == 0 {
+        let action = onLoss
+        onLoss = nil
+        do { try action?() } catch { Issue.record(error) }
+      }
     }
     return accepted
   }

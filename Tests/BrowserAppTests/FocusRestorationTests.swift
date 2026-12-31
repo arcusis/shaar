@@ -80,7 +80,7 @@ private final class RestoreWindow: NSWindow {
   func requestFocus() {
     coordinator.configure(
       focusRequest: UUID(), identifier: "search", label: "Search", canFocus: { true },
-      expectedText: nil, selection: nil, onFocused: nil, onSettled: nil, view: anchor)
+      expectedText: nil, selection: nil, onFocused: nil, onFieldFocus: nil, view: anchor)
   }
 
   func start() async throws {

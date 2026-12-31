@@ -26,15 +26,34 @@ final class EarlyKeys {
   /// The window that had the keyboard at the shortcut. The page can have left it while keys still name it.
   private weak var pageWindow: NSWindow?
   private var keys: [NSEvent] = []
+  private(set) var recoveringFocus = false
+  private var remainingTicks = 0
   private var limit: Task<Void, Never>?
 
   private var waitsForFullscreenEnd: Bool { wait == .fullscreenEnd }
+
+  enum FieldFocus { case lost, ready, transferred, abandoned }
+
+  func focusChanged(_ focus: FieldFocus, holder: () -> KeyboardHolder) {
+    switch focus {
+    case .lost:
+      let field = holder()
+      guard field == .commandPanel || field == .findField else { return }
+      guard wait == nil else { return }
+      start(for: field)
+      recoveringFocus = true
+    case .transferred:
+      if recoveringFocus { deliver(holder: holder) } else { fieldClosed() }
+    case .ready: deliver(holder: holder)
+    case .abandoned: fieldClosed()
+    }
+  }
 
   func start(for field: KeyboardHolder, preservingPendingKeys: Bool = false) {
     if preservingPendingKeys, wait == .field(field) { return }
     if !waitsForFullscreenEnd { stop() }
     wait = .field(field)
-    startLimit(seconds: 2)
+    startLimit(seconds: 10)
   }
 
   /// WebKit alone may take four seconds to end its fullscreen.
@@ -66,6 +85,7 @@ final class EarlyKeys {
   func stop() {
     limit?.cancel()
     limit = nil
+    recoveringFocus = false
     wait = nil
     browserWindow = nil
     pageWindow = nil
@@ -74,13 +94,21 @@ final class EarlyKeys {
 
   private func startLimit(seconds: Int) {
     limit?.cancel()
+    remainingTicks = seconds * 10
     limit = Task { [weak self] in
       // Time in which the app answers. A longer pause of the main thread counts once.
-      for _ in 0..<(seconds * 10) {
+      while !Task.isCancelled {
         do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+        guard let self else { return }
+        self.advanceLimit()
       }
-      self?.stop()
     }
+  }
+
+  func advanceLimit() {
+    guard remainingTicks > 0 else { return }
+    remainingTicks -= 1
+    if remainingTicks == 0 { stop() }
   }
 
   /// True if the key waits for the field, so nothing else may get it. `holder` is who may have the
@@ -96,7 +124,10 @@ final class EarlyKeys {
       return false
     }
     // The release of a key that the page saw going down still belongs to the page.
-    if key.type == .keyUp { return keys.contains { $0.keyCode == key.keyCode } }
+    if key.type == .keyUp {
+      guard keys.contains(where: { $0.keyCode == key.keyCode }) else { return false }
+      if !recoveringFocus { return true }
+    }
     keys.append(key)
     return true
   }
@@ -106,6 +137,8 @@ final class EarlyKeys {
   /// panel again, and it keeps the keys after it once more.
   func deliver(holder: () -> KeyboardHolder) {
     guard case .field(let field) = wait else { return }
+    // The field can settle while another window is key. Its anchor retries on activation.
+    if let window = browserWindow ?? keys.first?.window, !window.isKeyWindow { return }
     let (waiting, browserWindow) = (keys, browserWindow)
     stop()
     for key in waiting {

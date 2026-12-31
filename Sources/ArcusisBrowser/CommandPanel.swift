@@ -121,10 +121,10 @@ struct CommandPanel: View {
             onFocused: {
               if focusedFilter != nil { focusedFilter = nil }
             },
-            onSettled: { [store, request = store.commandFocusRequest] in
+            onFieldFocus: { [store, request = store.commandFocusRequest] focus in
               // Command-T in an open panel asks again. The new keys wait for an empty field.
               guard request == store.commandFocusRequest else { return }
-              store.earlyKeys.deliver { store.keyboardHolder }
+              store.earlyKeys.focusChanged(focus) { store.keyboardHolder }
             }
           )
         )

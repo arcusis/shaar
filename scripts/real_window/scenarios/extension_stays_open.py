@@ -58,6 +58,7 @@ def write_vault_extension(root: Path) -> Path:
         f"<h3>{VAULT_NAME}</h3>"
         "<input id='note' aria-label='Vault note' type='text' style='width:220px' />"
         "<button id='fill' type='button'>Fill active tab</button>"
+        "<button id='activate-other' type='button'>Activate other window tab</button>"
         "<div id='status'>ready</div>"
         "<script src='popup.js'></script></body></html>",
         encoding="utf-8",
@@ -80,6 +81,19 @@ def write_vault_extension(root: Path) -> Path:
         "      args: [value],\n"
         "    });\n"
         "    status.textContent = 'filled:' + tab.id;\n"
+        "  } catch (err) {\n"
+        "    status.textContent = 'error:' + err.message;\n"
+        "  }\n"
+        "});\n"
+        "document.getElementById('activate-other').addEventListener('click', async () => {\n"
+        "  const status = document.getElementById('status');\n"
+        "  try {\n"
+        "    const current = await chrome.windows.getCurrent();\n"
+        "    const all = await chrome.tabs.query({});\n"
+        "    const target = all.find(t => t.windowId !== current.id && (t.url || '').includes('name=win2-target'));\n"
+        "    if (!target || !target.id) { status.textContent = 'no-other-tab'; return; }\n"
+        "    await chrome.tabs.update(target.id, {active: true});\n"
+        "    status.textContent = 'activated:' + target.id;\n"
         "  } catch (err) {\n"
         "    status.textContent = 'error:' + err.message;\n"
         "  }\n"
@@ -251,6 +265,36 @@ def run_vault_checks(steps: Steps) -> None:
     time.sleep(0.4)
     steps.check("popup stays open after opening Command panel", popup_area(browser, VAULT_NAME) is not None)
     browser.desktop.key("escape")
+
+    # Open a second window with two tabs, return to window 1, switch tabs 3 times,
+    # then have the still-open popup activate the background tab in window 2.
+    before_windows = len(browser.ordinary_windows())
+    browser.desktop.key("n", "cmd")
+    if wait_until(lambda: len(browser.ordinary_windows()) > before_windows, 10):
+        browser.open("/darkened.html?name=win2-target", "win2-target")
+        browser.open("/darkened.html?name=win2-other", "win2-other")
+        browser.desktop.key("`", "cmd")
+        time.sleep(0.6)
+        for key in ("1", "2", "1"):
+            browser.desktop.key(key, "cmd")
+            time.sleep(0.4)
+        area = wait_until(lambda: popup_area(browser, VAULT_NAME), 5)
+        steps.check("popup stays open across 3 tab switches before cross-window activation",
+                    area is not None)
+        activate_btn = find_in_area(area, "AXButton", "Activate other window tab")
+        if activate_btn:
+            browser.desktop.click(*center(activate_btn["frame"]))
+        steps.check(
+            "popup activates tab in another window after 3 tab switches",
+            wait_until(lambda: "activated:" in area_text(popup_area(browser, VAULT_NAME)), 5),
+        )
+        steps.check("popup stays open and responsive after cross-window activation",
+                    popup_area(browser, VAULT_NAME) is not None)
+        browser.desktop.key("`", "cmd")
+        time.sleep(0.5)
+        browser.desktop.key("w", "cmd,shift")
+        wait_until(lambda: len(browser.ordinary_windows()) <= before_windows, 5)
+        time.sleep(0.4)
 
     # Switch back to tab A and close tab A -> popup stays open with its text on tab B.
     browser.desktop.key("1", "cmd")

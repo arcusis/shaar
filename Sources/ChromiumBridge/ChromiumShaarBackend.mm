@@ -1559,7 +1559,13 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     // accepting a different tab also invalidates stale host completions.
     if (ARCShouldIgnoreHostTabActivation(payload[@"source"], tabID,
                                          _shaarSelectedTabs[windowID])) return;
+    NSString *previousTabID = _shaarSelectedTabs[windowID];
     _shaarSelectedTabs[windowID] = tabID;
+    if (![previousTabID isEqualToString:tabID]) {
+      [self shaarReconcileExtensionPopupForWindowID:windowID
+                                      selectedTabID:tabID
+                                          profileID:profileID];
+    }
     if (self.onTabActivated)
       self.onTabActivated(tabID, profileID);
     return;

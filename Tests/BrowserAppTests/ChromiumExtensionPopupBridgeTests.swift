@@ -474,6 +474,95 @@ struct ChromiumExtensionPopupBridgeTests {
     fn(runtime, selector, extensionID as NSString, profileID as NSString)
   }
 
+  @Test func engineTabActivationRebindsPopupOnSameProfile() throws {
+    let runtime = try makeRuntime(
+      tabs: [
+        ("tab-a", "win-1", "alpha"),
+        ("tab-b", "win-1", "alpha"),
+      ],
+      selectedTabs: ["win-1": "tab-a"]
+    )
+    runtime.popupViews["popup-1"] = NSView()
+    try presentPopup(
+      runtime, popupID: "popup-1", extensionID: "ext-1", tabID: "tab-a", profileID: "alpha")
+
+    try sendTabActivated(runtime, tabID: "tab-b", windowID: "win-1", profileID: "alpha")
+
+    let owner = try popupOwner(runtime, popupID: "popup-1")
+    #expect(owner?["tabID"] as? String == "tab-b")
+    #expect(owner?["windowID"] as? String == "win-1")
+    #expect(owner?["profileID"] as? String == "alpha")
+    let closes = runtime.submitted.filter { $0.operation == SHAAR_OP_EXTENSION_POPUP_CLOSE }
+    #expect(closes.isEmpty)
+  }
+
+  @Test func engineTabActivationClosesPopupOnDifferentProfile() throws {
+    let runtime = try makeRuntime(
+      tabs: [
+        ("tab-a", "win-1", "alpha"),
+        ("tab-beta", "win-1", "beta"),
+      ],
+      selectedTabs: ["win-1": "tab-a"]
+    )
+    runtime.popupViews["popup-1"] = NSView()
+    try presentPopup(
+      runtime, popupID: "popup-1", extensionID: "ext-1", tabID: "tab-a", profileID: "alpha")
+
+    try sendTabActivated(runtime, tabID: "tab-beta", windowID: "win-1", profileID: "beta")
+
+    #expect(try popupOwner(runtime, popupID: "popup-1") == nil)
+    let closes = runtime.submitted.filter { $0.operation == SHAAR_OP_EXTENSION_POPUP_CLOSE }
+    #expect(closes.count == 1)
+    #expect(closes.first?.payload["popupId"] as? String == "popup-1")
+  }
+
+  private func sendTabActivated(
+    _ runtime: ARCShaarRuntime, tabID: String, windowID: String, profileID: String
+  ) throws {
+    let payloadObject: [String: Any] = [
+      "schemaVersion": 1, "kind": "activated", "source": "engine",
+    ]
+    let payload = try JSONSerialization.data(withJSONObject: payloadObject)
+    let selector = NSSelectorFromString("handleWindowAndTabEvent:kind:payload:tabID:profileID:")
+    let method = try #require(class_getInstanceMethod(ARCShaarRuntime.self, selector))
+    typealias Fn =
+      @convention(c) (
+        AnyObject, Selector, UnsafePointer<shaar_event>, NSString, NSDictionary, NSString, NSString
+      ) -> Void
+    let fn = unsafeBitCast(method_getImplementation(method), to: Fn.self)
+    let profile = Array(profileID.utf8)
+    let window = Array(windowID.utf8)
+    let tab = Array(tabID.utf8)
+    payload.withUnsafeBytes { rawBuffer in
+      let bytes = rawBuffer.bindMemory(to: CChar.self)
+      profile.withUnsafeBufferPointer { profileBytes in
+        window.withUnsafeBufferPointer { windowBytes in
+          tab.withUnsafeBufferPointer { tabBytes in
+            var event = shaar_event()
+            event.size = UInt32(MemoryLayout<shaar_event>.size)
+            event.kind = SHAAR_EVENT_TAB
+            event.profile_id = shaar_bytes(
+              data: profileBytes.baseAddress.map {
+                UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self)
+              }, size: profileBytes.count)
+            event.window_id = shaar_bytes(
+              data: windowBytes.baseAddress.map {
+                UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self)
+              }, size: windowBytes.count)
+            event.tab_id = shaar_bytes(
+              data: tabBytes.baseAddress.map {
+                UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self)
+              }, size: tabBytes.count)
+            event.payload_json = shaar_bytes(data: bytes.baseAddress, size: bytes.count)
+            fn(
+              runtime, selector, &event, "activated" as NSString, payloadObject as NSDictionary,
+              tabID as NSString, profileID as NSString)
+          }
+        }
+      }
+    }
+  }
+
   private func sendTabClosed(
     _ runtime: ARCShaarRuntime, tabID: String, windowID: String, profileID: String
   ) throws {

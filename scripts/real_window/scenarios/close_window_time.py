@@ -111,9 +111,14 @@ def closing_time(case: Case) -> dict:
     if case.name == "300 open pages":
         sampler = subprocess.Popen(
             ["/usr/bin/sample", str(case.browser.pid), "3", "1", "-file", sample_path],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
-        time.sleep(1.2)
+        # Wait until sample prints "Sampling process" so it is actively sampling during orderOut+flush.
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and sampler.stdout is not None:
+            line = sampler.stdout.readline()
+            if not line or "Sampling process" in line:
+                break
     timing = case.desktop.call("time-window-close", window, KEYS["w"], "cmd+shift", timeout=65)
     if sampler is not None:
         try:

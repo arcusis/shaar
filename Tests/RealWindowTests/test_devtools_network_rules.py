@@ -53,6 +53,7 @@ class FakeDevToolsState:
         self.menu_open = False
         self.editor_open = False
         self.editor_url = ""
+        self.scrolled_down = False
         self.pending_allow = False
         self.pending_folder: str | None = None
         self.panel_open = False
@@ -75,6 +76,7 @@ class FakeDevToolsState:
         if not self.drawer_open[self.active_tab]:
             return items
         scope = self.tab_scope[self.active_tab]
+        items.append(node("AXGroup", label=scenario.DRAWER_PANEL, frame={"x": 10, "y": 10, "width": 400, "height": 170}))
         items.append(node("AXPopUpButton", label=scenario.RULES_FOR, value=scope, frame={"x": 10, "y": 10, "width": 160, "height": 24}))
         items.append(node("AXButton", label=scenario.NEW_BUTTON, frame={"x": 200, "y": 10, "width": 60, "height": 24}))
         for index, rule in enumerate(self.current_rules()):
@@ -85,8 +87,9 @@ class FakeDevToolsState:
                 items.append(node("AXMenuItem", label=self.pending_folder, frame={"x": 10, "y": 64, "width": 160, "height": 20}))
             items.append(node("AXMenuItem", label=scenario.ADD_FOLDER, frame={"x": 10, "y": 88, "width": 160, "height": 20}))
         if self.editor_open:
-            items.append(node("AXTextField", label=scenario.URL_LABEL, value=self.editor_url, frame={"x": 10, "y": 140, "width": 260, "height": 24}))
-            items.append(node("AXButton", label=scenario.SAVE_BUTTON, frame={"x": 10, "y": 180, "width": 80, "height": 24}))
+            editor_height = 24 if self.scrolled_down else 1
+            items.append(node("AXTextField", label=scenario.URL_LABEL, value=self.editor_url, frame={"x": 10, "y": 140, "width": 260, "height": editor_height}))
+            items.append(node("AXButton", label=scenario.SAVE_BUTTON, frame={"x": 10, "y": 180, "width": 80, "height": editor_height}))
         if self.pending_allow:
             items.append(node("AXButton", label=scenario.ALLOW_BUTTON, frame={"x": 300, "y": 10, "width": 70, "height": 24}))
         return items
@@ -111,6 +114,7 @@ class FakeDevToolsState:
                 if label == scenario.NEW_BUTTON:
                     self.editor_open = True
                     self.editor_url = ""
+                    self.scrolled_down = False
                     return
                 if label == scenario.URL_LABEL:
                     return
@@ -147,6 +151,9 @@ class FakeDevToolsState:
         elif name == "w" and modifiers == "cmd":
             self.active_tab = "site-a"
 
+    def scroll(self, _x: float, _y: float, pixels: int) -> None:
+        self.scrolled_down = pixels < 0
+
     def type(self, text: str) -> str:
         if self.typing_command:
             self.command_buffer += text
@@ -180,6 +187,7 @@ class DevToolsNetworkRulesTests(unittest.TestCase):
             ev = evidence.Evidence(root / "evidence")
             desktop = mock.MagicMock()
             desktop.click.side_effect = state.click
+            desktop.scroll.side_effect = state.scroll
             desktop.key.side_effect = state.key
             desktop.type.side_effect = state.type
             desktop.windows.side_effect = lambda: [{"id": i} for i in range(state.windows_counter)]

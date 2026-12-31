@@ -9,17 +9,6 @@
   },
   "candidate": {
     "run": null,
-    "known_failures": {},
-    "before_engine": {
-      "83": {
-        "only_on_runner": {
-          "xcode-27": {
-            "known_failures": {
-              "second persistent alert / the second alert stays on screen until clicked": "#4627"
-            }
-          }
-        }
-      }
-    }
+    "known_failures": {}
   }
 }

@@ -34,6 +34,18 @@ for helper in helpers:
     info["CFBundleDisplayName"] = product_name
     info["CFBundleIconFile"] = "app.icns"
     info.pop("CFBundleIconName", None)
+    # UNUserNotificationCenter ignores NSUserNotificationAlertStyle ("alert") and defaults
+    # third-party helpers to temporary banners unless UNDefaultSettings opts into modal alerts (#4627).
+    info["UNUserNotificationCenter"] = {
+        "UNDefaultSettings": {
+            "UNSettingAlerts": True,
+            "UNSettingBadges": True,
+            "UNSettingSounds": True,
+            "UNSettingNotificationCenter": True,
+            "UNSettingLockScreen": True,
+            "UNSettingModalAlertStyle": True,
+        },
+    }
     info_path.write_bytes(plistlib.dumps(info))
     resources = contents / "Resources"
     resources.mkdir(exist_ok=True)

@@ -2095,7 +2095,8 @@ final class NativeBrowserHost:
       downloadDirectoryApplier: downloadDirectoryApplier,
       webKitTabs: WebKitTabs(isEnabled: true, stores: webKitStores()),
       textInputSessionGuard: textInputSessionGuard)
-    let hosting = NSHostingView<BrowserWindow?>(rootView: BrowserWindow(store: store))
+    let hosting = BrowserWindowHostingView(rootView: BrowserWindow(store: store))
+    ARCPrepareClosingWindowOrderDeferral(window)
     NativeWindowPlacement.configure(window, as: .browser)
     window.title = ProductIdentity.name
     window.titleVisibility = .hidden

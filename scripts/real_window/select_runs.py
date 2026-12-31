@@ -167,6 +167,7 @@ ONLY_BY_NAME = {
     "agent_50_tabs_bench",
     "window_endings",
     "window_reopening",
+    "local_program_public_proof",
 }
 
 

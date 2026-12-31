@@ -116,7 +116,7 @@ def login_popup_when_user_sees_agent_page(case: Case) -> None:
     tool.value(tab, f"document.body.insertAdjacentHTML('beforeend', {json.dumps(button_html)})")
 
     before_ids = {win["id"] for win in case.browser.large_windows()}
-    case.browser.click_page("visible-login-host", "Sign in popup")
+    case.browser.click_page("visible-login-host", "open-login")
     popup_opened = bool(
         wait_until(
             lambda: any(win["id"] not in before_ids for win in case.browser.large_windows()),

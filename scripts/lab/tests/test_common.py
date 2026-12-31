@@ -131,6 +131,49 @@ Bluetooth:
         self.assertEqual(common.sanitize_slot_name("ci/lane-a test!"), "ci-lane-a-test")
         self.assertEqual(common.sanitize_slot_name("///"), "default")
 
+    def test_rsync_target_guard_refuses_unsafe_targets(self) -> None:
+        unsafe_targets = (
+            "",
+            "   ",
+            "~",
+            "~/",
+            "$HOME",
+            "$HOME/",
+            "/",
+            "///",
+            "/tmp/shaar-lab/src",
+            "/var/tmp/shaar-lab/src",
+            "~other/Library/Caches/shaar-lab/src",
+            "Library/Caches/shaar-lab/src",
+            "~/Desktop",
+            "~/Library/Caches",
+            "~/Library/Caches/shaar-lab",
+            "~/Library/Caches/shaar-lab/",
+            "~/Library/Caches/shaar-lab/.",
+            "$HOME/Library/Caches/shaar-lab",
+            "~/Library/Caches/shaar-lab-evil/src",
+            "~/Library/Caches/shaar-lab/..",
+            "~/Library/Caches/shaar-lab/worktrees/../../Desktop",
+            "$HOME/Library/Caches/shaar-lab/..",
+            "~/Library/Caches/shaar-lab/src\nrm -rf ~",
+        )
+        for target in unsafe_targets:
+            with self.subTest(target=target):
+                with self.assertRaises(common.LabSafetyError):
+                    common.assert_safe_rsync_target(target)
+                with self.assertRaises(common.LabSafetyError):
+                    common.build_rsync_command(Path("/tmp/worktree"), "test-lab-host", target)
+
+    def test_rsync_target_guard_allows_subdirectories_inside_shaar_lab(self) -> None:
+        self.assertEqual(
+            common.assert_safe_rsync_target("~/Library/Caches/shaar-lab/src"),
+            "Library/Caches/shaar-lab/src",
+        )
+        self.assertEqual(
+            common.assert_safe_rsync_target("$HOME/Library/Caches/shaar-lab/worktrees/lane-a/src/"),
+            "Library/Caches/shaar-lab/worktrees/lane-a/src",
+        )
+
 
 class PathQuotingTests(unittest.TestCase):
     def test_remote_shell_path_expands_tilde_via_home_not_literal_tilde(self) -> None:

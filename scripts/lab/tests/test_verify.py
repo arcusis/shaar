@@ -111,6 +111,19 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaises(common.LabSafetyError):
             verify.execute_verify_plan(plan, config, snapshot_fn=lambda _host: personal_snapshot)
 
+    def test_build_verify_plan_refuses_unsafe_persistent_root_for_rsync(self) -> None:
+        for bad_root in ("~", "/", "", "/tmp/shaar-lab", "~/Library/Caches/shaar-lab/.."):
+            with self.subTest(persistent_root=bad_root):
+                config = verify.VerifyConfig(
+                    source_dir=REPO_ROOT,
+                    host="test-lab-host",
+                    persistent_root=bad_root,
+                    explicit_files=("scripts/lab/verify.py",),
+                    dry_run=True,
+                )
+                with self.assertRaises(common.LabSafetyError):
+                    verify.build_verify_plan(config)
+
     def test_dry_run_exits_zero_without_touching_remote(self) -> None:
         code = verify.main(
             [

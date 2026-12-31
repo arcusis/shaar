@@ -24,6 +24,7 @@ DEFAULT_HOST_ENV = "SHAAR_LAB_HOST"
 ALLOWED_HOSTS_ENV = "SHAAR_LAB_ALLOWED_HOSTS"
 AUTHORIZED_MARKER_PATH = "$HOME/.config/shaar-lab/authorized-test-machine"
 DEFAULT_PERSISTENT_ROOT = "$HOME/Library/Caches/shaar-lab"
+ALLOWED_RSYNC_ROOT_PARTS = ("Library", "Caches", "shaar-lab")
 DEFAULT_MAIN_VENV = "$HOME/Code/arcusis/shaar/.venv/bin/python"
 HIGH_LOAD_THRESHOLD = 12.0
 
@@ -300,6 +301,45 @@ def build_ssh_command(host: str, remote_command: str) -> list[str]:
     ]
 
 
+def assert_safe_rsync_target(remote_dir: str) -> str:
+    """Validate that an `rsync --delete` target lies strictly inside `~/Library/Caches/shaar-lab`.
+
+    Returns the normalized home-relative path (e.g. `Library/Caches/shaar-lab/worktrees/foo/src`)
+    or raises `LabSafetyError` for any empty, root, home, traversal, or outside-root target.
+    """
+    if not isinstance(remote_dir, str) or not remote_dir or remote_dir != remote_dir.strip():
+        raise LabSafetyError(
+            f"Refusing rsync --delete target {remote_dir!r}: target must be a non-empty path inside "
+            "~/Library/Caches/shaar-lab."
+        )
+    if any(ch in remote_dir for ch in ("\\", "\x00", "\n", "\r")):
+        raise LabSafetyError(
+            f"Refusing rsync --delete target {remote_dir!r}: target contains disallowed control or escape characters."
+        )
+    if remote_dir.startswith("~/"):
+        rel = remote_dir[2:]
+    elif remote_dir.startswith("$HOME/"):
+        rel = remote_dir[len("$HOME/"):]
+    else:
+        raise LabSafetyError(
+            f"Refusing rsync --delete target {remote_dir!r}: target must start with "
+            "'~/Library/Caches/shaar-lab/' or '$HOME/Library/Caches/shaar-lab/'."
+        )
+    raw_parts = rel.split("/")
+    if any(part == ".." for part in raw_parts):
+        raise LabSafetyError(
+            f"Refusing rsync --delete target {remote_dir!r}: path traversal ('..') is forbidden."
+        )
+    parts = [part for part in raw_parts if part and part != "."]
+    root_len = len(ALLOWED_RSYNC_ROOT_PARTS)
+    if tuple(parts[:root_len]) != ALLOWED_RSYNC_ROOT_PARTS or len(parts) <= root_len:
+        raise LabSafetyError(
+            f"Refusing rsync --delete target {remote_dir!r}: target must be a subdirectory strictly inside "
+            "~/Library/Caches/shaar-lab."
+        )
+    return "/".join(parts)
+
+
 def build_rsync_command(
     source_dir: Path,
     host: str,
@@ -308,9 +348,9 @@ def build_rsync_command(
     excludes: Sequence[str] = RSYNC_EXCLUDES,
 ) -> list[str]:
     """Build an incremental `rsync` command mirroring `source_dir` into `host:remote_dir`."""
+    safe_dest = assert_safe_rsync_target(remote_dir)
     src = str(source_dir.resolve()).rstrip("/") + "/"
-    dest_path = rsync_remote_path(remote_dir).rstrip("/") + "/"
-    dest = f"{host}:{dest_path}"
+    dest = f"{host}:{safe_dest}/"
     command = ["rsync", "--archive", "--delete", "--compress"]
     for pattern in excludes:
         command.extend(["--exclude", pattern])

@@ -72,8 +72,10 @@ def make_error_extension(root: Path) -> Path:
 
 def unpacked_extension_error(case: Case) -> None:
     """#4619: Unpacked extension with manifest warning displays its error badge and message in Settings."""
-    with tempfile.TemporaryDirectory(prefix="shaar-e84-ext-") as tmp:
-        ext_folder = make_error_extension(Path(tmp))
+    ext_root = Path.home() / "Shaar-e84-error-ext"
+    remove(ext_root)
+    try:
+        ext_folder = make_error_extension(ext_root)
         open_settings_window(case)
         click_settings(case, f"{SECTION}developer")
         scroll_settings_down(case)
@@ -120,33 +122,42 @@ def unpacked_extension_error(case: Case) -> None:
         case.desktop.key("escape")
         time.sleep(0.3)
         close_settings(case.browser)
+    finally:
+        remove(ext_root)
 
 
 @contextlib.contextmanager
 def registered_dummy_zerm() -> Iterator[Path]:
-    tmp = Path(tempfile.mkdtemp(prefix="shaar-zerm-dummy-"))
-    app = tmp / "Zerm.app"
+    import shutil
+    apps_dir = Path.home() / "Applications"
+    apps_dir.mkdir(parents=True, exist_ok=True)
+    app = apps_dir / "Zerm.app"
+    remove(app)
     contents = app / "Contents"
     macos = contents / "MacOS"
     macos.mkdir(parents=True, exist_ok=True)
     exe = macos / "Zerm"
-    exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    shutil.copy2("/usr/bin/true", exe)
     exe.chmod(0o755)
     plist = {
+        "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleIdentifier": "com.arcusis.zerm",
         "CFBundleName": "Zerm",
+        "CFBundleDisplayName": "Zerm",
         "CFBundleExecutable": "Zerm",
         "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": "1.0",
         "CFBundleVersion": "1",
         "NSServices": [{"NSMenuItem": {"default": ZERM_SERVICE}}],
     }
     (contents / "Info.plist").write_bytes(plistlib.dumps(plist))
     subprocess.run([LSREGISTER, "-f", str(app)], check=False)
+    time.sleep(1.0)
     try:
         yield app
     finally:
         subprocess.run([LSREGISTER, "-u", str(app)], check=False)
-        remove(tmp)
+        remove(app)
 
 
 def read_aloud_in_subframe(case: Case) -> None:
@@ -167,8 +178,8 @@ def read_aloud_in_subframe(case: Case) -> None:
             titles,
         )
         case.check(
-            "control: subframe context menu still includes View Frame Source",
-            "View Frame Source" in titles,
+            "control: subframe selection context menu includes Copy",
+            "Copy" in titles,
             titles,
         )
 

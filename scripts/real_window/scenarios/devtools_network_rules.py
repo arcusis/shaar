@@ -204,9 +204,12 @@ def add_project_folder(case: Case, folder: Path) -> str:
     """Runs Add folder… through macOS NSOpenPanel and Chromium's Allow confirmation."""
     wanted = project_label(folder)
     wait_for_new_window(case, lambda: choose_scope(case, ADD_FOLDER, prefix=True))
+    case.look("after-wait-for-panel")
     go_to(case, folder)
     case.look("add-folder-panel")
     case.desktop.key("return")
+    time.sleep(1.5)
+    case.look("after-panel-return")
 
     def confirm_or_selected() -> str:
         nodes = app_nodes(case)

@@ -278,7 +278,7 @@ final class MediaSessionProbe {
     }
     try expect(panel.frame == window.frame, "the controls cover Chromium's video window")
     try expect(
-      panel.alphaValue == 0 && panel.ignoresMouseEvents,
+      FloatingVideoProbe.canDrive(alpha: panel.alphaValue, ignoresMouse: panel.ignoresMouseEvents),
       "the controls stay invisible while the engine hides its window")
     try await waitUntil("live video presentation") { controls.view.presentation.isLive }
     try expect(
@@ -409,7 +409,8 @@ final class MediaSessionProbe {
     let controls = engine.pictureInPictureControls
     let view = controls.view
     try await waitUntil("the clip has a timeline") { !view.timeline.isHidden }
-    guard let panel = controls.panel, panel.alphaValue == 0, panel.ignoresMouseEvents,
+    guard let panel = controls.panel,
+      FloatingVideoProbe.canDrive(alpha: panel.alphaValue, ignoresMouse: panel.ignoresMouseEvents),
       let enter = NSEvent.enterExitEvent(
         with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
         windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0,
@@ -418,20 +419,16 @@ final class MediaSessionProbe {
     view.mouseEntered(with: enter)
     let start = view.timeline.slider.doubleValue
     try await waitUntil("the hovered timeline advances") {
-      view.timeline.slider.doubleValue > start + 0.2
+      FloatingVideoProbe.advanced(from: start, to: view.timeline.slider.doubleValue)
     }
     checks.append("the hovered timeline advances")
-    let actions: [(PictureInPictureControlsView.Control, String)] = [
-      (.previous, "previoustrack"), (.next, "nexttrack"), (.microphone, "togglemicrophone"),
-      (.camera, "togglecamera"), (.hangUp, "hangup"),
-    ]
     _ = await evaluate(
       media,
       """
       (() => {
         const session = navigator.mediaSession;
         window.arcusisMediaLog = [];
-        for (const name of ['previoustrack','nexttrack','togglemicrophone','togglecamera','hangup']) {
+        for (const name of [\(FloatingVideoProbe.handlerNames)]) {
           session.setActionHandler(name, () => window.arcusisMediaLog.push(name));
         }
         session.setMicrophoneActive(false);
@@ -440,10 +437,11 @@ final class MediaSessionProbe {
       })()
       """)
     try await waitUntil("registered controls and call states") {
-      view.presentation.microphoneOn == false && view.presentation.cameraOn == true
-        && actions.allSatisfy { view.availableControls.contains($0.0) }
+      FloatingVideoProbe.ready(
+        view.availableControls, microphone: view.presentation.microphoneOn,
+        camera: view.presentation.cameraOn)
     }
-    for (control, name) in actions {
+    for (control, name) in FloatingVideoProbe.handlers {
       try await press(control)
       try await waitForHandler(name, in: media)
     }
@@ -451,7 +449,7 @@ final class MediaSessionProbe {
       media,
       """
       (() => {
-        for (const name of ['previoustrack','nexttrack','togglemicrophone','togglecamera','hangup'])
+        for (const name of [\(FloatingVideoProbe.handlerNames)])
           navigator.mediaSession.setActionHandler(name, null);
         return {};
       })()
@@ -461,16 +459,17 @@ final class MediaSessionProbe {
 
   private func dragTimeline(_ media: UUID) async throws {
     let controls = engine.pictureInPictureControls
-    guard let panel = controls.panel, panel.alphaValue == 0 && panel.ignoresMouseEvents else {
+    guard let panel = controls.panel,
+      FloatingVideoProbe.canDrive(alpha: panel.alphaValue, ignoresMouse: panel.ignoresMouseEvents)
+    else {
       throw MediaSessionProbeFailure("Cannot track outside the hidden panel.")
     }
     let slider = controls.view.timeline.slider
-    let knob = slider.knobThickness
-    let fraction = slider.doubleValue / slider.maxValue
-    let width = slider.bounds.width - knob
-    let start = slider.convert(
-      CGPoint(x: knob / 2 + width * fraction, y: slider.bounds.midY), to: nil)
-    let end = slider.convert(CGPoint(x: slider.bounds.midX, y: slider.bounds.midY), to: nil)
+    let drag = FloatingVideoProbe.drag(
+      bounds: slider.bounds, knob: slider.knobThickness, position: slider.doubleValue,
+      duration: slider.maxValue)
+    let start = slider.convert(drag.start, to: nil)
+    let end = slider.convert(drag.end, to: nil)
     let target = panel.convertPoint(toScreen: end)
     panel.postEvent(mouseEvent(.leftMouseUp, at: target, panel: panel), atStart: true)
     panel.postEvent(mouseEvent(.leftMouseDragged, at: target, panel: panel), atStart: true)
@@ -502,8 +501,7 @@ final class MediaSessionProbe {
   private func mouseEvent(_ type: NSEvent.EventType, at screenPoint: CGPoint, panel: NSPanel)
     -> NSEvent
   {
-    let point = CGPoint(
-      x: screenPoint.x - panel.frame.minX, y: screenPoint.y - panel.frame.minY)
+    let point = FloatingVideoProbe.panelPoint(screenPoint, frame: panel.frame)
     return NSEvent.mouseEvent(
       with: type, location: point, modifierFlags: [], timestamp: 0,
       windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
@@ -516,16 +514,18 @@ final class MediaSessionProbe {
   }
 
   private func clipTime(_ tab: UUID, near expected: Double) async -> Bool {
-    guard let time = try? await clipTime(tab) else { return false }
-    return abs(time - expected) < 0.5
+    FloatingVideoProbe.atPosition(await clipReport(tab), near: expected)
   }
 
   private func clipTime(_ tab: UUID) async throws -> Double {
-    guard
-      let time = await evaluate(tab, "({time:document.getElementById('clip').currentTime})")?[
-        "time"] as? Double
-    else { throw MediaSessionProbeFailure("The clip has no position.") }
+    guard let time = FloatingVideoProbe.position(in: await clipReport(tab)) else {
+      throw MediaSessionProbeFailure("The clip has no position.")
+    }
     return time
+  }
+
+  private func clipReport(_ tab: UUID) async -> [String: Any]? {
+    await evaluate(tab, "({time:document.getElementById('clip').currentTime})")
   }
 
   enum FixtureVideo: String { case video, clip }
@@ -676,8 +676,8 @@ final class MediaSessionProbe {
 
   private func waitForHandler(_ name: String, in media: UUID) async throws {
     try await waitUntil("\(name) reaches the page's handler") {
-      let log = await self.evaluate(media, "({log:window.arcusisMediaLog})")?["log"] as? [String]
-      return log?.last == name
+      let report = await self.evaluate(media, "({log:window.arcusisMediaLog})")
+      return FloatingVideoProbe.received(name, in: report)
     }
     checks.append("\(name) runs the page's Media Session handler")
   }

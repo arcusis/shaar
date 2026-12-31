@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import contextlib
-from pathlib import Path
 import subprocess
 import time
 
@@ -38,7 +37,9 @@ def pip_window(browser: Browser) -> dict | None:
     return floating[0] if floating else None
 
 
-def capture_pip_crop(case: Case, name: str, frame: dict | None) -> tuple[str | None, list[int] | None, list[list[list[int]]]]:
+def capture_pip_crop(
+    case: Case, name: str, frame: dict | None
+) -> tuple[str | None, list[int] | None, list[list[list[int]]]]:
     """Captures full screen to read exact RGBs, saves cropped PiP PNG, deletes full temp PNG."""
     tmp_full = case.path("_tmp_full.png")
     crop_path = case.path(f"{name}.png")
@@ -57,12 +58,16 @@ def capture_pip_crop(case: Case, name: str, frame: dict | None) -> tuple[str | N
             center_rgb = sampled[0]
             idx = 1
             for _ in CLIP_ROWS:
-                rows_rgb.append(sampled[idx:idx + len(CLIP_COLUMNS)])
+                rows_rgb.append(sampled[idx : idx + len(CLIP_COLUMNS)])
                 idx += len(CLIP_COLUMNS)
             rect = f"{int(round(x))},{int(round(y))},{int(round(w))},{int(round(h))}"
             crop_path.parent.mkdir(parents=True, exist_ok=True)
-            res = subprocess.run(["screencapture", "-x", "-R", rect, str(crop_path)],
-                                 capture_output=True, text=True, timeout=15)
+            res = subprocess.run(
+                ["screencapture", "-x", "-R", rect, str(crop_path)],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
             if res.returncode == 0 and crop_path.is_file():
                 saved_name = crop_path.name
             else:
@@ -87,6 +92,10 @@ def sample_pip(case: Case, label: str, page: str | None, t0: float) -> dict:
     video = (state or {}).get("video") or {}
     saved_png, center_rgb, rows_rgb = capture_pip_crop(case, label, frame)
     shaded_ok = any(sum(map(is_shaded_clip, row)) >= 2 for row in rows_rgb) if rows_rgb else False
+    frames = video.get("frames")
+    current_time = round(video["time"], 3) if isinstance(video.get("time"), (int, float)) else None
+    paused = video.get("paused")
+    kb_title = kb.get("title") if kb else None
     rec = {
         "label": label,
         "dt": dt,
@@ -97,17 +106,18 @@ def sample_pip(case: Case, label: str, page: str | None, t0: float) -> dict:
         "center_rgb": center_rgb,
         "rows_rgb": rows_rgb,
         "shaded_clip_ok": shaded_ok,
-        "keyboard_title": kb.get("title") if kb else None,
+        "keyboard_title": kb_title,
         "pictureInPicture": (state or {}).get("pictureInPicture"),
-        "frames": video.get("frames"),
-        "currentTime": round(video["time"], 3) if isinstance(video.get("time"), (int, float)) else None,
-        "paused": video.get("paused"),
+        "frames": frames,
+        "currentTime": current_time,
+        "paused": paused,
     }
+    row0 = rows_rgb[0] if rows_rgb else None
     print(
         f"[pip_20s_probe] {case.name} {label} +{dt:.2f}s center={center_rgb} "
-        f"row0={rows_rgb[0] if rows_rgb else None} shaded={shaded_ok} "
-        f"frames={rec[frames]} time={rec[currentTime]} paused={rec[paused]} "
-        f"frame={frame} kb={rec[keyboard_title]!r}",
+        f"row0={row0} shaded={shaded_ok} "
+        f"frames={frames} time={current_time} paused={paused} "
+        f"frame={frame} kb={kb_title!r}",
         flush=True,
     )
     return rec
@@ -242,8 +252,11 @@ def public_video_trial(case: Case) -> None:
                 wait_until(lambda: not case.browser.floating_windows(), 8)
                 time.sleep(1.0)
             case.save("probe.json", {"site": video_site.name, "url": video_site.url, "samples": samples})
-            case.check("public video 20s probe completed", len(samples) >= PROBE_SECONDS + 1,
-                       {"site": video_site.name, "samples": len(samples)})
+            case.check(
+                "public video 20s probe completed",
+                len(samples) >= PROBE_SECONDS + 1,
+                {"site": video_site.name, "samples": len(samples)},
+            )
             return
         except (BrowserError, DesktopError) as error:
             last_reason = f"{video_site.name}: {error}"

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import time
 
 from browser import Browser, BrowserError
@@ -66,24 +67,32 @@ def persistent_alert_stays_60s(case: PromptCase) -> None:
     """Sends a persistent alert (requireInteraction: true) and verifies it is still on screen after 60 seconds."""
     page = "alert-60s"
     case.browser.open(f"/notifications.html?name={page}", page)
+    dismiss_tips_banners(case)
+    if not wait_until(lambda: banner(case, ALERT_TITLE) is None, 5):
+        raise BrowserError("The previous persistent alert is still visible")
+
+    def observe_alert() -> tuple[dict | None, float]:
+        shown = wait_until(lambda: banner(case, ALERT_TITLE), 30, 0.3)
+        return shown, time.monotonic()
+
+    # The fixture sends eight seconds after the click. A temporary fallback can
+    # disappear while the other tab opens. Only the main thread drives the UI.
     started = case.click_page(page, "alert")
-    case.browser.open("/plain.html?name=other", "other")
-    behind = case.site.state(page, timeout=2)
-    case.check("the sending tab is behind another one", behind is not None and behind["hidden"], behind)
+    with ThreadPoolExecutor(max_workers=1) as observer:
+        observation = observer.submit(observe_alert)
+        case.browser.open("/plain.html?name=other", "other")
+        behind = case.site.state(page, timeout=2)
+        case.check("the sending tab is behind another one", behind is not None and behind["hidden"], behind)
+        shown, appeared_at = observation.result()
 
-    def wait_alert() -> dict | None:
-        dismiss_tips_banners(case)
-        return banner(case, ALERT_TITLE)
-
-    shown = wait_until(wait_alert, 20, 0.3)
-    appeared_at = time.monotonic()
     case.shoot("alert-appeared")
     case.check("the persistent alert appears on screen", shown, texts(shown) if shown else "no banner")
     if not shown:
         system_log(case, "alert-60s")
-        raise BrowserError("Persistent alert never appeared")
+        check_shown_once(case, page, "note-show", started)
+        raise BrowserError("No persistent alert observed on screen")
 
-    time.sleep(PERSISTENT_WAIT_SECONDS)
+    time.sleep(max(0, appeared_at + PERSISTENT_WAIT_SECONDS - time.monotonic()))
     waited = round(time.monotonic() - appeared_at, 1)
     still_shown = banner(case, ALERT_TITLE)
     case.shoot("alert-after-60s")

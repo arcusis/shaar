@@ -151,6 +151,7 @@ NEEDS_ENGINE: dict[str, int] = {}
 ONLY_BY_NAME = {
     "meeting_comparison",
     "meeting_routes",
+    "meeting_start",
     "drag_rounds",
     "extensions_settings_pictures",
     "early_keys_rounds",

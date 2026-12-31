@@ -294,5 +294,14 @@
       "failed pages with secure connections required / a good address loads after the message",
       "text in both engines / the text of a page is drawn in webkit"
     ]
+  },
+  {
+    "reason": "The hosted Mac has no permission to capture audio from the shipping app. The bridge tests cannot measure its output level.",
+    "issue": "#4632",
+    "person": "maintainer",
+    "until": "2027-01-31",
+    "checks": [
+      "two playing tabs and third tab lifecycle / shipping app live ducking trigger and PCM output level drop (1.0 -> 0.10 -> 1.0)"
+    ]
   }
 ]

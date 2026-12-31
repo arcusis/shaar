@@ -69,6 +69,7 @@ struct SharePanelModel: Identifiable {
   let hasSharedURL: Bool
   /// True only when tracking parameters or redirect wrappers were actually removed.
   let wasCleaned: Bool
+  let requestingOriginLabel: String?
   let title: String
   let previewText: String?
   let subject: String?
@@ -85,6 +86,7 @@ struct SharePanelModel: Identifiable {
     self.cleanedURL = pageShare.url
     self.hasSharedURL = true
     self.wasCleaned = pageShare.url.absoluteString != tab.url.absoluteString
+    self.requestingOriginLabel = nil
     self.subject = pageShare.title
     self.title = pageShare.title ?? Self.fallbackTitle(for: pageShare.url)
     self.previewText = nil
@@ -121,6 +123,7 @@ struct SharePanelModel: Identifiable {
       } else {
         Self.fallbackTitle(for: self.cleanedURL)
       }
+    self.requestingOriginLabel = request.originLabel
     self.title = resolvedTitle
     self.previewText = !request.text.isEmpty && request.text != resolvedTitle ? request.text : nil
     self.subject = !request.title.isEmpty ? request.title : nil
@@ -253,6 +256,18 @@ struct SharePanel: View {
   var body: some View {
     let targets = availableTargets
     VStack(alignment: .leading, spacing: 0) {
+      if let requestingOriginLabel = model.requestingOriginLabel {
+        Text(requestingOriginLabel)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .truncationMode(.middle)
+          .environment(\.layoutDirection, .leftToRight)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 16)
+          .padding(.top, 12)
+          .accessibilityIdentifier("share-panel-origin")
+      }
       header
       if let previewText = model.previewText {
         Text(previewText)
@@ -312,7 +327,7 @@ struct SharePanel: View {
       }
     }
     .padding(.horizontal, 16)
-    .padding(.top, 16)
+    .padding(.top, model.requestingOriginLabel == nil ? 16 : 8)
     .padding(.bottom, 12)
   }
 

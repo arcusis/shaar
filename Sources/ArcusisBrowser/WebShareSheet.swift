@@ -116,26 +116,6 @@ struct WebShareSheet: View {
   }
 }
 
-struct WebShareSheetContent: View {
-  static let headingTraits: AccessibilityTraits = .isHeader
-  let request: WebShareRequest
-  let onCancel: () -> Void
-  let onShare: () -> Void
-
-  var body: some View {
-    SharePanel(
-      model: SharePanelModel(webShare: request),
-      actions: SharePanelActions(
-        copyLink: onShare,
-        performTarget: { _ in onShare() },
-        showMore: onShare,
-        close: onCancel
-      )
-    )
-    .background(Color(nsColor: .windowBackgroundColor))
-  }
-}
-
 @MainActor
 final class WebShareAnchor {
   weak var view: NSView?

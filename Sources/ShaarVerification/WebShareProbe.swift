@@ -236,7 +236,7 @@ final class WebShareProbe {
   }
 
   private func writeScreenshot(_ request: WebShareRequest) async {
-    let content = WebShareSheetContent(request: request, onCancel: {}, onShare: {})
+    let content = WebShareSheet(request: request, store: store)
     do {
       try await render(content, name: "share-sheet.png")
       checks["screenshots"] = true

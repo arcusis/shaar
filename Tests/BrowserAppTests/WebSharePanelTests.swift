@@ -166,4 +166,65 @@ struct WebSharePanelTests {
       resolver: { _, _ in nil })
     #expect(outcomes == [.shared, .cancelled])
   }
+
+  @Test func requestingOriginRemainsVisibleWhenSharedURLIsAnotherSite() throws {
+    let store = BrowserStore()
+    store.perform(.open(URL(string: "https://a.example/share-page")!))
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let payload: [String: Any] = [
+      "id": UUID().uuidString,
+      "profileID": store.session.selectedSpace.profileID.uuidString,
+      "tabID": tab.id.uuidString,
+      "pageURL": tab.url.absoluteString,
+      "origin": "https://a.example",
+      "frameID": "frame-spoof-check",
+      "userActivated": true,
+      "title": "Totally B",
+      "text": "Check this out",
+      "url": "https://b.example/article",
+    ]
+    let share = try #require(WebShareRequest(payload: payload))
+    store.rememberPermissionFrame(
+      share.tabID, frameID: share.frameID, origin: share.requestingOrigin)
+    #expect(store.requestWebShare(share))
+
+    let page = UnseenPage(
+      WebShareSheet(request: share, store: store),
+      size: NSSize(width: SharePanel.width, height: 380))
+    defer { page.close() }
+
+    let origin = try #require(page.element("share-panel-origin"))
+    #expect(origin.text.contains("https://a.example"))
+    let url = try #require(page.element("share-panel-url"))
+    #expect(url.text.contains("b.example/article"))
+  }
+
+  @Test func pressingReturnDoesNotShareOrDismissWebShareSheet() throws {
+    let store = openedStore()
+    let request = try makeRequest(store)
+    var outcomes: [WebShareOutcome] = []
+    store.onWebShareDecision = { _, outcome in outcomes.append(outcome) }
+    #expect(store.requestWebShare(request))
+
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+
+    let page = UnseenPage(
+      WebShareSheet(request: request, store: store, pasteboard: pasteboard),
+      size: NSSize(width: SharePanel.width, height: 380))
+    defer { page.close() }
+
+    let returnEvent = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: page.host.window?.windowNumber ?? 0, context: nil,
+        characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    #expect(!page.host.performKeyEquivalent(with: returnEvent))
+    page.host.keyDown(with: returnEvent)
+    page.settle()
+
+    #expect(outcomes.isEmpty)
+    #expect(store.sheet?.id == request.sheetID)
+    #expect(pasteboard.string(forType: .string) == nil)
+  }
 }

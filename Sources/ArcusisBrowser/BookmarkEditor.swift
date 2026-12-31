@@ -42,18 +42,22 @@ struct BookmarkEditor: View {
 
   private var tree: BookmarkTree? { store.library.bookmarks[route.profileID] }
   private var item: BrowserBookmark? { tree?.items.first { $0.id == route.itemID } }
-  private var isFolder: Bool {
+
+  private func isFolder(for currentItem: BrowserBookmark?) -> Bool {
     if case .newFolder = route.mode { return true }
-    return item?.isFolder == true
+    return currentItem?.isFolder == true
   }
-  private var heading: String {
+
+  private func heading(isFolder: Bool) -> String {
     guard route.itemID == nil else { return PanelsL10n.string("Edit bookmark") }
     return PanelsL10n.string(isFolder ? "New bookmark folder" : "Add bookmark")
   }
+
   private var busy: Bool {
     store.library.mutating.contains(LibraryKey(profileID: route.profileID, section: .bookmarks))
   }
-  private var canSave: Bool {
+
+  private func canSave(isFolder: Bool) -> Bool {
     route.matches(store) && tree != nil
       && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && (isFolder
@@ -64,11 +68,26 @@ struct BookmarkEditor: View {
 
   static let headingTraits: AccessibilityTraits = .isHeader
 
+  static func parentFolderPath(
+    in tree: BookmarkTree,
+    for item: BrowserBookmark?,
+    onVisit: (() -> Void)? = nil
+  ) -> String? {
+    guard let targetParentID = item?.parentID else { return nil }
+    return tree.items.first { entry in
+      onVisit?()
+      return entry.id == targetParentID
+    }?.path
+  }
+
   var body: some View {
+    let currentItem = item
+    let folder = isFolder(for: currentItem)
+    let saveEnabled = canSave(isFolder: folder)
     VStack(alignment: .leading, spacing: 18) {
       Label(
-        heading,
-        systemImage: isFolder ? "folder" : "star"
+        heading(isFolder: folder),
+        systemImage: folder ? "folder" : "star"
       )
       .font(.title2.weight(.semibold))
       .accessibilityAddTraits(Self.headingTraits)
@@ -78,13 +97,15 @@ struct BookmarkEditor: View {
         .textFieldStyle(.roundedBorder)
         .accessibilityLabel(PanelsL10n.string("Name"))
         .focused($nameIsFocused)
-        .onSubmit { submit() }
-      if !isFolder {
+        .onSubmit { submit(isFolder: folder) }
+      if !folder {
         TextField(PanelsL10n.string("https://example.com"), text: $address).textFieldStyle(
           .roundedBorder
         )
         .environment(\.layoutDirection, .leftToRight)
-        .accessibilityLabel(PanelsL10n.string("Bookmark address")).onSubmit { submit() }
+        .accessibilityLabel(PanelsL10n.string("Bookmark address")).onSubmit {
+          submit(isFolder: folder)
+        }
       }
       if let tree {
         if route.itemID == nil {
@@ -99,7 +120,7 @@ struct BookmarkEditor: View {
         } else {
           LabeledContent {
             Text(
-              tree.items.first { $0.id == item?.parentID }?.path
+              Self.parentFolderPath(in: tree, for: currentItem)
                 ?? PanelsL10n.string("Unavailable")
             ).environment(\.layoutDirection, .leftToRight)
           } label: {
@@ -126,15 +147,16 @@ struct BookmarkEditor: View {
             .accessibilityLabel(BookmarkEditorAccessibility.busyLabel())
         }
         Button(PanelsL10n.string("Cancel"), role: .cancel) { dismiss() }
-        Button(PanelsL10n.string("Save")) { submit() }.keyboardShortcut(.defaultAction).disabled(
-          !canSave)
+        Button(PanelsL10n.string("Save")) { submit(isFolder: folder) }.keyboardShortcut(
+          .defaultAction
+        ).disabled(!saveEnabled)
       }
     }
     .padding(28).frame(width: 460).background(Color(nsColor: .windowBackgroundColor))
     .onAppear { nameIsFocused = true }
     .confirmationDialog(
       PanelsL10n.string(
-        isFolder ? "Delete this bookmark folder and its contents?" : "Delete this bookmark?"),
+        folder ? "Delete this bookmark folder and its contents?" : "Delete this bookmark?"),
       isPresented: $removing
     ) {
       Button(PanelsL10n.string("Delete"), role: .destructive) {
@@ -146,8 +168,8 @@ struct BookmarkEditor: View {
     }
   }
 
-  private func submit() {
-    guard canSave else { return }
+  private func submit(isFolder: Bool) {
+    guard canSave(isFolder: isFolder) else { return }
     error = nil
     let saved = store.saveBookmark(route, title: title, address: address, parentID: parentID)
     let notice = store.library.notice(route.profileID, section: .bookmarks)

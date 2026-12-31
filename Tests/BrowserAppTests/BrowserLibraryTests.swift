@@ -558,6 +558,74 @@ extension BrowserLibraryTests {
     #expect(store.sheet == nil)
     #expect(store.session.selectedSpace.selectedTab?.url.absoluteString == address)
   }
+
+  @Test func bookmarkEditorParentFolderLookupStaysLinearOnFiftyThousandBookmarks() throws {
+    let targetID = UUID()
+    let targetIndex = 37_429
+    let topFolders = 50
+    let subfolders = 10
+    let perFolder = 100
+    var index = 0
+    var topNodes: [[String: Any]] = []
+    topNodes.reserveCapacity(topFolders)
+    for top in 1...topFolders {
+      var subNodes: [[String: Any]] = []
+      subNodes.reserveCapacity(subfolders)
+      for sub in 1...subfolders {
+        var leaves: [[String: Any]] = []
+        leaves.reserveCapacity(perFolder)
+        for _ in 1...perFolder {
+          index += 1
+          let id = index == targetIndex ? targetID : UUID()
+          leaves.append([
+            "id": id.uuidString,
+            "k": "u",
+            "t": "Bookmark \(index)",
+            "u": "https://b.example/\(index)",
+          ])
+        }
+        subNodes.append([
+          "id": UUID().uuidString,
+          "k": "f",
+          "t": "Sub \(top)-\(sub)",
+          "c": leaves,
+        ])
+      }
+      topNodes.append([
+        "id": UUID().uuidString,
+        "k": "f",
+        "t": "Folder \(top)",
+        "c": subNodes,
+      ])
+    }
+    let payload: [String: Any] = [
+      "maxTreeNodes": 100_000,
+      "maxTreeBytes": 32 << 20,
+      "bar": [
+        "id": "00000000-0000-4000-8000-000000000001",
+        "k": "f",
+        "t": "Bookmarks bar",
+        "c": topNodes,
+      ],
+      "other": [
+        "id": "00000000-0000-4000-8000-000000000002",
+        "k": "f",
+        "t": "Other bookmarks",
+        "c": [],
+      ],
+    ]
+    let largeTree = try BookmarkTree(profileID: UUID(), payload: payload)
+    #expect(largeTree.items.count == 50_552)
+
+    let currentItem = try #require(largeTree.items.first { $0.id == targetID })
+    var visits = 0
+    let path = BookmarkEditor.parentFolderPath(in: largeTree, for: currentItem) {
+      visits += 1
+    }
+    #expect(path == "Bookmarks bar / Folder 38 / Sub 38-5")
+    #expect(visits <= largeTree.items.count)
+    #expect(BookmarkEditor.parentFolderPath(in: largeTree, for: nil) == nil)
+  }
 }
 
 private func tree(title: String, id: UUID = UUID()) -> [String: Any] {

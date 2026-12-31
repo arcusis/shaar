@@ -218,4 +218,4 @@ CASES = {
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    with_new_profile(browser, evidence, lambda site: run_cases(browser, evidence, site, CASES))
+    run_cases(browser, evidence, {name: with_new_profile(action) for name, action in CASES.items()})

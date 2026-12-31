@@ -149,5 +149,29 @@ class PasswordSecureInputBehaviorTests(unittest.TestCase):
         self.assertEqual(statuses["typed character arrives in password field after app switch"], FAIL)
 
 
+    def test_run_uses_real_with_new_profile_and_run_cases_signature(self) -> None:
+        from scenarios import tab_sound_ducking as tsd
+
+        desktop = FakeDesktop([True])
+        desktop.assert_no_modifiers = lambda _when: None
+        desktop.session = lambda: {"frontmostPID": 1234}
+        desktop.windows = lambda: []
+        site = FakeSite()
+        browser = FakeBrowser(desktop, site)
+        started: list[str] = []
+        browser.start_clean = lambda: started.append("clean")
+        ran: list[str] = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence = Evidence(Path(tmp))
+            with mock.patch.dict(psi.CASES, {"smoke": lambda case: ran.append(case.name)}, clear=True):
+                psi.run(browser, evidence)
+            with mock.patch.object(tsd, "require_hosted_runner"),                  mock.patch.dict(tsd.CASES, {"duck-smoke": lambda case: ran.append(case.name)}, clear=True):
+                tsd.run(browser, evidence)
+
+        self.assertEqual(started, ["clean", "clean"])
+        self.assertEqual(ran, ["smoke", "duck-smoke"])
+
+
 if __name__ == "__main__":
     unittest.main()

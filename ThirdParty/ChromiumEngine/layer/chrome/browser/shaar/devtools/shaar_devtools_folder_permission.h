@@ -16,15 +16,16 @@ class WebContents;
 namespace shaar::devtools {
 
 // Host window facts checked before presenting a DevTools folder access sheet.
+// AppKit queues a second sheet behind a closing folder chooser automatically,
+// so an attached sheet must not cause a refusal.
 struct FolderPermissionHostState {
   bool has_window = false;
   bool window_visible = false;
   bool window_miniaturized = false;
-  bool has_attached_sheet = false;
 };
 
 // Folder access may be requested only over a visible, non-miniaturized host
-// window that is not already presenting another sheet.
+// window.
 bool CanPromptForDirectoryPermission(const FolderPermissionHostState& state);
 
 // Presents a native macOS sheet asking the user to confirm granting DevTools

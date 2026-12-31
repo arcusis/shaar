@@ -69,7 +69,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "ce9534c3029f48819c1697c57cae3f21d1a6eb36beba56370a8358b584e25129",
+    "sha256": "4800d763488acc056b69a76c4eaa24663c186bcbe63c1a0c9983a766d91b6fba",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "cfcfa722929e5d38b68b09325da62c7a07aed1a3e8e1bc98638b6e3e8a3d8d16",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "c6f45ce1c07bfa8b82dc1708b54fa6f4c33d7eda683906240605df87770276a8",
@@ -83,9 +83,9 @@
       "chrome/browser/shaar/devtools/shaar_agent_bridge.h": "5afbf3d57001d0c1dd3ab08068b9bbb18a3cecce326b7c0d25ba2852d5675600",
       "chrome/browser/shaar/devtools/shaar_devtools.cc": "e378df7410b60a08d8a34d947203b96588b87427263e563df3ea19c490081046",
       "chrome/browser/shaar/devtools/shaar_devtools.h": "8f1a6ad6d47889105ca08d89f19f9a4c5882f77ad177c218b49389b5ccb99a07",
-      "chrome/browser/shaar/devtools/shaar_devtools_folder_permission.h": "28707b03342761a3e4f5dc502b6d4bb53194ce9846ecdcb07415f627ddc169da",
-      "chrome/browser/shaar/devtools/shaar_devtools_folder_permission.mm": "b81863fdea4160332af4b02baee4bac6f8845ffce95c85520f2100499a4b1798",
-      "chrome/browser/shaar/devtools/shaar_devtools_folder_permission_unittest.mm": "8af388fde1921ebce06f368fc07b0f4c94bdd854c35c379d57097d3b01a6b8ee",
+      "chrome/browser/shaar/devtools/shaar_devtools_folder_permission.h": "78753265aef62e6c5e81d4a6e05a598c9354105573d1933597c1161d357b408c",
+      "chrome/browser/shaar/devtools/shaar_devtools_folder_permission.mm": "9706f34e93e0693f143efbf8fbccd00ae4025cc64ed7d1690e0fc6e6ab6f17a0",
+      "chrome/browser/shaar/devtools/shaar_devtools_folder_permission_unittest.mm": "e9519cdbe5215e64bb8728a725ca80ca4180e778b799f18a6a72e0781a4fd799",
       "chrome/browser/shaar/devtools/shaar_devtools_lifecycle_adapter.cc": "a69f2d9c560e6013749f4290eb94c899a3a1a93a2c6c31636bbdf66c64620a12",
       "chrome/browser/shaar/devtools/shaar_devtools_panel.cc": "c47f3a4df0022171ba916b0b85716171d2f80a3b4aedd3cb2b2c25f4e0754066",
       "chrome/browser/shaar/devtools/shaar_devtools_panel.h": "995d27940db6424d12d8f31e8d7f0de14668eb21089517a00e87a09bad8cf805",

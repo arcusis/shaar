@@ -1031,6 +1031,11 @@ final class BrowserEngine: PageKeyboard {
       self.sleepingTabs.apply(
         state: state, audible: audible, capturing: capturing, id: id, store: store,
         wakeIfDebugging: self.wakeIfDebugging)
+      #if !SHAAR_APPSTORE
+        if let ducker = ZermLinkControl.shared.ducker, ducker.isDuckingActive {
+          ducker.noteTabAudioStateChanged(self.duckableTabSnapshot(for: id))
+        }
+      #endif
     }
     callbacks.onTabClosed = { [weak self] identity, closedWindowID in
       guard let self, closedWindowID == self.windowID,

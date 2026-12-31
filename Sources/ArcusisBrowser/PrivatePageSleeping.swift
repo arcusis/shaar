@@ -70,6 +70,11 @@ extension PrivatePageSession {
     sleepingTabs.apply(
       state: state, audible: audible, capturing: capturing, id: id, store: store,
       wakeIfDebugging: wakeIfDebugging)
+    #if !SHAAR_APPSTORE
+      if let ducker = ZermLinkControl.shared.ducker, ducker.isDuckingActive {
+        ducker.noteTabAudioStateChanged(duckableTabSnapshot(for: id))
+      }
+    #endif
   }
 
   private func wakeIfDebugging(_ tab: BrowserTab) -> Bool {

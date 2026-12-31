@@ -275,11 +275,11 @@
 
     func zermDictationStart(connectionID: Int) throws {
       guard !events.runtime.isQuitting, !events.router.isQuitting,
-        let ducker = ZermLinkControl.shared.ducker
+        let ducker = ZermLinkControl.shared.ducker,
+        ducker.start(connectionID: connectionID)
       else {
         throw ZermLinkServiceError.unavailable
       }
-      ducker.start(connectionID: connectionID)
     }
 
     func zermDictationPing(connectionID: Int) throws {

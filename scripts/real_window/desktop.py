@@ -126,10 +126,6 @@ class Desktop:
     def session(self) -> dict:
         return self.call("session")
 
-    def secure_input(self) -> dict:
-        """Whether macOS Secure Event Input is enabled and which PID holds kCGSSessionSecureInputPID."""
-        return self.call("secure-input")
-
     def reduces_motion(self) -> bool:
         """Whether macOS tells apps that start now to reduce motion."""
         return self.call("reduce-motion")["on"]
@@ -137,6 +133,10 @@ class Desktop:
     def modifiers(self) -> dict[str, list[str]]:
         """Modifier keys currently reported as held by macOS HID and combined session state."""
         return self.call("modifiers")
+
+    def secure_input(self) -> dict:
+        """Whether macOS Secure Event Input is enabled and which PID holds kCGSSessionSecureInputPID."""
+        return self.call("secure-input")
 
     def assert_no_modifiers(self, when: str) -> None:
         """Fails loudly if macOS still reports any modifier key held."""

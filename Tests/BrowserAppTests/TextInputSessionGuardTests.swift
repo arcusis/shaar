@@ -23,6 +23,8 @@ private final class FakeTextInputEnvironment: TextInputSessionEnvironment {
   var inputContextOwnerWindow: NSWindow?
 
   var events: [String] = []
+  var endedEditingWindows: [ObjectIdentifier] = []
+  var resignedWindows: [ObjectIdentifier] = []
   var loggedWarnings: [String] = []
   var secureInputSnapshot = SecureInputSnapshot(
     isEnabled: false, holderPID: nil, autoFillPanelPIDs: [])
@@ -58,10 +60,12 @@ private final class FakeTextInputEnvironment: TextInputSessionEnvironment {
   }
 
   func endEditing(in window: NSWindow) {
+    endedEditingWindows.append(ObjectIdentifier(window))
     events.append("endEditing")
   }
 
   func resignFirstResponder(in window: NSWindow) {
+    resignedWindows.append(ObjectIdentifier(window))
     hasFirstResponder = false
     firstResponderOwner = nil
     events.append("makeFirstResponder(nil)")
@@ -279,16 +283,23 @@ final class TextInputSessionGuardTests: XCTestCase {
     )
   }
 
-  func testApplicationWillTerminateTearsDownAllWindows() {
+  func testApplicationWillTerminateTearsDownSeveralWindowsEachExactlyOnce() {
     let env = FakeTextInputEnvironment()
-    env.allWindows = [makeWindow(), makeWindow()]
+    let winA = makeWindow()
+    let winB = makeWindow()
+    let winC = makeWindow()
+    env.allWindows = [winA, winB, winC]
     let guardObj = TextInputSessionGuard(environment: env)
 
     guardObj.handleApplicationWillTerminate()
 
+    let expectedIDs = [ObjectIdentifier(winA), ObjectIdentifier(winB), ObjectIdentifier(winC)]
+    XCTAssertEqual(env.endedEditingWindows, expectedIDs)
+    XCTAssertEqual(env.resignedWindows, expectedIDs)
     XCTAssertEqual(
       env.events,
       [
+        "endEditing", "makeFirstResponder(nil)",
         "endEditing", "makeFirstResponder(nil)",
         "endEditing", "makeFirstResponder(nil)",
         "discardMarkedText", "deactivate", "updateWindows",
@@ -421,13 +432,10 @@ final class TextInputSessionGuardTests: XCTestCase {
     XCTAssertEqual(env.events, ["discardMarkedText", "deactivate", "updateWindows"])
   }
 
-  func testLiveTextInputSessionEnvironmentOffscreenSurface() {
+  func testLiveTextInputSessionEnvironmentFirstResponderAndSnapshotConsistency() {
     let env = LiveTextInputSessionEnvironment()
     XCTAssertEqual(env.currentPID, getpid())
-    _ = env.isAppActive
-    _ = env.isSecureInputEnabled
-    _ = env.hasCurrentInputContext
-    _ = env.allWindows
+    XCTAssertFalse(env.isAppActive)
 
     let window = makeWindow()
     let pageView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
@@ -440,21 +448,15 @@ final class TextInputSessionGuardTests: XCTestCase {
     XCTAssertTrue(window.makeFirstResponder(childView))
     XCTAssertTrue(env.isFirstResponderOwned(by: pageView, in: window))
     XCTAssertFalse(env.isFirstResponderOwned(by: otherView, in: window))
-
-    _ = env.currentInputContextBelongs(to: pageView)
-    _ = env.currentInputContextBelongs(to: window)
+    XCTAssertFalse(env.currentInputContextBelongs(to: pageView))
+    XCTAssertFalse(env.currentInputContextBelongs(to: window))
 
     env.endEditing(in: window)
     env.resignFirstResponder(in: window)
     XCTAssertFalse(env.isFirstResponderOwned(by: pageView, in: window))
 
-    env.discardMarkedTextInCurrentInputContext()
-    env.deactivateCurrentInputContext()
-    env.activateCurrentInputContext()
-    env.updateWindows()
-
     let snapshot = env.readSecureInputSnapshot()
-    XCTAssertNotNil(snapshot.autoFillPanelPIDs)
-    env.logWarning("TextInputSessionGuard unit test log check")
+    XCTAssertEqual(snapshot.isEnabled, env.isSecureInputEnabled)
+    XCTAssertFalse(snapshot.autoFillPanelPIDs.contains(env.currentPID))
   }
 }

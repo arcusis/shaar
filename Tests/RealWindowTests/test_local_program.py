@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""What the local program scenario decides, and what its two servers say. The app itself runs only in CI."""
+"""What the local program scenario decides, and what its servers say. The app itself runs only in CI."""
 
 from pathlib import Path
 import sys
@@ -21,7 +21,7 @@ from scenarios.dialogs import PromptCase
 from scenarios.local_program import LOCAL_NETWORK, THIS_MAC
 from site_server import Site
 
-ORIGIN = "http://127.0.0.1:1"
+ORIGIN = "https://example.com"
 GREETED = {"answer": {"text": local_program.GREETING}, "reached": True}
 REFUSED = {"answer": {"error": "TypeError"}, "reached": False}
 SILENT = {"answer": None, "reached": False}
@@ -33,7 +33,7 @@ class LocalProgramTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.evidence = evidence.Evidence(Path(directory.name))
         self.case = PromptCase(mock.Mock(), self.evidence, "case")
-        self.case.site.origin = ORIGIN
+        self.case.site.origin = "http://127.0.0.1:1"
         self.case.browser.ordinary_windows.return_value = [{"id": 7}]
         self.program = mock.Mock(server_address=("127.0.0.1", 2))
         self.program.events.return_value = []
@@ -45,11 +45,18 @@ class LocalProgramTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def failed(self, action, outcomes):
+    def failed(self, action, outcomes, control_outcomes=None):
         self.evidence.checks.clear()
-        with mock.patch.object(local_program, "outcome", side_effect=outcomes), \
+        with mock.patch.object(local_program, "public_outcome", side_effect=outcomes), \
+                mock.patch.object(local_program, "outcome", side_effect=control_outcomes or [GREETED]), \
                 mock.patch.multiple(local_program, open_private_window=mock.DEFAULT, open_privately=mock.DEFAULT,
-                                    close_window=mock.DEFAULT, allow_system_prompt=mock.Mock(return_value=None)):
+                                    close_window=mock.DEFAULT, allow_system_prompt=mock.Mock(return_value=None),
+                                    open_public_page=mock.DEFAULT,
+                                    open_console=mock.Mock(return_value="inspector"),
+                                    open_devtools_console=mock.Mock(return_value="devtools"),
+                                    run_fetch=mock.Mock(return_value=0.0),
+                                    run_control_fetch=mock.Mock(return_value="200"),
+                                    wait_until=mock.Mock(return_value=True)):
             action(self.case)
         self.assertTrue(self.evidence.checks)
         return [check.name for check in self.evidence.checks if check.status != evidence.PASS]
@@ -125,11 +132,11 @@ class LocalProgramTests(unittest.TestCase):
 
     def test_a_private_window_has_to_refuse_without_a_question(self):
         action = local_program.private_window({THIS_MAC: self.program, LOCAL_NETWORK: self.program})
-        self.assertEqual(self.failed(action, [GREETED, REFUSED, REFUSED]), [])
+        self.assertEqual(self.failed(action, [REFUSED, REFUSED], [GREETED]), [])
         self.assertIsNone(self.case.browser.window_id)
-        self.assertEqual(self.failed(action, [GREETED, REFUSED, SILENT]), ["local-network: the page gets an error"])
+        self.assertEqual(self.failed(action, [REFUSED, SILENT], [GREETED]), ["local-network: the page gets an error"])
         self.case.no_sheet = mock.Mock(return_value=False)
-        self.assertEqual(self.failed(action, [GREETED, REFUSED, REFUSED]),
+        self.assertEqual(self.failed(action, [REFUSED, REFUSED], [GREETED]),
                          ["this-mac: a private window asks nothing", "local-network: a private window asks nothing"])
 
     def test_an_address_that_a_private_window_loses_does_not_hide_the_other_checks(self):
@@ -138,7 +145,7 @@ class LocalProgramTests(unittest.TestCase):
 
         action = local_program.private_window({THIS_MAC: self.program, LOCAL_NETWORK: self.program})
         self.case.no_sheet = mock.Mock(side_effect=lambda: lose_one() or True)
-        self.assertEqual(self.failed(action, [GREETED, REFUSED, SILENT]),
+        self.assertEqual(self.failed(action, [REFUSED, SILENT], [GREETED]),
                          ["local-network: the page gets an error", "the address panel takes every typed address"])
         self.assertIsNone(self.case.browser.lost_addresses)
 
@@ -162,11 +169,17 @@ class LocalProgramTests(unittest.TestCase):
         self.assertEqual(local_program.local_address("\n".join(lines)), "192.168.64.3")
         self.assertIsNone(local_program.local_address("\n".join(lines[:3])))
 
-    def test_only_the_page_below_public_counts_as_public(self):
-        site = self.server(local_program.PageHandler)
-        for path, policy in ((local_program.PUBLIC_PAGE, "treat-as-public-address"), (local_program.PAGE, None)):
-            with urlopen(f"{site.origin}{path}?name=page", timeout=5) as answer:
-                self.assertEqual(answer.headers["Content-Security-Policy"], policy)
+    def test_fetch_expression_builds_runtime_markers_without_double_quotes(self):
+        expr = local_program.fetch_expression(self.program, "sample-tag")
+        self.assertNotIn('"', expr)
+        self.assertNotIn("LNA_OK:sample-tag:", expr)
+        self.assertNotIn("LNA_ERR:sample-tag:", expr)
+        self.assertIn("'LNA_'+'OK:sample-tag:'", expr)
+        self.assertIn("'LNA_'+'ERR:sample-tag:'", expr)
+        ctrl = local_program.control_fetch_expression("https://example.com/")
+        self.assertNotIn('"', ctrl)
+        self.assertNotIn("LNA_CTRL:", ctrl)
+        self.assertIn("'LNA_'+'CTRL:'", ctrl)
 
     def test_the_program_greets_every_page_keeps_who_asked_and_takes_nothing(self):
         program = self.server(local_program.ProgramHandler)

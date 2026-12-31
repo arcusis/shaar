@@ -1114,7 +1114,14 @@ final class BrowserEngine: PageKeyboard {
       if let url = document {
         if !loading, !address.isEmpty, let local = self.tabEngines[id]?.localPage, local.url != url
         {
-          self.tabEngines[id]?.localPage = nil
+          if Self.sharesAllowedLocalOrigin(url, with: local.url) {
+            switch local {
+            case .existing: self.tabEngines[id]?.localPage = .existing(url)
+            case .allowed: self.tabEngines[id]?.localPage = .allowed(url)
+            }
+          } else {
+            self.tabEngines[id]?.localPage = nil
+          }
         }
         self.inspectors[id]?.documentChanged(url: url)
         self.developerDocumentChanged(id, url: url, profileID: profile)

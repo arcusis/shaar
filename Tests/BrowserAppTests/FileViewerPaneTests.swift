@@ -656,6 +656,35 @@ struct FileViewerPaneTests {
 
   // MARK: - 9. Zero Network Requests & Zero Script Execution (.html, .svg, .xml, .md, .pdf, .docx)
 
+  @Test func onlyTheExactLocalhostRadarRequestIsExcluded() throws {
+    let server = try LocalHTTPRequestCounter()
+    defer { server.stop() }
+    let radar = "GET / HTTP/1.1\r\nHost: localhost:\(server.port)\r\nConnection: close\r\n\r\n"
+    server.record(Data(radar.utf8))
+    #expect(server.unexpectedConnections.isEmpty)
+
+    for other in [
+      radar.replacingOccurrences(of: "GET / ", with: "GET /html-img "),
+      radar.replacingOccurrences(of: "localhost:", with: "127.0.0.1:"),
+      radar.replacingOccurrences(of: "\(server.port)", with: "0"),
+      radar.replacingOccurrences(of: "Connection:", with: "Accept: */*\r\nConnection:"),
+      String(radar.dropLast()), radar + "extra", "",
+    ] {
+      let before = server.unexpectedConnections.count
+      server.record(Data(other.utf8))
+      #expect(server.unexpectedConnections.count == before + 1)
+    }
+    #expect(server.unexpectedConnections.last == .empty)
+  }
+
+  @Test func aRequestForAPreviewResourceIsCounted() async throws {
+    let server = try LocalHTTPRequestCounter()
+    defer { server.stop() }
+    let url = try #require(URL(string: "http://127.0.0.1:\(server.port)/html-img"))
+    _ = try await URLSession.shared.data(from: url)
+    #expect(server.unexpectedConnections == [.request])
+  }
+
   @Test func previewsWithScriptsAndLoopbackLinksMakeZeroNetworkRequests() async throws {
     let dir = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -796,7 +825,7 @@ struct FileViewerPaneTests {
       })
     try await renderOffscreenQuickLookAndWaitUntilLoaded(url: pdfURL)
 
-    #expect(server.requestCount == 0)
+    #expect(server.unexpectedConnections.isEmpty)
     _ = store
   }
 
@@ -816,7 +845,7 @@ struct FileViewerPaneTests {
     #expect(resolution.isOfficeOrIWork)
 
     try await renderOffscreenQuickLookAndWaitUntilLoaded(url: docxURL)
-    #expect(server.requestCount == 0)
+    #expect(server.unexpectedConnections.isEmpty)
   }
 
   // MARK: - 10. Crash & Retry 5 Times Leaves Exact Same Tab Count (Point 2)
@@ -1376,13 +1405,51 @@ private final class LocalHTTPRequestCounter: @unchecked Sendable {
   let port: UInt16
   private let serverFD: Int32
   private let lock = NSLock()
-  private var _requestCount = 0
+  enum Connection: Equatable {
+    case radar, empty, request
+  }
+
+  private var connections: [Connection] = []
   private var stopped = false
 
-  var requestCount: Int {
-    lock.lock()
-    defer { lock.unlock() }
-    return _requestCount
+  var unexpectedConnections: [Connection] {
+    lock.withLock { connections.filter { $0 != .radar } }
+  }
+
+  // Command panel tests can discover this listener from a different test process.
+  private var radarRequest: Data {
+    Data("GET / HTTP/1.1\r\nHost: localhost:\(port)\r\nConnection: close\r\n\r\n".utf8)
+  }
+
+  @discardableResult
+  func record(_ data: @autoclosure () -> Data) -> Bool {
+    lock.withLock {
+      guard !stopped else { return false }
+      connections.append(classify(data()))
+      return true
+    }
+  }
+
+  private func classify(_ data: Data) -> Connection {
+    if data.isEmpty { return .empty }
+    return data == radarRequest ? .radar : .request
+  }
+
+  private func readRequest(_ fd: Int32) -> Data {
+    // Allow split headers, but never ignore a longer request or wait for an idle peer.
+    let expected = radarRequest
+    var bytes = [UInt8](repeating: 0, count: expected.count + 1)
+    var data = Data()
+    let deadline = ContinuousClock.now + .seconds(2)
+    while data.count < expected.count, ContinuousClock.now < deadline {
+      var socket = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+      guard poll(&socket, 1, 25) > 0 else { continue }
+      let count = recv(fd, &bytes, bytes.count, MSG_DONTWAIT)
+      guard count > 0 else { break }
+      data.append(contentsOf: bytes.prefix(count))
+      if !expected.starts(with: data) { break }
+    }
+    return data
   }
 
   init() throws {
@@ -1431,14 +1498,15 @@ private final class LocalHTTPRequestCounter: @unchecked Sendable {
     while true {
       let clientFD = accept(serverFD, nil, nil)
       if clientFD < 0 { break }
-      lock.lock()
-      let isStopped = stopped
-      if !isStopped { _requestCount += 1 }
-      lock.unlock()
+      guard record(readRequest(clientFD)) else {
+        close(clientFD)
+        break
+      }
+      var yes: Int32 = 1
+      setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
       let response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
       _ = response.withCString { send(clientFD, $0, strlen($0), 0) }
       close(clientFD)
-      if isStopped { break }
     }
   }
 

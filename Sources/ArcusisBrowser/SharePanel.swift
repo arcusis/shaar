@@ -65,6 +65,7 @@ struct SharePanelModel: Identifiable {
   let id = UUID()
   let rawURL: URL
   let cleanedURL: URL
+  let isLocalFile: Bool
   /// True when a URL is being shared (page share or `navigator.share` with a URL).
   let hasSharedURL: Bool
   /// True only when tracking parameters or redirect wrappers were actually removed.
@@ -84,8 +85,10 @@ struct SharePanelModel: Identifiable {
     guard let pageShare = PageShare(tab) else { return nil }
     self.rawURL = tab.url
     self.cleanedURL = pageShare.url
+    self.isLocalFile = pageShare.isLocalFile
     self.hasSharedURL = true
-    self.wasCleaned = pageShare.url.absoluteString != tab.url.absoluteString
+    self.wasCleaned =
+      !pageShare.isLocalFile && pageShare.url.absoluteString != tab.url.absoluteString
     self.requestingOriginLabel = nil
     self.subject = pageShare.title
     self.title = pageShare.title ?? Self.fallbackTitle(for: pageShare.url)
@@ -99,6 +102,7 @@ struct SharePanelModel: Identifiable {
   }
 
   init(webShare request: WebShareRequest, favicon: NSImage? = nil) {
+    self.isLocalFile = false
     if let sharedURL = request.url {
       let cleaned = CleanLink.clean(sharedURL)
       self.rawURL = sharedURL
@@ -137,8 +141,11 @@ struct SharePanelModel: Identifiable {
     self.sharingItems = items
   }
 
-  /// Scheme-free, tracking-free address shown under the page title.
+  /// Scheme-free, tracking-free address (or abbreviated path for local files) shown under the title.
   var displayURL: String {
+    if isLocalFile {
+      return (cleanedURL.path as NSString).abbreviatingWithTildeInPath
+    }
     let absolute = cleanedURL.absoluteString
     let withoutScheme: String
     if absolute.lowercased().hasPrefix("https://") {
@@ -155,6 +162,12 @@ struct SharePanelModel: Identifiable {
   }
 
   private static func fallbackTitle(for url: URL) -> String {
+    if url.isFileURL {
+      let name = url.lastPathComponent
+      if !name.isEmpty, name != "/" {
+        return name
+      }
+    }
     if let host = url.host(), !host.isEmpty {
       return host
     }
@@ -225,8 +238,10 @@ struct ShareToolbarButton: View {
   }
 
   private func open() {
-    guard store.pageShare() != nil, let page = store.session.selectedPage else { return }
-    let favicon = store.favicon(forPage: page.tab.id)
+    guard let share = store.pageShare(), let page = store.session.selectedPage else { return }
+    let favicon =
+      store.favicon(forPage: page.tab.id)
+      ?? (share.isLocalFile ? NSWorkspace.shared.icon(forFile: share.url.path) : nil)
     guard let model = SharePanelModel(tab: page.tab, favicon: favicon) else { return }
     engine?.extensionPanel = nil
     store.dismissCommand()

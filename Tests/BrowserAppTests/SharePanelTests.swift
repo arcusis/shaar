@@ -380,6 +380,21 @@ struct SharePanelTests {
     #expect(share.frame.minX - address.frame.maxX > siteControls.frame.minX - share.frame.maxX)
   }
 
+  @Test func localFileTabModelShowsFilenamePathAndSharesFileURL() throws {
+    let fileURL = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Downloads/Q4 Report.docx")
+    let model = try #require(
+      SharePanelModel(tab: BrowserTab(url: fileURL, title: "Q4 Report.docx")))
+    #expect(!model.wasCleaned)
+    #expect(model.cleanedURL == fileURL.standardizedFileURL)
+    #expect(model.title == "Q4 Report.docx")
+    #expect(model.subject == "Q4 Report.docx")
+    #expect(model.displayURL == "~/Downloads/Q4 Report.docx")
+    let sharedURL = try #require(model.sharingItems.first as? NSURL)
+    #expect(sharedURL.isFileURL)
+    #expect(sharedURL as URL == fileURL.standardizedFileURL)
+  }
+
   private func noopActions() -> SharePanelActions {
     SharePanelActions(
       copyLink: {},

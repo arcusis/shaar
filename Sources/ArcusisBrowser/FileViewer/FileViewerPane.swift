@@ -426,6 +426,9 @@ struct FileViewerPane: View {
     case .plainText(_, let text, _):
       plainTextView(text)
 
+    case .staticImage(_, let image, _):
+      staticImageView(image)
+
     case .message(let item, let resolution):
       FileViewerMessageView(
         resolution: resolution,
@@ -440,6 +443,14 @@ struct FileViewerPane: View {
     case .crashed(let item, let resolution, _, _):
       crashedView(item: item, resolution: resolution)
     }
+  }
+
+  private func staticImageView(_ image: NSImage) -> some View {
+    Image(nsImage: image)
+      .resizable()
+      .scaledToFit()
+      .padding(16)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private func plainTextView(_ text: String) -> some View {
@@ -653,6 +664,7 @@ struct FileViewerQuickLookView: NSViewRepresentable {
     preview.shouldCloseWithWindow = false
     preview.previewItem = url as NSURL
     context.coordinator.reloadToken = reloadToken
+    context.coordinator.scrollbarController.beginTracking(preview: preview)
     return preview
   }
 
@@ -662,21 +674,26 @@ struct FileViewerQuickLookView: NSViewRepresentable {
     if preview.previewItem?.previewItemURL != url {
       preview.previewItem = target
       context.coordinator.reloadToken = reloadToken
+      context.coordinator.scrollbarController.beginTracking(preview: preview)
     } else if context.coordinator.reloadToken != reloadToken {
       context.coordinator.reloadToken = reloadToken
       preview.refreshPreviewItem()
+      context.coordinator.scrollbarController.beginTracking(preview: preview)
     }
   }
 
   static func dismantleNSView(_ preview: QLPreviewView, coordinator: Coordinator) {
+    coordinator.scrollbarController.stop()
     preview.previewItem = nil
     preview.close()
   }
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
+  @MainActor
   final class Coordinator {
     var reloadToken: UInt64 = 0
+    let scrollbarController = QuickLookEdgeScrollbarController()
   }
 }
 

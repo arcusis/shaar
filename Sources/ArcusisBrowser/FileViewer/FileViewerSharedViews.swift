@@ -31,7 +31,7 @@ enum FileViewerStrings {
       return PanelsL10n.string("Cannot read this file")
     case .message(.tooLarge):
       return PanelsL10n.string("File is too large to preview")
-    case .message(.unsupported), .chromium, .quickLook, .plainText:
+    case .message(.unsupported), .chromium, .quickLook, .plainText, .staticImage:
       return PanelsL10n.string("Preview unavailable")
     }
   }
@@ -54,7 +54,7 @@ enum FileViewerStrings {
       return PanelsL10n.format(
         "This file is %@ (preview limit is %@). Open it in its own app instead.",
         .string(sizeText), .string(limitText))
-    case .message(.unsupported), .chromium, .quickLook, .plainText:
+    case .message(.unsupported), .chromium, .quickLook, .plainText, .staticImage:
       switch surface {
       case .pane:
         return PanelsL10n.string(

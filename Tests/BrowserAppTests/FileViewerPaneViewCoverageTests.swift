@@ -371,8 +371,8 @@ struct FileViewerPaneViewCoverageTests {
     let dir = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
     let csvURL = try makeFile(in: dir, name: "sales.csv", data: Data("a,b\n1,2\n".utf8))
-    let svgURL = try makeFile(
-      in: dir, name: "logo.svg", data: Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8))
+    let heicURL = try makeFile(
+      in: dir, name: "photo.heic", data: Data("heic".utf8))
 
     let (store, engine, _) = try makeFixture()
     let profileID = store.session.selectedSpace.profileID
@@ -395,8 +395,8 @@ struct FileViewerPaneViewCoverageTests {
     }
 
     let csvItem = makeItem(id: "csv", url: csvURL, fileSize: 1_200_000, profileID: profileID)
-    let svgItem = makeItem(id: "svg", url: svgURL, fileSize: 512, profileID: profileID)
-    pane.open(csvItem, in: [csvItem, svgItem])
+    let heicItem = makeItem(id: "heic", url: heicURL, fileSize: 512, profileID: profileID)
+    pane.open(csvItem, in: [csvItem, heicItem])
     #expect(
       await eventually {
         if case .quickLook = pane.state { return true }
@@ -429,7 +429,7 @@ struct FileViewerPaneViewCoverageTests {
 
     // Switch to non-Office Quick Look item (updates QLPreviewView URL, hides Office bottom button).
     #expect(pane.step(1))
-    #expect(await eventually { pane.currentItem?.id == "svg" })
+    #expect(await eventually { pane.currentItem?.id == "heic" })
     page.settle()
     #expect(buttons(in: page, labeled: "Open in Numbers").isEmpty)
   }

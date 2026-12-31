@@ -85,6 +85,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     /// The field's text when it took the keyboard. Nil once another view has the keyboard.
     private var heldText: String?
     private var restoreTask: Task<Void, Never>?
+    private(set) var restoreAttempts = 0
     /// The view under the current click may take the keyboard, but only for a moment.
     private var takesFocusBack = false
     private weak var anchorView: AnchorView?
@@ -283,6 +284,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     }
 
     private func stopHoldingFocus() {
+      restoreAttempts = 0
       heldText = nil
       takesFocusBack = false
       restoreTask?.cancel()
@@ -293,20 +295,27 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     /// time the keyboard moves from one view to another.
     private func scheduleRestore() {
       guard heldText != nil || takesFocusBack, restoreTask == nil else { return }
+      let retry = restoreAttempts >= 2
       restoreTask = Task { @MainActor [weak self] in
+        if retry {
+          do { try await Task.sleep(for: Self.retryInterval) } catch { return }
+        }
         guard !Task.isCancelled, let self else { return }
         self.restoreTask = nil
-        self.restoreFocusIfLost()
+        self.restoreFocusIfLost(afterDelay: retry)
       }
     }
 
     /// Takes the keyboard back when no view has it. SwiftUI text fields in all windows share one
     /// field editor, so a field in another window takes it out of this one (#4101). Only the key
     /// window may take it back; the others wait until they become key.
-    private func restoreFocusIfLost() {
+    private func restoreFocusIfLost(afterDelay: Bool) {
       guard let view = anchorView, let window = view.window else { return }
       let field = Self.findField(near: view, in: window, identifier: identifier, label: label)
       if field.map({ Self.isFocused($0, in: window) }) == true {
+        // An immediate check can precede another loss on the next main queue turn.
+        // Losses spaced beyond the retry interval already leave the main thread free.
+        if afterDelay { restoreAttempts = 0 }
         takesFocusBack = false
         return
       }
@@ -317,8 +326,16 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       }
       guard window.isKeyWindow, canFocus?() == true, window.attachedSheet == nil,
         NSApp?.modalWindow == nil,
-        let field, focus(field, in: window)
+        let field
       else { return }
+      guard restoreAttempts < Self.maxRetryAttempts else {
+        stopHoldingFocus()
+        return
+      }
+      // AppKit can report another change inside makeFirstResponder. Count it before
+      // that call and only reset once the editor still holds focus on the delayed check.
+      restoreAttempts += 1
+      guard focus(field, in: window) else { return }
       takesFocusBack = false
       if field.stringValue == heldText {
         applySelectionIfNeeded(to: field)

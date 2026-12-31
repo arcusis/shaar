@@ -187,10 +187,12 @@ def create_rule(case: Case, url: str) -> None:
     case.desktop.click(*center(url_field["frame"]))
     case.desktop.key("a", "cmd")
     case.desktop.type(url)
-    save_button = scroll_drawer_to(case, SAVE_BUTTON, ("AXButton",), pixels=-300)
-    if not save_button:
-        raise BrowserError("Network rules editor has no visible Save button")
-    case.desktop.click(*center(save_button["frame"]))
+    case.desktop.key("return")
+    if not wait_until(lambda: has_rule(app_nodes(case), url), 3, 0.2):
+        save_button = scroll_drawer_to(case, SAVE_BUTTON, ("AXButton",), pixels=-300)
+        if not save_button:
+            raise BrowserError("Network rules editor has no visible Save button")
+        case.desktop.click(*center(save_button["frame"]))
     if panel := drawer_panel(app_nodes(case)):
         case.desktop.scroll(*center(panel["frame"]), 360)
         time.sleep(0.3)

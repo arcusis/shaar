@@ -140,6 +140,12 @@ class FakeDevToolsState:
                 self.typing_command = False
                 if scenario.SHOW_NETWORK_RULES in self.command_buffer:
                     self.drawer_open[self.active_tab] = True
+            elif self.editor_open:
+                self.editor_open = False
+                if self.tab_scope[self.active_tab] == scenario.THIS_SITE:
+                    self.site_rules[self.active_tab].append(self.editor_url)
+                else:
+                    self.project_rules.append(self.editor_url)
             elif self.panel_open:
                 self.panel_open = False
                 if self.allow_add_folder:

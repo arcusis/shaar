@@ -11,6 +11,7 @@ struct LocalhostErrorPill: View {
   let reduceMotion: Bool
   var language: BrowserLanguage = .currentLaunchLanguage
   var inspector: () -> InspectorModel? = { nil }
+  @Environment(\.pageFloatingOverlayAnchor) private var overlayAnchor
   @State private var showing = false
   @State private var lastDismissedUptime: TimeInterval = -.greatestFiniteMagnitude
 
@@ -53,9 +54,11 @@ struct LocalhostErrorPill: View {
             LocalhostIssuesPopoverAnchor(
               isPresented: $showing,
               reduceMotion: reduceMotion,
+              parentAnchorReference: overlayAnchor,
               onDidClose: { lastDismissedUptime = ProcessInfo.processInfo.systemUptime }
             ) {
               LocalhostIssuesView(state: state, inspector: inspector, showing: $showing)
+                .buttonStyle(.automatic)
                 .shellLocalization()
             }
           )
@@ -93,6 +96,7 @@ struct LocalhostErrorPill: View {
 struct LocalhostIssuesPopoverAnchor<Content: View>: NSViewRepresentable {
   @Binding var isPresented: Bool
   let reduceMotion: Bool
+  var parentAnchorReference: PageFloatingOverlayAnchorReference? = nil
   var onDidClose: () -> Void = {}
   @ViewBuilder let content: () -> Content
 
@@ -106,11 +110,13 @@ struct LocalhostIssuesPopoverAnchor<Content: View>: NSViewRepresentable {
   func makeNSView(context: Context) -> LocalhostIssuesPopoverAnchorView {
     let view = LocalhostIssuesPopoverAnchorView()
     context.coordinator.anchorView = view
+    context.coordinator.parentAnchorReference = parentAnchorReference
     return view
   }
 
   func updateNSView(_ nsView: LocalhostIssuesPopoverAnchorView, context: Context) {
     context.coordinator.anchorView = nsView
+    context.coordinator.parentAnchorReference = parentAnchorReference
     context.coordinator.setPresented = { isPresented = $0 }
     context.coordinator.onDidClose = onDidClose
     context.coordinator.sync(
@@ -142,6 +148,7 @@ final class LocalhostIssuesPopoverCoordinator<Content: View>: NSObject, NSPopove
   typealias CloseHandler = @MainActor (NSPopover) -> Void
 
   weak var anchorView: NSView?
+  var parentAnchorReference: PageFloatingOverlayAnchorReference?
   var setPresented: (Bool) -> Void
   var onDidClose: () -> Void
 
@@ -184,17 +191,17 @@ final class LocalhostIssuesPopoverCoordinator<Content: View>: NSObject, NSPopove
         popover?.animates = !reduceMotion
         return
       }
-      let present = { [weak self] in
-        guard let self else { return }
-        self.pendingShow = false
-        self.presentIfNeeded(reduceMotion: reduceMotion)
-      }
       if asyncShow {
         guard !pendingShow else { return }
         pendingShow = true
-        DispatchQueue.main.async(execute: present)
+        DispatchQueue.main.async { [weak self] in
+          guard let self else { return }
+          self.pendingShow = false
+          self.presentIfNeeded(reduceMotion: reduceMotion)
+        }
       } else {
-        present()
+        pendingShow = false
+        presentIfNeeded(reduceMotion: reduceMotion)
       }
     } else if isShowingPopover, let popover {
       isShowingPopover = false
@@ -216,9 +223,28 @@ final class LocalhostIssuesPopoverCoordinator<Content: View>: NSObject, NSPopove
     hostingController = nil
   }
 
+  func resolvedPresentationTarget() -> (rect: NSRect, view: NSView)? {
+    guard let view = anchorView, let sourceWindow = view.window, !view.bounds.isEmpty else {
+      return nil
+    }
+    if let parentAnchor = parentAnchorReference?.view,
+      let parentWindow = parentAnchor.window,
+      parentWindow !== sourceWindow
+    {
+      let rectInSource = view.convert(view.bounds, to: nil)
+      let rectOnScreen = sourceWindow.convertToScreen(rectInSource)
+      let rectInParentWindow = parentWindow.convertFromScreen(rectOnScreen)
+      let rectInParentAnchor = parentAnchor.convert(rectInParentWindow, from: nil)
+      if !rectInParentAnchor.isEmpty {
+        return (rectInParentAnchor, parentAnchor)
+      }
+    }
+    return (view.bounds, view)
+  }
+
   private func presentIfNeeded(reduceMotion: Bool) {
     guard wantsPresented, !isShowingPopover,
-      let view = anchorView, view.window != nil, !view.bounds.isEmpty,
+      let target = resolvedPresentationTarget(),
       let hostingController
     else { return }
     let popover = self.popover ?? NSPopover()
@@ -229,7 +255,7 @@ final class LocalhostIssuesPopoverCoordinator<Content: View>: NSObject, NSPopove
     hostingController.view.layoutSubtreeIfNeeded()
     self.popover = popover
     isShowingPopover = true
-    showHandler(popover, view.bounds, view, .maxY)
+    showHandler(popover, target.rect, target.view, .maxY)
   }
 
   func popoverDidClose(_ notification: Notification) {

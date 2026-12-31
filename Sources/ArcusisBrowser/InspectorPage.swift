@@ -27,16 +27,21 @@ struct InspectorPage: View {
             isNativeFile: engine.nativeFileTabs.page(tabID) != nil
           )
           .overlay(alignment: .bottomTrailing) {
-            if let state = engine.localhostErrorPills[tabID],
-              engine.store?.htmlFullscreenFillsWindow != true,
-              engine.store?.pageWindowTabID != tabID
-            {
-              LocalhostErrorPill(
-                state: state,
-                reduceMotion: BrowserWindow.reduceMotionEnabled(
-                  systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion),
-                inspector: { inspector(for: state) }
-              )
+            let pillState = engine.localhostErrorPills[tabID]
+            let reducePillMotion = BrowserWindow.reduceMotionEnabled(
+              systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion)
+            let showsPill =
+              pillState.map { $0.count > 0 } == true
+              && engine.store?.htmlFullscreenFillsWindow != true
+              && engine.store?.pageWindowTabID != tabID
+            if let state = pillState, showsPill {
+              PageFloatingOverlay {
+                LocalhostErrorPill(
+                  state: state,
+                  reduceMotion: reducePillMotion,
+                  inspector: { inspector(for: state) }
+                )
+              }
               .padding(12)
             }
           }

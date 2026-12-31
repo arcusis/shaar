@@ -712,6 +712,23 @@ struct LocalhostConsoleNetworkTests {
     #expect(closeCalls == 1)
     #expect(!coordinator.isShowingPopover)
 
+    // When hosted inside a child NSPanel (PageFloatingOverlay), popover anchors to the parent window.
+    let childPanel = PageFloatingOverlayPanel(allowsKeyFocus: false)
+    childPanel.setFrame(NSRect(x: -19_680, y: -19_988, width: 74, height: 32), display: false)
+    let panelButtonAnchor = LocalhostIssuesPopoverAnchorView(
+      frame: NSRect(x: 4, y: 4, width: 38, height: 24))
+    childPanel.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 74, height: 32))
+    childPanel.contentView?.addSubview(panelButtonAnchor)
+    let parentRef = PageFloatingOverlayAnchorReference()
+    parentRef.view = anchor
+    coordinator.anchorView = panelButtonAnchor
+    coordinator.parentAnchorReference = parentRef
+    let resolved = try #require(coordinator.resolvedPresentationTarget())
+    #expect(resolved.view === anchor)
+    #expect(resolved.rect == NSRect(x: 4, y: 4, width: 38, height: 24))
+    coordinator.anchorView = anchor
+    coordinator.parentAnchorReference = nil
+
     // Dismantle clears delegate and tears down popover state cleanly.
     coordinator.sync(
       isPresented: true, reduceMotion: false, content: Text("four"), asyncShow: false)

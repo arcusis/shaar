@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import SwiftUI
 import Testing
 
@@ -12,15 +13,22 @@ import Testing
 /// What VoiceOver reads. A button with a menu says what it is for; three dots alone say "More".
 @Suite(.serialized) @MainActor
 struct SpokenNameTests {
-  private func names(
-    in view: some View, size: NSSize = NSSize(width: 300, height: 80)
-  ) -> [[String]] {
+  private func waitForNames(
+    in view: some View,
+    size: NSSize = NSSize(width: 300, height: 80),
+    matching predicate: @escaping ([[String]]) -> Bool
+  ) async -> [[String]] {
     let page = UnseenPage(view, size: size)
     defer { page.close() }
-    return page.menuNames
+    var latest = page.menuNames
+    _ = await eventually {
+      latest = page.menuNames
+      return predicate(latest)
+    }
+    return latest
   }
 
-  @Test func theMenuOfEachSpaceSaysWhichSpace() throws {
+  @Test func theMenuOfEachSpaceSaysWhichSpace() async throws {
     let store = BrowserStore(session: BrowserSession.fresh())
     let overview = LibrarySpacesOverview(
       store: store, query: "", onSelectSpace: { _ in }, onSelectTab: { _, _ in },
@@ -29,42 +37,63 @@ struct SpokenNameTests {
       [PanelsL10n.format("Space options for %@", .string($0.name))]
     }
     #expect(expected.count > 1)
-    #expect(names(in: overview, size: NSSize(width: 900, height: 600)) == expected)
+    let actual = await waitForNames(
+      in: overview, size: NSSize(width: 900, height: 600), matching: { $0 == expected })
+    #expect(actual == expected)
   }
 
-  @Test func theMenusOfTheSidebarAndOfAPaneSayWhatTheyAreFor() throws {
+  @Test func theMenusOfTheSidebarAndOfAPaneSayWhatTheyAreFor() async throws {
     var session = BrowserSession.fresh()
     let one = session.open(URL(string: "https://one.example/")!)
     let two = session.open(URL(string: "https://two.example/")!)
     let (first, second) = (try #require(one), try #require(two))
     let store = BrowserStore(session: session)
-    let sidebar = names(in: BrowserSidebar(store: store), size: NSSize(width: 260, height: 600))
-    #expect(sidebar.contains([ShellL10n.string("Add Folder or Space")]), "\(sidebar)")
+    let addLabel = [ShellL10n.string("Add Folder or Space")]
+    let sidebar = await waitForNames(
+      in: BrowserSidebar(store: store), size: NSSize(width: 260, height: 600),
+      matching: { $0.contains(addLabel) })
+    #expect(sidebar.contains(addLabel), "\(sidebar)")
     store.splitTabs(first, second)
-    let pane = names(in: SplitPaneToolbar(store: store, tabID: first, engine: nil))
-    #expect(pane == [[ShellL10n.string("Pane options")]])
+    let paneExpected = [[ShellL10n.string("Pane options")]]
+    let pane = await waitForNames(
+      in: SplitPaneToolbar(store: store, tabID: first, engine: nil),
+      matching: { $0 == paneExpected })
+    #expect(pane == paneExpected)
   }
 
-  @Test func theSignOfAPrivateWindowIsOneElement() {
+  @Test func theSignOfAPrivateWindowIsOneElement() async {
     let page = UnseenPage(
       BrowserChromeSurface(store: BrowserStore(privateSession: .fresh()), engine: nil),
       size: NSSize(width: 900, height: 44))
     defer { page.close() }
-    let signs = page.elements.filter { $0.identifier == "browser.private.marker" }
-    #expect(signs.map(\.text) == [ShellL10n.string("Private browsing")])
+    let expected = [ShellL10n.string("Private browsing")]
+    var actual: [String] = []
+    _ = await eventually {
+      actual = page.elements.filter { $0.identifier == "browser.private.marker" }.map(\.text)
+      return actual == expected
+    }
+    #expect(actual == expected)
   }
 
   /// The text of a label may come second. The name of its symbol never comes.
-  @Test func theNameComesBeforeTheTextOfTheLabel() {
+  @Test func theNameComesBeforeTheTextOfTheLabel() async {
     let filter = menu(Label("Filter", systemImage: "circle").spoken(as: "Filter downloads"))
-    #expect(names(in: filter.menuStyle(.borderlessButton)) == [["Filter downloads", "Filter"]])
-    #expect(names(in: filter.menuStyle(.button).buttonStyle(.plain)) == [["Filter downloads"]])
+    let borderlessExpected = [["Filter downloads", "Filter"]]
+    let borderless = await waitForNames(
+      in: filter.menuStyle(.borderlessButton), matching: { $0 == borderlessExpected })
+    #expect(borderless == borderlessExpected)
+    let plainExpected = [["Filter downloads"]]
+    let plain = await waitForNames(
+      in: filter.menuStyle(.button).buttonStyle(.plain), matching: { $0 == plainExpected })
+    #expect(plain == plainExpected)
     let page = DevelopmentPage.detect(url: URL(string: "http://localhost:3000/")!)
     let actions = menu(DevelopmentModeLabel(page: page).spoken(as: "Page actions"))
-    #expect(names(in: actions.menuStyle(.borderlessButton)).first?.first == "Page actions")
+    let actionNames = await waitForNames(
+      in: actions.menuStyle(.borderlessButton), matching: { $0.first?.first == "Page actions" })
+    #expect(actionNames.first?.first == "Page actions")
   }
 
-  @Test func borderlessCaptionPopUpMenuHitsAcrossFullBoundsAndSpeaksCountedName() throws {
+  @Test func borderlessCaptionPopUpMenuHitsAcrossFullBoundsAndSpeaksCountedName() async throws {
     let view = PopUpMenuButton(
       style: .borderlessCaption(title: "In use", symbol: "camera.fill", color: .systemRed),
       spokenName: "2 active capture tabs",
@@ -76,7 +105,13 @@ struct SpokenNameTests {
     .fixedSize()
     let page = UnseenPage(view, size: NSSize(width: 240, height: 48))
     defer { page.close() }
-    #expect(page.menuNames == [["2 active capture tabs"]])
+    let expected = [["2 active capture tabs"]]
+    var menuNames = page.menuNames
+    _ = await eventually {
+      menuNames = page.menuNames
+      return menuNames == expected
+    }
+    #expect(menuNames == expected)
     let popUp = try #require(Self.popUpButton(in: page.host))
     let visibleFrame = popUp.alignmentRect(forFrame: popUp.convert(popUp.bounds, to: page.host))
     #expect(visibleFrame.width >= 40)

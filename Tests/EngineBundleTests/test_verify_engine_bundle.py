@@ -139,6 +139,8 @@ class EngineBundleVerifierTests(unittest.TestCase):
             }
             if plain_aperitif:
                 info["NSLocalNetworkUsageDescription"] = verifier.LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
+            if alert_service:
+                info["UNUserNotificationCenter"] = verifier.ALERT_NOTIFICATION_CENTER_SETTINGS
             (helper / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
             resources_dir = helper / "Contents/Resources"
             resources_dir.mkdir()
@@ -269,6 +271,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
                     ("CFBundleName", "Shaar Helper"),
                     ("CFBundleDisplayName", "Shaar Helper"),
                     ("CFBundleIconFile", "Shaar.icns"),
+                    ("UNUserNotificationCenter", {"UNDefaultSettings": {"UNSettingModalAlertStyle": False}}),
                 ):
                     with self.subTest(field=field):
                         altered = dict(correct, **{field: wrong})

@@ -19,7 +19,7 @@ import stat
 import struct
 import sys
 import tarfile
-from typing import BinaryIO, Callable, Iterator, NamedTuple
+from typing import Any, BinaryIO, Callable, Iterator, NamedTuple
 
 
 CHUNK_SIZE = 1024 * 1024
@@ -822,7 +822,7 @@ class SignedPackaging(NamedTuple):
 
     files: dict[str, bytes]
     removed: set[str]
-    info: dict[str, dict[str, str]]
+    info: dict[str, dict[str, Any]]
     localized_names: dict[str, str]
     # Added components must be disjoint from the pinned archive. None denotes
     # a required directory, every regular file has a pinned SHA-256.

@@ -721,6 +721,19 @@ class BundleAppTests(unittest.TestCase):
                         self.assertEqual(info.get("CFBundleDisplayName"), product_name)
                         self.assertEqual(info.get("CFBundleIconFile"), "app.icns")
                         self.assertNotIn("CFBundleIconName", info)
+                        self.assertEqual(
+                            info.get("UNUserNotificationCenter"),
+                            {
+                                "UNDefaultSettings": {
+                                    "UNSettingAlerts": True,
+                                    "UNSettingBadges": True,
+                                    "UNSettingSounds": True,
+                                    "UNSettingNotificationCenter": True,
+                                    "UNSettingLockScreen": True,
+                                    "UNSettingModalAlertStyle": True,
+                                },
+                            },
+                        )
                         self.assertEqual((contents / "Resources/app.icns").read_bytes(), ICON.read_bytes())
                         self.assertFalse((contents / "Resources/Shaar.icns").exists())
                         self.assertFalse((contents / "Resources/Assets.car").exists())

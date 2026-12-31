@@ -27,11 +27,17 @@
     }, 80);
     clip.srcObject = canvas.captureStream(12);
   }
+  if (pageName === 'navigate') {
+    clip.addEventListener('enterpictureinpicture', async () => {
+      await fetch('/navigate-on-drag');
+      location.replace('/plain.html?name=after-drag');
+    });
+  }
   clip.onclick = () => clip.play();
   document.getElementById('float').onclick = () => clip.requestPictureInPicture();
   // Register after load, before any playback. No capture device is opened.
   addEventListener('load', () => {
-    if (pageName === 'live') {
+    if (['plain', 'live', 'navigate'].includes(pageName)) {
       report('registered', {actions: []});
       return;
     }

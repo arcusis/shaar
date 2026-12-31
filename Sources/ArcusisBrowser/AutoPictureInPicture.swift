@@ -41,6 +41,11 @@ final class AutoPictureInPicture {
     self.engine = engine
   }
 
+  /// Whether Shaar's automatic floating video flow requested PiP for `page`.
+  func isAutomaticRequest(for page: UUID) -> Bool {
+    automaticRequests[page] != nil
+  }
+
   /// Called with the pages on screen after every selection change.
   func visiblePagesChanged(
     to visible: Set<UUID>, sessions: [UUID: MediaSessionState],

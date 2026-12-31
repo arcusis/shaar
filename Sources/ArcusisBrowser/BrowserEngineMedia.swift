@@ -252,6 +252,14 @@ extension BrowserEngine {
 
   func receivePictureInPicture(_ identity: String, active: Bool) {
     guard let id = ownedLiveTab(identity) else { return }
+    // Never close automatic floating video for a tab the user was watching; only exit PiP when
+    // an agent's own action opened it while the user is working somewhere else.
+    if active && !autoPictureInPicture.isAutomaticRequest(for: id)
+      && isLastInputByAgent(id) && !isTabVisibleInActiveKeyWindow(id)
+    {
+      runtime.exitPictureInPicture(inTabID: identity)
+      return
+    }
     autoPictureInPicture.pictureInPictureChanged(id, active: active)
     if active {
       pictureInPictureEnterGate.pictureInPictureOpened(for: id)
@@ -296,7 +304,7 @@ extension BrowserEngine {
     hasRecentNotificationClick: Bool = ARCShaarActivationGuard()?.hasRecentNotificationClick == true
   ) {
     guard let id = ownedLiveTab(identity) else { return }
-    if !hasRecentNotificationClick && isLastInputByAgent(id) { return }
+    if !hasRecentNotificationClick && shouldSuppressFocusForAgent(id) { return }
     showRequestedTab(identity)
   }
 

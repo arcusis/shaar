@@ -83,6 +83,8 @@
       guard case .object(var facts) = answer, facts["done"] != nil else { return answer }
       let opened = inUse.takeOpened(by: tab)
       if !opened.isEmpty { facts["openedTabs"] = .array(opened.map { .string($0.uuidString) }) }
+      let notes = inUse.takeNotes(in: tab)
+      if !notes.isEmpty { facts["note"] = .string(notes.joined(separator: " ")) }
       let page = (try? place(of: tab))?.context.engine.pages[tab]
       if page?.loading == true { facts["isLoading"] = true }
       return .object(facts)

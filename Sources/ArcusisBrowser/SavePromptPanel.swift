@@ -233,6 +233,31 @@ enum SavePromptContent {
 final class SavePromptPresenter {
   private var panel: ShaarSavePromptPanel?
   private weak var attachedParent: NSWindow?
+  private var keyObserver: NSObjectProtocol?
+  private var lastForceOffscreen = false
+  private let notifications: NotificationCenter
+  var isAppActive: () -> Bool
+  var isWindowVisible: (NSWindow) -> Bool
+  var isWindowKey: (NSWindow) -> Bool
+  var orderFront: (ShaarSavePromptPanel) -> Void
+
+  init(
+    notifications: NotificationCenter = .default,
+    isAppActive: @escaping () -> Bool = { NSApp?.isActive == true },
+    isWindowVisible: @escaping (NSWindow) -> Bool = { $0.isVisible },
+    isWindowKey: @escaping (NSWindow) -> Bool = { $0.isKeyWindow },
+    orderFront: @escaping (ShaarSavePromptPanel) -> Void = { $0.orderFront(nil) }
+  ) {
+    self.notifications = notifications
+    self.isAppActive = isAppActive
+    self.isWindowVisible = isWindowVisible
+    self.isWindowKey = isWindowKey
+    self.orderFront = orderFront
+  }
+
+  isolated deinit {
+    if let keyObserver { notifications.removeObserver(keyObserver) }
+  }
 
   func sync(
     request: SavePromptRequest?, browserWindow: NSWindow?,
@@ -243,6 +268,7 @@ final class SavePromptPresenter {
       close()
       return
     }
+    lastForceOffscreen = forceOffscreen
     let panel = self.panel ?? ShaarSavePromptPanel()
     self.panel = panel
     if panel.shownRequestID != request.id {
@@ -255,14 +281,10 @@ final class SavePromptPresenter {
       if let browserWindow {
         browserWindow.addChildWindow(panel, ordered: .above)
         attachedParent = browserWindow
+        observeKey(of: browserWindow)
       }
     }
-    SavePromptPlacement.place(panel, relativeTo: browserWindow, forceOffscreen: forceOffscreen)
-    let shouldOrderFront =
-      forceOffscreen || (NSApp.isActive && browserWindow?.isVisible == true)
-    if shouldOrderFront, !panel.isVisible {
-      panel.orderFront(nil)
-    }
+    presentIfEligible(panel, browserWindow: browserWindow, forceOffscreen: forceOffscreen)
   }
 
   func close() {
@@ -273,7 +295,39 @@ final class SavePromptPresenter {
     panel = nil
   }
 
+  private func presentIfEligible(
+    _ panel: ShaarSavePromptPanel, browserWindow: NSWindow?, forceOffscreen: Bool
+  ) {
+    SavePromptPlacement.place(panel, relativeTo: browserWindow, forceOffscreen: forceOffscreen)
+    let shouldOrderFront =
+      forceOffscreen
+      || (isAppActive() && browserWindow.map(isWindowVisible) == true
+        && browserWindow.map(isWindowKey) == true)
+    if shouldOrderFront, !panel.isVisible {
+      orderFront(panel)
+    }
+  }
+
+  private func observeKey(of window: NSWindow) {
+    if let keyObserver { notifications.removeObserver(keyObserver) }
+    keyObserver = notifications.addObserver(
+      forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+    ) { [weak self, weak window] _ in
+      MainActor.assumeIsolated {
+        guard let self, let window, let panel = self.panel, self.attachedParent === window else {
+          return
+        }
+        self.presentIfEligible(
+          panel, browserWindow: window, forceOffscreen: self.lastForceOffscreen)
+      }
+    }
+  }
+
   private func detachFromParent(_ panel: NSWindow) {
+    if let keyObserver {
+      notifications.removeObserver(keyObserver)
+      self.keyObserver = nil
+    }
     if let parent = attachedParent {
       parent.removeChildWindow(panel)
       attachedParent = nil

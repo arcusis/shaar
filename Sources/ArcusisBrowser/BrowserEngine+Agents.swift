@@ -172,6 +172,52 @@ extension BrowserEngine {
     #endif
   }
 
+  /// Whether the user is currently looking at `tab` in the active key window.
+  func isTabVisibleInActiveKeyWindow(_ tab: UUID) -> Bool {
+    guard let store, store.visiblePageIDs.contains(tab), isAppActive() else { return false }
+    if let window = hostWindow, !window.isKeyWindow {
+      if presentsNativePanels || anotherWindowIsKey() { return false }
+    }
+    return true
+  }
+
+  /// Whether an agent drives this tab in a context where it must not steal keyboard focus,
+  /// activate Shaar, or enter fullscreen over the user's work.
+  func shouldSuppressFocusForAgent(_ tab: UUID) -> Bool {
+    #if SHAAR_APPSTORE
+      return false
+    #else
+      if isLastInputByAgent(tab) || isUsedBehind(tab) { return true }
+      guard isUsedByAgent(tab) else { return false }
+      if !isAppActive() { return true }
+      if let window = hostWindow, !window.isKeyWindow, anotherWindowIsKey() { return true }
+      return false
+    #endif
+  }
+
+  /// Whether a modal prompt from `tab` must stay out of the user's way because an agent uses the
+  /// tab and the user is not currently looking at it in the active key window.
+  func shouldHoldModalForAgent(_ tab: UUID) -> Bool {
+    #if SHAAR_APPSTORE
+      return false
+    #else
+      guard isUsedByAgent(tab) else { return false }
+      return !isTabVisibleInActiveKeyWindow(tab)
+    #endif
+  }
+
+  func reportAgentPageQuestion(in tab: UUID, asking what: String) {
+    #if !SHAAR_APPSTORE
+      AgentTabUse.shared.reportPageQuestion(in: tab, asking: what)
+    #endif
+  }
+
+  func noteAgentPageQuestion(in tab: UUID, asking what: String) {
+    #if !SHAAR_APPSTORE
+      AgentTabUse.shared.notePageQuestion(in: tab, asking: what)
+    #endif
+  }
+
   /// Whether an agent works in this tab of this window while the user sees another one there.
   func isUsedBehind(_ tab: UUID) -> Bool {
     guard let store, isUsedByAgent(tab), store.session.page(forTabID: tab) != nil else {
@@ -202,11 +248,13 @@ extension BrowserEngine {
       return !isClosing || AgentTabUse.shared.closing.contains(tab)
     }
 
-    /// A sheet on a non-key window brings that window in front of the one the person is typing in.
+    /// A sheet on a non-key window (or while another app is active) brings that window in front.
     private func dialogIsForAgentBehind(_ request: JavaScriptDialogRequest) -> Bool {
-      guard !runtime.isQuitting, isUsedByAgent(request.tabID),
-        let window = hostWindow, !window.isKeyWindow, anotherWindowIsKey()
-      else { return false }
+      guard !runtime.isQuitting, isUsedByAgent(request.tabID) else { return false }
+      let behindOtherApp = !isAppActive()
+      let behindOtherWindow =
+        hostWindow.map { !$0.isKeyWindow && anotherWindowIsKey() } ?? false
+      guard behindOtherApp || behindOtherWindow else { return false }
       guard request.kind == .beforeUnload else { return true }
       let tab = request.tabID
       let isClosing =

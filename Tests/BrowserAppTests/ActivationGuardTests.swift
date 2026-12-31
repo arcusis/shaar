@@ -119,6 +119,57 @@ struct ActivationGuardTests {
     #expect(activationGuard.hasRecentNotificationClick)
     #expect(!activationGuard.keepsShaarBehind)
   }
+
+  @Test func activeAgentTabsKeepShaarBehindPastSixSecondsUntilStoppedOrNotification() {
+    leaveShaar()
+    person.time += 20
+    #expect(!activationGuard.keepsShaarBehind)
+    activationGuard.setHasActiveAgentTabs(true)
+    #expect(activationGuard.keepsShaarBehind)
+
+    // Notification click still brings Shaar forward immediately.
+    useNotification()
+    #expect(!activationGuard.keepsShaarBehind)
+
+    // Once the notification window ends, active agent tabs keep Shaar behind again.
+    person.time += 6
+    #expect(activationGuard.keepsShaarBehind)
+
+    // Returning to Shaar or ending all agent tabs clears the hold.
+    person.isInFront = true
+    #expect(!activationGuard.keepsShaarBehind)
+    person.isInFront = false
+    #expect(activationGuard.keepsShaarBehind)
+    activationGuard.setHasActiveAgentTabs(false)
+    #expect(!activationGuard.keepsShaarBehind)
+  }
+
+  @Test func userInitiatedActivationPathsStillBringShaarForwardDuringActiveAgentTabs() {
+    activationGuard.guardWindowClass(AgentGuardedHiddenWindow.self)
+    leaveShaar()
+    person.time += 20
+    activationGuard.setHasActiveAgentTabs(true)
+    #expect(activationGuard.keepsShaarBehind)
+    // Only Chromium's hidden browser window gets activationIndependence; Shaar's own windows
+    // (used by Dock reopen, external links from Mail, Handoff, and menu bar) are unaffected.
+    #expect(AgentGuardedHiddenWindow().activationIndependence())
+    #expect(!EngineWindow().activationIndependence())
+
+    // Notification click brings Shaar forward even while Shaar is still behind.
+    useNotification()
+    #expect(!activationGuard.keepsShaarBehind)
+    person.time += 6
+    #expect(activationGuard.keepsShaarBehind)
+
+    // Dock click, link from Mail, Handoff, and menu bar activate Shaar -> guard immediately yields.
+    for _ in ["dock-click", "external-link-from-mail", "handoff", "menu-bar"] {
+      person.isInFront = true
+      #expect(!activationGuard.keepsShaarBehind)
+      #expect(!AgentGuardedHiddenWindow().activationIndependence())
+      person.isInFront = false
+      #expect(activationGuard.keepsShaarBehind)
+    }
+  }
 }
 
 private class EngineWindow: NSObject {
@@ -126,6 +177,8 @@ private class EngineWindow: NSObject {
 }
 
 private final class HiddenBrowserWindow: EngineWindow {}
+
+private final class AgentGuardedHiddenWindow: EngineWindow {}
 
 private final class EngineNotificationDelegate: NSObject {
   var received = 0

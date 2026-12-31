@@ -62,7 +62,7 @@ def floating(browser):
     return next((w["frame"] for w in browser.floating_windows() if w["title"] == VIDEO_TITLE), None)
 
 
-def measure(case, name, state):
+def measure(case, page, name, state):
     if not wait_until(state, 8):
         raise BrowserError(f"Could not reach {name}")
     time.sleep(2)
@@ -72,7 +72,7 @@ def measure(case, name, state):
     time.sleep(20)
     last = snapshot(case.browser)
     elapsed = time.monotonic() - start
-    reports = case.site.events(FLOATS_ITSELF.page, "state", since=start)
+    reports = case.site.events(page, "state", since=start)
     playing = [item["state"]["video"]["time"] for item in reports
                if item["state"]["pictureInPicture"] and not item["state"]["video"]["paused"]]
     row = {"elapsed": elapsed, "start": first, "end": last, "samples": len(playing),
@@ -97,7 +97,7 @@ def record(case: Case):
 
     # Let the startup renderers retire before the first sample.
     time.sleep(22)
-    measure(case, "visible", visible)
+    measure(case, view.player.page, "visible", visible)
     frame = floating(browser)
     if not frame:
         raise BrowserError("Floating window disappeared")
@@ -106,7 +106,7 @@ def record(case: Case):
     desktop.move(x, y)
     time.sleep(0.5)
     desktop.click(x, y)
-    measure(case, "tucked", minimized)
+    measure(case, view.player.page, "tucked", minimized)
     frame = floating(browser)
     if not frame:
         raise BrowserError("Tucked window disappeared")
@@ -115,7 +115,7 @@ def record(case: Case):
         raise BrowserError("Video did not return from the edge")
     browser.bring_to_front()
     desktop.key("h", "cmd")
-    measure(case, "hidden", lambda: not browser.windows())
+    measure(case, view.player.page, "hidden", lambda: not browser.windows())
     browser.bring_to_front()
     if not wait_until(visible, 5):
         raise BrowserError("Video did not return after showing the app")
@@ -123,7 +123,7 @@ def record(case: Case):
         def another_space():
             return (desktop.session()["frontmostPID"] == other.pid and not browser.large_windows()
                     and any(w["frame"]["width"] >= width for w in desktop.windows(other.pid)))
-        measure(case, "other-space", another_space)
+        measure(case, view.player.page, "other-space", another_space)
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

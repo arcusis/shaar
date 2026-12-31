@@ -129,6 +129,107 @@ struct ExtensionManagerModelTests {
     #expect(!preferences.extensionDeveloperMode(for: profileID))
   }
 
+  @Test func startupDeveloperModeCheckRetriesOnceWhenProfileBecomesReadyAndKeepsSettingOn() async {
+    let runtime = StartupDeveloperModeRuntime()
+    let profileID = UUID()
+    let preferences = BrowserPreferencesStore(
+      fileURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json"))
+    preferences.setExtensionDeveloperMode(true, for: profileID)
+
+    let model = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: profileID)
+    #expect(runtime.manageReplies.count == 1)
+
+    // Initial startup check fails before profile is ready: keeps setting ON and shows no banner.
+    runtime.completeManage(0, json: nil, code: 0)
+    #expect(model.developerMode)
+    #expect(preferences.extensionDeveloperMode(for: profileID))
+    #expect(model.status == nil)
+
+    // Profile becomes ready (list succeeds) -> triggers one retry, which succeeds.
+    runtime.completeList(0, json: "[]")
+    for _ in 0..<10 where runtime.manageReplies.count < 2 { await Task.yield() }
+    #expect(runtime.manageReplies.count == 2)
+    runtime.completeManage(1, json: #"{"schemaVersion":1,"updated":true}"#, code: 0)
+
+    #expect(model.developerMode)
+    #expect(preferences.extensionDeveloperMode(for: profileID))
+    #expect(model.status == nil)
+  }
+
+  @Test func startupDeveloperModeCheckKeepsSettingOnAndShowsErrorWhenRetryFails() async {
+    let runtime = StartupDeveloperModeRuntime()
+    let profileID = UUID()
+    let preferences = BrowserPreferencesStore(
+      fileURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json"))
+    preferences.setExtensionDeveloperMode(true, for: profileID)
+
+    let model = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: profileID)
+    runtime.completeManage(0, json: nil, code: 0)
+    #expect(model.developerMode)
+    #expect(model.status == nil)
+
+    runtime.completeList(0, json: "[]")
+    for _ in 0..<10 where runtime.manageReplies.count < 2 { await Task.yield() }
+    #expect(runtime.manageReplies.count == 2)
+    runtime.completeManage(1, json: nil, code: 0)
+
+    #expect(model.developerMode)
+    #expect(preferences.extensionDeveloperMode(for: profileID))
+    #expect(model.status == ExtensionInstallNotice.developerModeFailed)
+  }
+
+  @Test func userTogglingDeveloperModeRevertsSettingWhenEngineFails() {
+    let runtime = StartupDeveloperModeRuntime()
+    let profileID = UUID()
+    let preferences = BrowserPreferencesStore(
+      fileURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json"))
+    let model = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: profileID)
+
+    #expect(!model.developerMode)
+    model.setDeveloperMode(true)
+    #expect(runtime.manageReplies.count == 1)
+    runtime.completeManage(0, json: nil, code: 0)
+
+    #expect(!model.developerMode)
+    #expect(!preferences.extensionDeveloperMode(for: profileID))
+    #expect(model.status == ExtensionInstallNotice.developerModeFailed)
+  }
+
+}
+
+@MainActor
+private final class StartupDeveloperModeRuntime: ARCShaarRuntime {
+  nonisolated(unsafe) var manageReplies: [(String?, Int) -> Void] = []
+  nonisolated(unsafe) var listReplies: [(String?) -> Void] = []
+
+  override func manageExtensions(
+    forProfileID profileID: String, operation: ARCExtensionManagementOperation,
+    extensionID: String?, enabled: Bool, completion: @escaping (String?) -> Void
+  ) {
+    if operation == .list {
+      listReplies.append(completion)
+    } else {
+      completion("[]")
+    }
+  }
+
+  override func submitExtensionManage(
+    forProfileID profileID: String, tabID: String?, payload: [String: Any],
+    completion: @escaping (String?, Int) -> Void
+  ) {
+    manageReplies.append(completion)
+  }
+
+  func completeManage(_ index: Int, json: String?, code: Int) {
+    manageReplies[index](json, code)
+  }
+
+  func completeList(_ index: Int, json: String?) {
+    listReplies[index](json)
+  }
 }
 
 @MainActor

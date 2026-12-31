@@ -89,6 +89,7 @@ def main() -> int:
     commands = [
         ("sensitive-files", [sys.executable, "scripts/check-sensitive-files.py"]),
         ("format", ["swift", "format", "lint", "--strict", "--recursive", "Package.swift", "Sources", "Tests"]),
+        ("scroll-indicators", [sys.executable, "scripts/check-scroll-indicators.py"]),
         ("license", [sys.executable, "scripts/check-license-headers.py"]),
         ("packaged-resources", [sys.executable, "scripts/check-packaged-resources.py"]),
         ("notebook", [sys.executable, "scripts/check-notebook-links.py"]),

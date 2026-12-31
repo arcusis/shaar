@@ -19,6 +19,13 @@ import WebKit
 struct WindowCloseQuestionTests {
   enum Way: CaseIterable { case command, redButton }
 
+  private static var isSanitizerRun: Bool {
+    let environment = ProcessInfo.processInfo.environment
+    return ["CI_SANITIZER", "ASAN_OPTIONS", "TSAN_OPTIONS"].contains {
+      environment[$0].map { !$0.isEmpty } ?? false
+    }
+  }
+
   @Test(arguments: Way.allCases)
   func aWindowWithoutQuestionsClosesAndKeepsItsTabs(way: Way) async throws {
     let fixture = try await Fixture(pages: 3)
@@ -517,7 +524,10 @@ struct WindowCloseQuestionTests {
     let front = fixture.front
     let start = ContinuousClock.now
     fixture.close(.command)
-    #expect(start.duration(to: .now) < .milliseconds(500))
+    // Instrumented ASan/TSan runs add overhead; keep the 500 ms limit in normal runs only.
+    if !Self.isSanitizerRun {
+      #expect(start.duration(to: .now) < .milliseconds(500))
+    }
     #expect(fixture.window.alphaValue == 0 && !fixture.window.isShown)
     #expect(runtime.told.isEmpty)
     #expect(await fixture.reaches { !runtime.closedWindows.isEmpty })
@@ -839,17 +849,17 @@ struct WindowCloseQuestionTests {
     #expect(fixture.window.isShown)
   }
 
-  /// A window that nobody sees must not get what the user opens next.
-  @Test func theDockOpensANewWindowWhileTheLastOneCloses() async throws {
+  /// Clicking the Dock while the last regular window is closing off-screen brings it back with all
+  /// its tabs instead of opening an empty window (#4638).
+  @Test func theDockBringsBackTheLastWindowWhileItCloses() async throws {
     let fixture = try await Fixture(pages: 2)
     defer { fixture.cleanUp() }
     await fixture.closeWithSlowPagesBehind([fixture.tabs[0]])
     #expect(!fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false))
-    #expect(fixture.host.contexts.count == 2)
-    #expect(!fixture.window.isShown)
-    let other = try #require(
-      fixture.host.contexts.values.first { $0.id != fixture.context.id }?.window as? UnseenWindow)
-    #expect(other.isShown)
+    #expect(fixture.host.contexts.count == 1)
+    #expect(fixture.window.isShown)
+    #expect(Set(fixture.tabs).isSubset(of: fixture.sessionTabs))
+    #expect(!fixture.runtime.closedWindows.contains(fixture.context.nativeID))
   }
 
   @Test func aMiniWindowBringsBackTheWindowItsPageMovesTo() async throws {

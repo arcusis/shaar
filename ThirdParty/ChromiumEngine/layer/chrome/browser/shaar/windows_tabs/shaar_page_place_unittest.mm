@@ -14,7 +14,7 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #import "chrome/browser/shaar/windows_tabs/shaar_visibility_probe_window.h"
-#import "content/app_shim_remote_cocoa/web_contents_occlusion_checker_mac.h"
+#import "components/remote_cocoa/app_shim/window_occlusion_checker_mac.h"
 #import "content/app_shim_remote_cocoa/web_contents_view_cocoa.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -118,7 +118,7 @@ TEST_F(PagePlaceTest, ChromiumCheckerClearsAWindowWithoutAPage) {
     window.probeVisible = YES;
     [window setOccluded:YES];
   }
-  [[WebContentsOcclusionCheckerMac sharedInstance]
+  [[WindowOcclusionCheckerMac sharedInstance]
       performOcclusionStateUpdates];
   EXPECT_FALSE(window_.occluded);
   EXPECT_TRUE(with_page.occluded);
@@ -126,7 +126,7 @@ TEST_F(PagePlaceTest, ChromiumCheckerClearsAWindowWithoutAPage) {
   // Windows in a fullscreen change are still left alone.
   [window_ setOccluded:YES];
   [window_ probePost:NSWindowWillEnterFullScreenNotification];
-  [[WebContentsOcclusionCheckerMac sharedInstance]
+  [[WindowOcclusionCheckerMac sharedInstance]
       performOcclusionStateUpdates];
   EXPECT_TRUE(window_.occluded);
   [window_ probePost:NSWindowDidEnterFullScreenNotification];

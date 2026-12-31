@@ -90,12 +90,14 @@ BOOL ShaarHiddenBrowserCannotBecomeKeyOrMain(id self, SEL _cmd) {
   return NO;
 }
 
+static ARCActivationGuard *gShaarActivationGuard = nil;
+
 void KeepShaarBehindOtherApps(Class hiddenBrowserClass) {
-  static ARCActivationGuard *guard = nil;
-  guard = [[ARCActivationGuard alloc] init];
-  [guard watchApplicationWithCenter:NSNotificationCenter.defaultCenter];
-  [guard guardWindowClass:hiddenBrowserClass];
-  [guard watchNotificationDelegateClass:NSClassFromString(@"AlertUNNotificationCenterDelegate")];
+  gShaarActivationGuard = [[ARCActivationGuard alloc] init];
+  [gShaarActivationGuard watchApplicationWithCenter:NSNotificationCenter.defaultCenter];
+  [gShaarActivationGuard guardWindowClass:hiddenBrowserClass];
+  [gShaarActivationGuard
+      watchNotificationDelegateClass:NSClassFromString(@"AlertUNNotificationCenterDelegate")];
 }
 
 void InstallHiddenBrowserWindowSuppressionGuard(void) {
@@ -1589,6 +1591,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (windowID && [_shaarSelectedTabs[windowID] isEqualToString:tabID])
       [_shaarSelectedTabs removeObjectForKey:windowID];
     [_devToolsSessions removeObjectForKey:tabID];
+    [self forgetDevToolsDecodeQueueForTabID:tabID];
     [_shaarTabs removeObjectForKey:tabID];
     [_shaarClearedActiveTabs removeObject:tabID];
     [self forgetShaarMediaForTabID:tabID];
@@ -1830,7 +1833,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (NSString *)primaryWindowID { return _shaarPrimaryWindowID; }
 - (BOOL)isQuitting { return _shaarQuitting; }
-- (NSString *)chromiumVersion { return @"157.0.8103.51"; }
+- (NSString *)chromiumVersion { return @"159.0.8154.113"; }
 - (NSWindow *)window { return [self windowForID:_shaarPrimaryWindowID]; }
 - (NSView *)hostView { return [self hostViewForWindowID:_shaarPrimaryWindowID]; }
 
@@ -1951,6 +1954,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (findID) { [_shaarFindTokens removeObjectForKey:findID]; [_shaarFindRequests removeObjectForKey:tabID]; }
     [_shaarClearedActiveTabs removeObject:tabID];
     [_devToolsSessions removeObjectForKey:tabID];
+    [self forgetDevToolsDecodeQueueForTabID:tabID];
     [_shaarTabs removeObjectForKey:tabID];
     [_shaarTabWindows removeObjectForKey:tabID];
     [_shaarTabProfiles removeObjectForKey:tabID];
@@ -3684,4 +3688,8 @@ BOOL ARCShaarShouldSuppressStatusSurfaceFocus(NSWindow *window) {
   if (!window || window.parentWindow != nil) return NO;
   return window.styleMask == NSWindowStyleMaskBorderless &&
          window.level == NSStatusWindowLevel;
+}
+
+extern "C" ARCActivationGuard *ARCShaarActivationGuard(void) {
+  return gShaarActivationGuard;
 }

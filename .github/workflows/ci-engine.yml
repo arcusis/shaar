@@ -22,6 +22,10 @@ on:
         description: Identity of the toolchain that built the shared bundle
         type: string
         required: true
+      include_combined_private:
+        description: Run the combined private-plus-general suite on general shards (nightly)
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
@@ -50,16 +54,22 @@ jobs:
         with:
           name: ci-engine-build-${{ github.run_id }}
           path: build/ci/engine-build
-      - name: Verify shared bundle and run initial phase without retries
+      - name: Verify the shared bundle and run assigned probes
         env:
           CI_ITERATIONS: ${{ inputs.iterations }}
           CI_SHARD: ${{ matrix.shard }}
           CI_RUNNERS: ${{ inputs.runners }}
           CI_BUNDLE_TOOLCHAIN_ID: ${{ inputs.bundle_toolchain }}
-        run: .venv/bin/python scripts/ci-stage.py engine-shard --iterations "$CI_ITERATIONS" --shard "$CI_SHARD" --runners "$CI_RUNNERS"
+          CI_INCLUDE_COMBINED_PRIVATE: ${{ inputs.include_combined_private }}
+        run: |
+          extra=()
+          if [[ "$CI_INCLUDE_COMBINED_PRIVATE" == "true" ]]; then
+            extra+=(--include-combined-private)
+          fi
+          .venv/bin/python scripts/ci-stage.py engine-shard --iterations "$CI_ITERATIONS" --shard "$CI_SHARD" --runners "$CI_RUNNERS" "${extra[@]}"
       # Only the commands are consumed by the blocking private-window verdict.
       - name: Withhold raw memory dumps
-        if: success() && github.event_name != 'schedule'
+        if: success() && startsWith(matrix.shard, 'private-') && github.event_name != 'schedule'
         id: withhold
         env:
           EVIDENCE: build/ci/engine-shard-${{ matrix.shard }}/
@@ -71,6 +81,12 @@ jobs:
           path: build/ci/engine-shard-${{ matrix.shard }}/commands.json
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() && hashFiles(format('build/ci/engine-shard-{0}/retries.json', matrix.shard)) != ''
+        with:
+          name: engine-retries-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: build/ci/engine-shard-${{ matrix.shard }}/retries.json
+          if-no-files-found: error
       - uses: ./.github/actions/ci-evidence
         if: failure() || github.event_name == 'schedule'
         with:

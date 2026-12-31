@@ -328,26 +328,37 @@ struct LibraryPanel: View {
     )
     .contextMenu {
       if item.isFolder {
-        Button(PanelsL10n.string("New folder inside…")) { add(folder: true, parent: item.id) }
-        Button(PanelsL10n.string("Add bookmark here…")) { add(folder: false, parent: item.id) }
+        Button(PanelsL10n.string("New folder inside…"), icon: .newFolder) {
+          add(folder: true, parent: item.id)
+        }
+        Button(PanelsL10n.string("Add bookmark here…"), icon: .addBookmark) {
+          add(folder: false, parent: item.id)
+        }
       }
       if !item.isPermanent {
-        Button(PanelsL10n.string("Edit…")) {
+        Button(PanelsL10n.string("Edit…"), icon: .edit) {
           store.showBookmarkEditor(BookmarkEditorRoute(profileID: profileID, mode: .edit(item.id)))
         }
-        Menu(PanelsL10n.string("Move to folder")) {
+        Menu(PanelsL10n.string("Move to folder"), icon: .moveToFolder) {
           if let tree {
             ForEach(tree.items.filter(\.isFolder)) { folder in
               Button {
                 store.moveBookmark(item.id, profileID: profileID, to: folder.id)
               } label: {
-                Text(folder.path).environment(\.layoutDirection, .leftToRight)
+                Label {
+                  Text(folder.path).environment(\.layoutDirection, .leftToRight)
+                } icon: {
+                  Image(systemName: MenuActionIcon.folder.symbol)
+                }
+                .labelStyle(.titleAndIcon)
               }
               .disabled(item.parentID == folder.id || tree.contains(item.id, inPathTo: folder.id))
             }
           }
         }
-        Button(PanelsL10n.string("Delete…"), role: .destructive) { removing = item.id }
+        Button(PanelsL10n.string("Delete…"), icon: .delete, role: .destructive) {
+          removing = item.id
+        }
       }
     }
   }

@@ -4,8 +4,9 @@
 
 name: Nightly
 
-# The full window tests of the newest production app on macOS 27, so that a fault is found days before
-# a release. See Notebook/Release_And_CI/CI_Pipeline.md. 22:17 UTC is after midnight where the team works.
+# The full window tests of the newest production app on macOS 26 and macOS 27, with the release
+# gate's coverage check, so that a fault or untested gap is found days before a release. See
+# Notebook/Release_And_CI/CI_Pipeline.md. 22:17 UTC is after midnight where the team works.
 on:
   schedule:
     - cron: '17 22 * * *'
@@ -39,6 +40,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/nightly_plan.py
 
+  window_26:
+    name: macOS 26
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
+    # A ceiling only, for the job that reads a draft release. It does not run here, and every job that
+    # does names its own rights, all of them read.
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/real-window.yml
+    with:
+      build: candidate
+      runner: macos-26
+      candidate_run: ${{ needs.plan.outputs.candidate_run }}
+      check_coverage: true
+      # Together with macOS 27, leaves Macs for the merge queue, which also runs at night.
+      max_parallel: 6
+
   window:
     name: macOS 27
     needs: plan
@@ -53,14 +72,15 @@ jobs:
       build: candidate
       runner: xcode-27
       candidate_run: ${{ needs.plan.outputs.candidate_run }}
-      # Leaves Macs for the merge queue, which also runs at night.
-      max_parallel: 12
+      check_coverage: true
+      # Together with macOS 26, leaves Macs for the merge queue, which also runs at night.
+      max_parallel: 6
 
   passed:
     name: Tested revision
-    needs: [plan, window]
+    needs: [plan, window_26, window]
     # A skipped job inside the window tests must not skip this one.
-    if: ${{ !cancelled() && needs.window.result == 'success' }}
+    if: ${{ !cancelled() && needs.window_26.result == 'success' && needs.window.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

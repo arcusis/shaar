@@ -24,7 +24,9 @@ import tempfile
 import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from browser import Browser
+sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
+from browser import Browser, WindowLaunchTimeout
+from ci_retry import record_retry
 from crash_reports import CHECK as CRASH_CHECK, CrashWatch
 from desktop import ClickNotCounted, Desktop, DesktopError
 from evidence import (FIRST_CLICK, MOST_LOST_CLICKS, Evidence, apply_known_failures, expected_failures,
@@ -85,15 +87,31 @@ def report_stop(name: str, evidence: Evidence, error: Exception) -> None:
         evidence.check(name, what, False, f"{type(error).__name__}: {error}")
 
 
+def launch_for_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
+    """Only retry a launch timeout before the scenario starts. CrashWatch spans both launches."""
+    try:
+        browser.launch()
+    except WindowLaunchTimeout:
+        browser.stop()
+        browser.reset_profile()
+        try:
+            browser.launch()
+        except Exception:
+            record_retry(evidence.directory, name, "window launch timeout", False)
+            raise
+        record_retry(evidence.directory, name, "window launch timeout", True)
+
+
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     """Each scenario starts with a new profile and the first-run window."""
     browser.ignored_clicks, browser.setup_clicks, browser.hidden_settings = [], [], ()
+    browser.stderr_log = None
     browser.looks_for_updates = name in LOOK_FOR_UPDATES
     browser.site.reset()
     try:
         browser.desktop.assert_no_modifiers(f"at the start of scenario {name}")
         browser.reset_profile()
-        browser.launch()
+        launch_for_scenario(name, browser, evidence)
         browser.desktop.screenshot(evidence.path(name, "0-first-run.png"))
         browser.skip_first_run()
         importlib.import_module(f"scenarios.{name}").run(browser, evidence)

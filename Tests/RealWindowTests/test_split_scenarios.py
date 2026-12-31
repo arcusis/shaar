@@ -10,7 +10,8 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/real_window"))
-from scenarios import fullscreen_rounds, fullscreen_rounds_more, webkit_page_media, webkit_pages
+from scenarios import (fullscreen_rounds, fullscreen_rounds_more, webkit_engine_change,
+                       webkit_engine_change_more, webkit_page_media, webkit_pages)
 
 
 class SplitScenarioTests(unittest.TestCase):
@@ -39,6 +40,21 @@ class SplitScenarioTests(unittest.TestCase):
         first = ["clearing before a page used WebKit", "how long clearing takes without a page"]
         self.assertEqual(sorted(ran), sorted([*first, *webkit_pages.SITE_CASES]))
         self.assertLessEqual(set(webkit_pages.MEDIA), set(webkit_pages.SITE_CASES))
+
+
+    def test_the_two_files_of_the_web_engine_change_cover_every_case(self):
+        ran = []
+
+        def run_cases(browser, evidence, cases):
+            ran.extend(cases)
+
+        with mock.patch.object(webkit_engine_change, "run_cases", run_cases), \
+                mock.patch.object(webkit_engine_change, "takes_player_sites", return_value=True):
+            for scenario in (webkit_engine_change, webkit_engine_change_more):
+                scenario.run(mock.Mock(), mock.Mock())
+        self.assertEqual(len(ran), len(set(ran)))
+        self.assertEqual(sorted(ran), sorted(webkit_engine_change.CASES))
+        self.assertLessEqual(set(webkit_engine_change.MORE), set(webkit_engine_change.CASES))
 
 
 if __name__ == "__main__":

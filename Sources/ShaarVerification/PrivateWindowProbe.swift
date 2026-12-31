@@ -265,7 +265,10 @@ final class PrivateWindowProbe {
     markStage("checking-private-sharing")
     checks["privatePrivacyDefaultsAndCookieAllow"] = privacy
     // Lifecycle sharing below deliberately opts into this origin after proving default denial.
-    _ = runtime.selectPrivateTabID(t2, windowID: w2, contextID: contextA)
+    guard runtime.selectPrivateTabID(t2, windowID: w2, contextID: contextA) else {
+      throw PrivateWindowFailure("Private sharing target could not be selected.")
+    }
+    try await waitForFixture(tabID: t2, privateTab: true, contextID: contextA)
     try await runtime.setPrivateCookiesAllowed(
       true, tabID: t2, windowID: w2, contextID: contextA, origin: SiteOrigin.string(for: fixture)!)
     for (tab, window) in [(t1, w1), (t2, w2)] {
@@ -1001,7 +1004,7 @@ final class PrivateWindowProbe {
       runtime.evaluatePrivateProbeTabID(
         tab,
         script:
-          "({fixture:document.documentElement.dataset.arcusisFixture, cookie:document.cookie, local:(()=>{try{return localStorage.getItem('private')}catch{return null}})(), session:(()=>{try{return sessionStorage.getItem('private')}catch{return null}})(), path:location.pathname, instance:window.arcusisInstance, privateRequest:document.documentElement.dataset.privateRequest||'', historyLength:history.length})"
+          "({fixture:document.documentElement.dataset.arcusisFixture, ready:document.readyState, cookie:document.cookie, local:(()=>{try{return localStorage.getItem('private')}catch{return null}})(), session:(()=>{try{return sessionStorage.getItem('private')}catch{return null}})(), path:location.pathname, instance:window.arcusisInstance, privateRequest:document.documentElement.dataset.privateRequest||'', historyLength:history.length})"
       ) { continuation.resume(returning: $0) }
     }
     guard let json, let data = json.data(using: .utf8) else {
@@ -1034,6 +1037,13 @@ final class PrivateWindowProbe {
     guard json != nil else {
       throw PrivateWindowFailure("Could not author private storage markers.")
     }
+  }
+
+  // The marker is on the opening HTML tag. Wait for the script at the end of the
+  // document before taking the instance snapshot used to prove a real reload.
+  static func fixtureIsReady(_ value: [String: Any]) -> Bool {
+    value["fixture"] as? String == "v1" && value["ready"] as? String == "complete"
+      && (value["instance"] as? String)?.isEmpty == false
   }
 
   private func waitForFixture(tabID: String, privateTab: Bool, contextID: String? = nil)
@@ -1081,14 +1091,15 @@ final class PrivateWindowProbe {
         if privateTab {
           lastDocumentAudit["fixtureLoaded"] = false
           lastDocumentAudit["privateEvaluationResponded"] = false
-          fixtureLoaded =
-            try await readPrivate(tabID)["fixture"] as? String == "v1"
+          fixtureLoaded = Self.fixtureIsReady(try await readPrivate(tabID))
           lastDocumentAudit["fixtureLoaded"] = fixtureLoaded
           lastDocumentAudit["privateEvaluationResponded"] = true
         } else {
           let value = try await evaluateNormal(
-            tabID, "({fixture:document.documentElement.dataset.arcusisFixture})")
-          fixtureLoaded = value["fixture"] as? String == "v1"
+            tabID,
+            "({fixture:document.documentElement.dataset.arcusisFixture,ready:document.readyState,instance:window.arcusisInstance})"
+          )
+          fixtureLoaded = Self.fixtureIsReady(value)
         }
         if fixtureLoaded {
           if privateTab { stage = "private-document-ready" }

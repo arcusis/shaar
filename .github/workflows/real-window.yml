@@ -8,19 +8,11 @@ run-name: >-
   || (inputs.draft_tag && format('signed files of {0}', inputs.draft_tag))
   || (inputs.release && 'release check')
   || inputs.scenarios
-  || github.event.pull_request.title
   || 'all scenarios' }}
 
 # Runs the shipping app in a visible window, on the runner's own desktop. "CI required" does not
 # wait for it: start it by hand before a release. nightly.yml runs it too. See Notebook/Verification/Real_Window_Tests.md.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/real-window.yml
-      - scripts/real_window/**
-      - Tests/RealWindowTests/**
-      # Unit tests of the scenarios run in Source checks. No window test uses them.
-      - '!Tests/RealWindowTests/test_*.py'
   workflow_dispatch:
     inputs:
       reason:
@@ -29,6 +21,10 @@ on:
         default: ''
       candidate_run:
         description: Source checks run whose shipping bundle is the candidate (empty uses builds.json)
+        type: string
+        default: ''
+      compare_run:
+        description: Optional second Source checks run installed alongside the app for side-by-side comparisons
         type: string
         default: ''
       scenarios:
@@ -84,13 +80,15 @@ on:
       max_parallel:
         type: number
         default: 256
+      check_coverage:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   select:
@@ -112,12 +110,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The merge of a pull request and both its parents.
-          fetch-depth: 2
       - id: select
         env:
           GH_TOKEN: ${{ github.token }}
-          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
           SCENARIOS: ${{ inputs.scenarios }}
           BUILD: ${{ inputs.build }}
           RUNNER: ${{ inputs.runner }}
@@ -125,7 +120,6 @@ jobs:
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
         run: >
           python3 scripts/real_window/select_runs.py
-          --pull-request "$PULL_REQUEST"
           --scenarios "$SCENARIOS"
           --build "$BUILD"
           --runner "$RUNNER"
@@ -156,7 +150,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ matrix.build }}
           CANDIDATE_RUN: ${{ needs.select.outputs.candidate_run }}
-        run: python3 scripts/real_window/install_build.py --build "$BUILD" --run "$CANDIDATE_RUN"
+          COMPARE_RUN: ${{ inputs.compare_run }}
+        run: python3 scripts/real_window/install_build.py --build "$BUILD" --run "$CANDIDATE_RUN" --compare-run "$COMPARE_RUN"
       - name: Drive the app on the runner's screen
         env:
           BUILD: ${{ matrix.build }}
@@ -175,7 +170,7 @@ jobs:
         if: always() && steps.withhold.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: real-window-${{ matrix.build }}-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: real-window-${{ matrix.build }}-${{ matrix.shard.name }}-${{ needs.select.outputs.runner }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/real-window/
           if-no-files-found: error
           retention-days: 30
@@ -195,7 +190,7 @@ jobs:
       - name: Download shard artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: real-window-*
+          pattern: real-window-*-${{ needs.select.outputs.runner }}-${{ github.run_id }}-*
           path: build/real-window-artifacts
       - name: Verify merged shard results and known failures
         env:
@@ -205,6 +200,7 @@ jobs:
           TEST_JOBS: ${{ needs.test.result }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           RELEASE: ${{ inputs.release }}
+          RUNNER: ${{ needs.select.outputs.runner }}
         run: >
           python3 scripts/real_window/verify_shards.py
           --artifacts build/real-window-artifacts
@@ -214,12 +210,18 @@ jobs:
           --test-jobs "$TEST_JOBS"
           --candidate-run "$CANDIDATE_RUN"
           --release "$RELEASE"
+          --runner "$RUNNER"
           --output build/real-window-result.json
+      - name: Check coverage of untested checks
+        if: ${{ !cancelled() && inputs.check_coverage && needs.select.outputs.full_run == 'true' }}
+        env:
+          RUNNER: ${{ needs.select.outputs.runner }}
+        run: python3 scripts/real_window/release_gate.py coverage --result build/real-window-result.json --runner "$RUNNER"
       - name: Upload the result for the release
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: verified-real-window-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ inputs.check_coverage && format('verified-real-window-{0}-{1}-{2}', needs.select.outputs.runner, github.run_id, github.run_attempt) || format('verified-real-window-{0}-{1}', github.run_id, github.run_attempt) }}
           path: build/real-window-result.json
           if-no-files-found: error
           retention-days: 30
@@ -235,7 +237,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [large_upgrade, upgrade_retention, signed_update, first_start, first_start_macos_27]
+        name: [large_upgrade, upgrade_retention, signed_update, notifications, first_start, first_start_macos_27]
     env:
       SIGNED_RELEASE: ${{ github.workspace }}/build/signed-release
     steps:

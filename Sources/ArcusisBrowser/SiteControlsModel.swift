@@ -70,11 +70,11 @@ enum SiteAction: String, CaseIterable, Identifiable {
 
   var symbol: String {
     switch self {
-    case .reload: "arrow.clockwise"
+    case .reload: MenuActionIcon.reload.symbol
     case .hardReload: "arrow.clockwise.circle"
     case .clearCacheAndReload: "internaldrive"
     case .clearCookiesAndReload: "birthday.cake"
-    case .clearSiteData: "trash"
+    case .clearSiteData: MenuActionIcon.delete.symbol
     case .restartPage: "power"
     case .openInWebKit: "play.rectangle"
     }

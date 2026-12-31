@@ -15,7 +15,6 @@ class DismissButtonCancelRoleTests(unittest.TestCase):
             "Sources/ArcusisBrowser/DownloadsPanel.swift",
             "Sources/ArcusisBrowser/RecentlyClosedPanel.swift",
             "Sources/ArcusisBrowser/LibraryPanel.swift",
-            "Sources/ArcusisBrowser/PageFindBar.swift",
         )
         for relative_path in sources:
             with self.subTest(source=relative_path):
@@ -23,6 +22,11 @@ class DismissButtonCancelRoleTests(unittest.TestCase):
                 self.assertIn(
                     'Button(PanelsL10n.string("Done"), role: .cancel)', source
                 )
+        floating_find = (ROOT / "Sources/ArcusisBrowser/FindFloatingBar.swift").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('accessibilityLabel: PanelsL10n.string("Done")', floating_find)
+        self.assertIn("role: .cancel,", floating_find)
 
 
 if __name__ == "__main__":

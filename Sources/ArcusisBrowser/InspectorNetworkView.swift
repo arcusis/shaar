@@ -58,7 +58,9 @@ struct InspectorNetworkView: View {
               .background(selection == row.id ? Color.accentColor.opacity(0.12) : .clear)
               .accessibilityAddTraits(selection == row.id ? .isSelected : [])
               .contextMenu {
-                Button(InspectorToolsL10n.string("Copy URL")) { model.inspector?.copy(row.url) }
+                Button(InspectorToolsL10n.string("Copy URL"), icon: .copyURL) {
+                  model.inspector?.copy(row.url)
+                }
               }
             if selection == row.id {
               NetworkDetails(model: model, row: row)

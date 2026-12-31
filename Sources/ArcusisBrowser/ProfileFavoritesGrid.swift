@@ -310,14 +310,23 @@ struct ProfileFavoritesGrid: View {
         }
       }
       .contextMenu {
-        Button(SettingsL10n.string("Move Left")) { movePhysical(favorite.id, left: true) }
-          .disabled(isPhysicalMoveUnavailable(favorite.id, left: true))
-        Button(SettingsL10n.string("Move Right")) { movePhysical(favorite.id, left: false) }
-          .disabled(isPhysicalMoveUnavailable(favorite.id, left: false))
+        Button(SettingsL10n.string("Move Left"), icon: .moveLeft) {
+          movePhysical(favorite.id, left: true)
+        }
+        .disabled(isPhysicalMoveUnavailable(favorite.id, left: true))
+        Button(SettingsL10n.string("Move Right"), icon: .moveRight) {
+          movePhysical(favorite.id, left: false)
+        }
+        .disabled(isPhysicalMoveUnavailable(favorite.id, left: false))
         if let page = favorite.pageID { AgentTabMenu(tabID: page) }
         Divider()
-        Button(SettingsL10n.string("Reset to Original Address")) { onReset(favorite.id) }
-        Button(SettingsL10n.string("Remove Favorite (keeps page)"), role: .destructive) {
+        Button(SettingsL10n.string("Reset to Original Address"), icon: .resetAddress) {
+          onReset(favorite.id)
+        }
+        Button(
+          SettingsL10n.string("Remove Favorite (keeps page)"), icon: .removeFavorite,
+          role: .destructive
+        ) {
           onRemove(favorite.id)
         }
       }

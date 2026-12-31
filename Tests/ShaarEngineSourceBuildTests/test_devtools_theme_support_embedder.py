@@ -32,7 +32,7 @@ class DevToolsThemeSupportEmbedderTests(unittest.TestCase):
             method.index("classList.add('shaar-theme')"),
             method.index("this.#documentsToTheme.add(document)"),
         )
-        self.assertIn("this.#fetchColorsAndApplyHostTheme(document)", method)
+        self.assertIn("this.#fetchColorsAndApplyHostTheme(document, ", method)
 
 
 if __name__ == "__main__":

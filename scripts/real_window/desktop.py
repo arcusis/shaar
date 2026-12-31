@@ -126,6 +126,11 @@ class Desktop:
     def session(self) -> dict:
         return self.call("session")
 
+    def pointer(self) -> tuple[float, float]:
+        """Where the real macOS pointer is right now, in screen points."""
+        place = self.call("pointer")
+        return place["x"], place["y"]
+
     def reduces_motion(self) -> bool:
         """Whether macOS tells apps that start now to reduce motion."""
         return self.call("reduce-motion")["on"]
@@ -436,7 +441,15 @@ class Desktop:
 
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["screencapture", "-x", path], check=True, timeout=30)
+        for attempt in range(2):
+            try:
+                subprocess.run(["screencapture", "-x", path], check=True, timeout=30)
+                break
+            except subprocess.CalledProcessError as error:
+                if attempt:
+                    raise
+                print(f"screencapture failed with exit {error.returncode}, retrying once", flush=True)
+                time.sleep(0.5)
         if not path.is_file():
             raise DesktopError("screencapture wrote no image")
 

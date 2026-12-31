@@ -1,5 +1,5 @@
 diff --git a/base/mac/launch_application.mm b/base/mac/launch_application.mm
-index 832ba7c..51bfcb5 100644
+index 832ba7c14d..51bfcb53c4 100644
 --- a/base/mac/launch_application.mm
 +++ b/base/mac/launch_application.mm
 @@ -16,6 +16,7 @@
@@ -23,7 +23,7 @@ index 832ba7c..51bfcb5 100644
  
    return config;
 diff --git a/base/mac/launch_services_spi.h b/base/mac/launch_services_spi.h
-index 4ce7a57..82e6bdb 100644
+index 4ce7a57bb4..82e6bdb2fc 100644
 --- a/base/mac/launch_services_spi.h
 +++ b/base/mac/launch_services_spi.h
 @@ -9,6 +9,8 @@
@@ -53,7 +53,7 @@ index 4ce7a57..82e6bdb 100644
 +
  #endif  // BASE_MAC_LAUNCH_SERVICES_SPI_H_
 diff --git a/base/mac/login_util.cc b/base/mac/login_util.cc
-index 4846d57..20c3284 100644
+index 4846d57b30..20c32842e3 100644
 --- a/base/mac/login_util.cc
 +++ b/base/mac/login_util.cc
 @@ -8,6 +8,8 @@
@@ -105,7 +105,7 @@ index 4846d57..20c3284 100644
 +
  }  // namespace base::mac
 diff --git a/chrome/browser/mac/dock.mm b/chrome/browser/mac/dock.mm
-index 0283bb2..6ea6bf1 100644
+index 0283bb2a39..6ea6bf1677 100644
 --- a/chrome/browser/mac/dock.mm
 +++ b/chrome/browser/mac/dock.mm
 @@ -17,6 +17,9 @@
@@ -165,7 +165,7 @@ index 0283bb2..6ea6bf1 100644
  
  // Returns an array parallel to `app_list` containing only the pathnames of the
 diff --git a/chrome/browser/web_applications/os_integration/mac/web_app_shortcut_creator.mm b/chrome/browser/web_applications/os_integration/mac/web_app_shortcut_creator.mm
-index 0405939..e518e71 100644
+index a23c6e175c..32dceb0787 100644
 --- a/chrome/browser/web_applications/os_integration/mac/web_app_shortcut_creator.mm
 +++ b/chrome/browser/web_applications/os_integration/mac/web_app_shortcut_creator.mm
 @@ -40,6 +40,7 @@
@@ -203,7 +203,7 @@ index 0405939..e518e71 100644
  
  namespace web_app {
  
-@@ -1070,6 +1073,12 @@ bool HasExistingExtensionShimForDifferentProfile(
+@@ -1061,6 +1064,12 @@ bool HasExistingExtensionShimForDifferentProfile(
  
  bool WebAppShortcutCreator::UpdateSignature(
      const base::FilePath& app_path) const {
@@ -213,19 +213,19 @@ index 0405939..e518e71 100644
 +  // sign.
 +  return true;
 +#else
-   if (!UseAdHocSigningForWebAppShims()) {
-     return true;
-   }
-@@ -1136,6 +1145,7 @@ bool HasExistingExtensionShimForDifferentProfile(
+   base::apple::ScopedCFTypeRef<CFURLRef> app_url =
+       base::apple::FilePathToCFURL(app_path);
+   base::apple::ScopedCFTypeRef<SecStaticCodeRef> app_code;
+@@ -1123,6 +1132,7 @@ bool HasExistingExtensionShimForDifferentProfile(
  
    RecordUpdateSignatureResult(UpdateSignatureResult::kSuccess);
    return true;
 +#endif  // BUILDFLAG(IS_MAS_BUILD)
  }
  
- // Return true if ad-hoc signing should be used for web app shims.
+ }  // namespace web_app
 diff --git a/chrome/common/mac/detect_inappropriate_exit.cc b/chrome/common/mac/detect_inappropriate_exit.cc
-index c22705c..efeddca 100644
+index c22705c35b..efeddcaa90 100644
 --- a/chrome/common/mac/detect_inappropriate_exit.cc
 +++ b/chrome/common/mac/detect_inappropriate_exit.cc
 @@ -15,6 +15,7 @@
@@ -260,7 +260,7 @@ index c22705c..efeddca 100644
  
  }  // namespace chrome
 diff --git a/components/services/quarantine/quarantine_mac.mm b/components/services/quarantine/quarantine_mac.mm
-index 8ca96d9..b664c27 100644
+index 8ca96d9584..b664c27d1c 100644
 --- a/components/services/quarantine/quarantine_mac.mm
 +++ b/components/services/quarantine/quarantine_mac.mm
 @@ -6,6 +6,7 @@

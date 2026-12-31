@@ -2803,6 +2803,22 @@
         }
       }
     },
+    "from %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "from %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מ־%@"
+          }
+        }
+      }
+    },
     "Previous session available (%d tabs)": {
       "localizations": {
         "en": {
@@ -4079,6 +4095,16 @@
     "Disconnect": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Disconnect"}},"he":{"stringUnit":{"state":"translated","value":"ניתוק"}}}},
     "%d connected agents": {"localizations":{"en":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"1 connected agent"}},"other":{"stringUnit":{"state":"translated","value":"%d connected agents"}}}}},"he":{"variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"סוכן מחובר אחד"}},"two":{"stringUnit":{"state":"translated","value":"שני סוכנים מחוברים"}},"other":{"stringUnit":{"state":"translated","value":"%d סוכנים מחוברים"}}}}}}},
     "The agent bridge returned an invalid reply.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"The agent bridge returned an invalid reply."}},"he":{"stringUnit":{"state":"translated","value":"גישור הסוכנים החזיר תשובה לא תקינה."}}}},
+    "Copy Link": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Link"}},"he":{"stringUnit":{"state":"translated","value":"העתקת קישור"}}}},
+    "Clean": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Clean"}},"he":{"stringUnit":{"state":"translated","value":"נקי"}}}},
+    "Share via": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Share via"}},"he":{"stringUnit":{"state":"translated","value":"שיתוף באמצעות"}}}},
+    "AirDrop": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"AirDrop"}},"he":{"stringUnit":{"state":"translated","value":"AirDrop"}}}},
+    "Mail": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Mail"}},"he":{"stringUnit":{"state":"translated","value":"דואר"}}}},
+    "Messages": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Messages"}},"he":{"stringUnit":{"state":"translated","value":"הודעות"}}}},
+    "Notes": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Notes"}},"he":{"stringUnit":{"state":"translated","value":"פתקים"}}}},
+    "More…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"More…"}},"he":{"stringUnit":{"state":"translated","value":"עוד…"}}}},
+    "Other apps and sharing extensions": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Other apps and sharing extensions"}},"he":{"stringUnit":{"state":"translated","value":"יישומים והרחבות שיתוף נוספים"}}}},
+    "Tracking parameters removed": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Tracking parameters removed"}},"he":{"stringUnit":{"state":"translated","value":"פרמטרי מעקב הוסרו"}}}},
     "Import from Another Browser…": {
       "localizations": {
         "he": {

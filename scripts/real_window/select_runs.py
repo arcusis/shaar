@@ -39,6 +39,7 @@ ALLOWED_RUNNERS = ("macos-26", "xcode-27")
 SPLIT = {
     "fullscreen_rounds": ("fullscreen_rounds_more",),
     "own_fullscreen_window": ("own_window_departures", "own_window_rounds"),
+    "webkit_engine_change": ("webkit_engine_change_more",),
     "webkit_pages": ("webkit_page_media",),
 }
 
@@ -51,7 +52,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("prompts", ("dialogs", "payments", "notifications", "permissions", "screen_sharing")),
     ("notifications_refused", ("notifications_refused",)),
     ("notifications_late", ("notifications_late",)),
-    ("state", ("session", "profiles", "private_windows")),
+    ("state", ("session", "profiles", "private_windows", "settings_profiles_strip")),
     ("stored_data", ("extensions", "clear_history", "clear_site_data", "long_history", "history_import")),
     ("updates", ("update", "upgrade_retention")),
     ("update_window", ("update_window",)),
@@ -69,18 +70,27 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("long_sidebar", ("long_sidebar",)),
     ("spaces_overview", ("spaces_overview",)),
     ("panels", ("command_panel_clicks",)),
-    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen")),
+    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen", "share_panel", "floating_find_mouse")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard", "early_keys")),
+    ("native_file_tabs", ("native_file_tabs",)),
     ("temporary_pages", ("temporary_pages",)),
+    ("dev_mode", ("dev_mode_popover",)),
     ("setup", ("setup_clicks", "install_notice", "start_inherited", "ai_agents")),
+    ("menu_icons", ("menu_icons",)),
     ("calls", ("call_with_sharing",)),
+    ("file_viewer_pane", ("file_viewer_pane",)),
     ("private_commands", ("private_settings", "private_output", "private_sidebar", "private_site_data")),
     ("engine", ("page_menu", "page_source", "bluetooth_question", "passkey_window", "new_window_links",
                 "local_program")),
+    ("agent_50_tabs_bench", ("agent_50_tabs_bench",)),
     ("page_requests", ("tab_comes_forward", "certificate_choice", "space_questions")),
+    ("extensions_settings_pictures", ("extensions_settings_pictures",)),
     ("muted_tabs", ("muted_tabs",)),
+    ("inspector_selected", ("inspector_selected",)),
     ("agents", ("agent_pages", "agent_tabs")),
     ("agent_tools", ("agent_start", "agent_organize", "agent_page_tools")),
+    ("agent_focus_isolation", ("agent_focus_isolation",)),
+    ("speed_abc", ("speed_abc",)),
     ("floating_video", ("pip_return_cases", "floating_video_cases")),
     ("departures", ("departures",)),
     ("fullscreen_rounds", ("fullscreen_rounds",)),
@@ -95,6 +105,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("popup_blank_repeats", ("popup_blank_repeats",)),
     ("signin_popup_rounds", ("signin_popup_rounds",)),
     ("webkit_change", ("webkit_failed_pages", "webkit_engine_change")),
+    ("webkit_change_more", ("webkit_engine_change_more",)),
     ("webkit_pages", ("webkit_pages",)),
     ("webkit_page_media", ("webkit_page_media",)),
     ("webkit_video", ("webkit_protected_video", "webkit_public_sites", "webkit_public_music")),
@@ -105,6 +116,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("early_keys_rounds", ("early_keys_rounds",)),
     ("window_endings", ("window_endings",)),
     ("window_reopening", ("window_reopening",)),
+    ("last_window_tabs", ("last_window_tabs",)),
     ("pane_sizes", ("pane_sizes",)),
     ("signed_update", ("signed_update",)),
     ("public_update", ("public_update",)),
@@ -115,7 +127,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 # jobs of an account at once and mostly starts the jobs of a matrix in their order, so the longest come first.
 # A shard that is missing here comes last. The values need not be exact.
 MINUTES = {
-    "webkit_change": 27, "stored_data": 27, "prompts": 27, "fullscreen_rounds": 26, "space_that_closes": 24,
+    "webkit_change": 19, "webkit_change_more": 19, "stored_data": 27, "prompts": 27, "fullscreen_rounds": 26, "space_that_closes": 24,
     "tabs": 23, "close_window_time": 23, "engine": 22, "agents": 22, "panels": 22, "core": 21, "agent_tools": 21,
     "webkit_pages": 21, "many_tabs": 21, "fullscreen_rounds_more": 20, "departures": 20,
     "close_window_question": 20, "popup_blank_repeats": 20, "state": 19, "private_commands": 19,
@@ -133,9 +145,28 @@ MINUTES = {
 NEEDS_ENGINE: dict[str, int] = {}
 # These repeat something many times, take pictures, or need public servers that others run, the files of a draft
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
-ONLY_BY_NAME = {"drag_rounds", "early_keys_rounds", "panel_click_rounds", "profile_start", "public_update",
-                "signed_update", "signin_popup_rounds", "webkit_protected_video", "webkit_public_sites", "webkit_public_music",
-                "website_pictures", "window_endings", "window_reopening"}
+ONLY_BY_NAME = {
+    "drag_rounds",
+    "extensions_settings_pictures",
+    "early_keys_rounds",
+    "file_viewer_pane",
+    "panel_click_rounds",
+    "menu_icons",
+    "profile_start",
+    "inspector_selected",
+    "public_update",
+    "native_file_tabs",
+    "signed_update",
+    "signin_popup_rounds",
+    "speed_abc",
+    "webkit_protected_video",
+    "webkit_public_music",
+    "webkit_public_sites",
+    "website_pictures",
+    "agent_50_tabs_bench",
+    "window_endings",
+    "window_reopening",
+}
 
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:

@@ -28,6 +28,10 @@ class BrowserError(RuntimeError):
     """The app did not reach the state a scenario needs to start."""
 
 
+class WindowLaunchTimeout(BrowserError):
+    """The initial application window did not appear within the launch deadline."""
+
+
 class AddressLost(BrowserError):
     """The address panel is open, but the typed address is not in it."""
 
@@ -35,6 +39,7 @@ class AddressLost(BrowserError):
 class Browser:
     lost_addresses: list[dict] | None = None  # A list allows to type an address once more.
     looks_for_updates = False  # A released app would find the newest version and open a window for it.
+    stderr_log: Path | None = None
 
     def __init__(self, app: Path, desktop: Desktop, site: Site):
         self.app, self.desktop, self.site = app, desktop, site
@@ -46,6 +51,7 @@ class Browser:
         self.ignored_clicks: list[dict] = []
         self.setup_clicks: list[dict] = []  # The clicks on Skip Setup in this scenario.
         self.counted_clicks: list[dict] = []  # Every first click on Skip Setup, from the start of the job.
+        self.stderr_log: Path | None = None
 
     # Life cycle
 
@@ -90,7 +96,11 @@ class Browser:
 
     def start_app(self) -> None:
         """Starts the app as Finder does."""
-        subprocess.run(["open", "-a", self.app], check=True)
+        command: list[object] = ["open", "-a", self.app]
+        if self.stderr_log is not None:
+            self.stderr_log.parent.mkdir(parents=True, exist_ok=True)
+            command = ["open", "--stderr", self.stderr_log, "-a", self.app]
+        subprocess.run(command, check=True)
 
     def launch(self, start: Callable[[], object] | None = None) -> None:
         """Starts the app as Finder does, or in the given way, and waits for its window."""
@@ -98,7 +108,7 @@ class Browser:
         (start or self.start_app)()
         self.pid = wait_until(self.running, 30)
         if not self.pid or not wait_until(self.window, 60):
-            raise BrowserError("The app showed no window")
+            raise WindowLaunchTimeout("The app showed no window")
         time.sleep(2)
 
     def quit(self, require_frontmost: bool = True) -> bool:

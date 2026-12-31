@@ -84,10 +84,27 @@ struct BrowserWindow: View {
             windowWidth: geometry.size.width, leadingWidth: leadingWidth,
             preferredWidth: store.engine?.extensionPopupSize.width ?? 380)
           : 0
+        let fileViewerAllowed =
+          !store.htmlFullscreenFillsWindow && !store.isPrivate && libraryIsOpen
+          && store.libraryDrawerSection != .spaces
+        let candidateFileViewerWidth: CGFloat =
+          fileViewerAllowed
+          ? FileViewerPaneLayout.paneWidth(
+            windowWidth: geometry.size.width, leadingWidth: leadingWidth,
+            trailingWidth: extensionDrawerWidth,
+            preferredWidth: store.engine?.fileViewerPane.preferredWidth
+              ?? FileViewerPaneLayout.defaultWidth)
+          : 0
+        let fileViewerCanFit = fileViewerAllowed && candidateFileViewerWidth > 0
+        let fileViewerWidth: CGFloat =
+          fileViewerCanFit && store.engine?.fileViewerPane.isOpen == true
+          ? candidateFileViewerWidth
+          : 0
         let pageWidth = max(
           0,
           BrowserChromeLayout.pageWidth(
-            windowWidth: geometry.size.width, leadingWidth: leadingWidth) - extensionDrawerWidth)
+            windowWidth: geometry.size.width, leadingWidth: leadingWidth) - extensionDrawerWidth
+            - fileViewerWidth)
         HStack(spacing: 0) {
           ZStack(alignment: .leading) {
             if libraryIsOpen {
@@ -105,6 +122,9 @@ struct BrowserWindow: View {
             }
           }
           .frame(width: leadingWidth)
+          if fileViewerWidth > 0, let engine = store.engine {
+            FileViewerPaneHost(engine: engine, width: fileViewerWidth)
+          }
           page
             .padding(store.htmlFullscreenFillsWindow ? 0 : BrowserChromeLayout.pageCardInset)
             .frame(width: pageWidth)
@@ -131,7 +151,15 @@ struct BrowserWindow: View {
         )
         .animation(
           spaceReduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1),
-          value: extensionPopup?.id)
+          value: extensionPopup?.id
+        )
+        .onAppear {
+          store.engine?.fileViewerPane.updateHostVisibility(
+            canFit: fileViewerCanFit, isVisible: fileViewerCanFit)
+        }
+        .onChange(of: fileViewerCanFit) { _, canFit in
+          store.engine?.fileViewerPane.updateHostVisibility(canFit: canFit, isVisible: canFit)
+        }
       }
       .padding(.top, titlebarRowOverflow)
       if !store.htmlFullscreenFillsWindow {
@@ -276,10 +304,6 @@ struct BrowserWindow: View {
         BrowserChromeSurface(store: store, engine: store.engine)
         Divider().opacity(0.4)
       }
-      if !store.htmlFullscreenFillsWindow, let find = store.pageFind {
-        PageFindBar(store: store, state: find)
-        Divider().opacity(0.4)
-      }
       if !store.htmlFullscreenFillsWindow, !store.showsHistoryPage, let engine = store.engine,
         let tab = engine.notificationNoticeTab, store.session.selectedPage?.tab.id == tab
       {
@@ -340,6 +364,7 @@ struct BrowserWindow: View {
       .focusable()
       .focusEffectDisabled()
       .focused($pageIsFocused)
+      .floatingFindOverlay(store: store)
       .background {
         if store.commandIsOpen {
           GeometryReader { geometry in

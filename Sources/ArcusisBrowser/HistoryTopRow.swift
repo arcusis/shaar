@@ -178,15 +178,20 @@ struct HistoryTopRow: View {
 
   private var moreMenu: some View {
     Menu {
-      Button(PanelsL10n.string("Clear History…"), action: actions.clearHistory)
+      Button(
+        PanelsL10n.string("Clear History…"), icon: .delete, action: actions.clearHistory)
       if let website = model.filter.website ?? model.selectedPage?.website {
-        Button(PanelsL10n.format("Delete All from %@…", .string(website))) {
+        Button(PanelsL10n.format("Delete All from %@…", .string(website)), icon: .delete) {
           actions.askToDeleteWebsite(website)
         }
       }
       Divider()
-      Button(PanelsL10n.string("Choose How Long History Is Kept…"), action: actions.showSettings)
-      Button(PanelsL10n.string("Import from Another Browser…"), action: actions.importHistory)
+      Button(
+        PanelsL10n.string("Choose How Long History Is Kept…"), icon: .history,
+        action: actions.showSettings)
+      Button(
+        PanelsL10n.string("Import from Another Browser…"), icon: .importData,
+        action: actions.importHistory)
     } label: {
       Image(systemName: "ellipsis")
         .font(.system(size: 13, weight: .semibold))

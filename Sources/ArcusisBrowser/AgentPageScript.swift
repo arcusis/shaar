@@ -19,8 +19,6 @@
           + '[type=file])');
         return {document: String(performance.timeOrigin), url: location.href, title: document.title,
           state: document.readyState, width: innerWidth, height: innerHeight, scrollX, scrollY,
-          fullWidth: document.documentElement.scrollWidth,
-          fullHeight: document.documentElement.scrollHeight,
           field: isField ? signature(element) : ''};
       })()
       """
@@ -121,6 +119,74 @@
           element = inner;
         }
         return {document: String(performance.timeOrigin), focused, point};
+      })()
+      """
+    }
+
+    /// Checks focus and prepares a text field for typing in one round-trip.
+    /// Picker inputs (`date`, `color`, etc.) return `picker` without mutating `value`, so Swift
+    /// still proves focus by backend node ID before writing anything.
+    static func focusAndPrepareFill(
+      expectedSignature: String, isAdded: Bool, measure: Bool
+    ) -> String {
+      """
+      (() => {
+        \(signature)
+        const focused = [], measure = \(measure);
+        let x = 0, y = 0, point, field;
+        for (let element = document.activeElement; element;) {
+          focused.push(signature(element));
+          const inner = element.shadowRoot?.activeElement ?? element.contentDocument?.activeElement;
+          if (!inner) {
+            field = element;
+            if (measure) {
+              const box = element.getBoundingClientRect();
+              const left = Math.max(0, x + box.left), right = Math.min(innerWidth, x + box.right);
+              const top = Math.max(0, y + box.top), bottom = Math.min(innerHeight, y + box.bottom);
+              if (right > left && bottom > top) {
+                point = {x: (left + right) / 2, y: (top + bottom) / 2};
+              }
+            }
+          } else if (measure && inner.ownerDocument !== element.ownerDocument) {
+            const box = element.getBoundingClientRect();
+            x += box.left + element.clientLeft;
+            y += box.top + element.clientTop;
+          }
+          element = inner;
+        }
+        let fill = null;
+        if (focused.includes(\(quoted(expectedSignature)))) {
+          const view = field?.ownerDocument.defaultView ?? window;
+          if (field?.isContentEditable) {
+            view.getSelection().selectAllChildren(field);
+            if (\(isAdded)) view.getSelection().collapseToEnd();
+            fill = 'type';
+          } else if (field?.tagName === 'SELECT') {
+            fill = 'This is a list. Use choose.';
+          } else if (!(field instanceof view.HTMLTextAreaElement)
+              && !(field instanceof view.HTMLInputElement)) {
+            fill = 'This is no field.';
+          } else if (field.readOnly || field.disabled) {
+            fill = 'This field cannot be changed.';
+          } else if (['checkbox', 'radio', 'button', 'submit', 'file', 'reset', 'image']
+              .includes(field.type)) {
+            fill = 'This is no field for text. Click it.';
+          } else if (\(isAdded)) {
+            if (field.selectionStart === null) {
+              fill = 'Nothing can be added here. Fill in all of it.';
+            } else {
+              field.setSelectionRange(field.value.length, field.value.length);
+              fill = 'type';
+            }
+          } else if (['date', 'time', 'datetime-local', 'month', 'week', 'color', 'range']
+              .includes(field.type)) {
+            fill = 'picker';
+          } else {
+            field.select();
+            fill = 'type';
+          }
+        }
+        return {document: String(performance.timeOrigin), focused, point, fill};
       })()
       """
     }

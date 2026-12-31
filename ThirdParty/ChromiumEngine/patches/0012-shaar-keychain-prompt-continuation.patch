@@ -1,13 +1,13 @@
 --- a/components/os_crypt/async/browser/keychain_key_provider.h
 +++ b/components/os_crypt/async/browser/keychain_key_provider.h
-@@ -28,6 +28,7 @@
+@@ -36,6 +36,7 @@ class COMPONENT_EXPORT(OS_CRYPT_ASYNC) KeychainKeyProvider
  
   private:
    friend class KeychainKeyProviderCompatTest;
 +  friend class ShaarKeychainDeadlineTest;
    FRIEND_TEST_ALL_PREFIXES(KeychainKeyProviderTest, GetKey_Success);
+   FRIEND_TEST_ALL_PREFIXES(KeychainKeyProviderTest, GetKey_CustomTagAndSalt);
    FRIEND_TEST_ALL_PREFIXES(KeychainKeyProviderTest, GetKey_NotFound);
-   FRIEND_TEST_ALL_PREFIXES(KeychainKeyProviderTest, GetKey_Failure_AuthFailed);
 diff --git a/components/os_crypt/async/browser/keychain_key_provider.mm b/components/os_crypt/async/browser/keychain_key_provider.mm
 --- a/components/os_crypt/async/browser/keychain_key_provider.mm
 +++ b/components/os_crypt/async/browser/keychain_key_provider.mm
@@ -22,7 +22,7 @@ diff --git a/components/os_crypt/async/browser/keychain_key_provider.mm b/compon
  namespace os_crypt_async {
  
  namespace {
-@@ -76,14 +80,22 @@
+@@ -95,14 +99,24 @@
  KeychainKeyProvider::~KeychainKeyProvider() = default;
  
  void KeychainKeyProvider::GetKey(KeyCallback callback) {
@@ -36,18 +36,20 @@ diff --git a/components/os_crypt/async/browser/keychain_key_provider.mm b/compon
 +      "shaar-embedder");
    base::ThreadPool::PostTaskAndReplyWithResult(
        FROM_HERE, {base::TaskPriority::USER_BLOCKING, base::MayBlock()},
--      base::BindOnce(&GetKeyTask, crypto::SubtlePassKey{},
+-      base::BindOnce(&GetKeyTask, crypto::SubtlePassKey{}, pbkdf2_salt_,
 -                     keychain_for_testing_),
--      base::BindOnce(std::move(callback), kKeyTag));
-+      base::BindOnce(&GetKeyTask, crypto::SubtlePassKey{}, keychain_for_testing_),
-+      base::BindOnce([](KeyCallback callback, bool embedded,
-+                       base::expected<Encryptor::Key, KeyError> key) {
+-      base::BindOnce(std::move(callback), key_tag_));
++      base::BindOnce(&GetKeyTask, crypto::SubtlePassKey{}, pbkdf2_salt_,
++                     keychain_for_testing_),
++      base::BindOnce([](KeyCallback callback, const std::string& key_tag,
++                        bool embedded,
++                        base::expected<Encryptor::Key, KeyError> key) {
 +        if (embedded && !key.has_value() &&
 +            shaar::lifecycle::SafeStorageUnavailable) {
 +          shaar::lifecycle::SafeStorageUnavailable();
 +        }
-+        std::move(callback).Run(kKeyTag, std::move(key));
-+      }, std::move(callback), embedded));
++        std::move(callback).Run(key_tag, std::move(key));
++      }, std::move(callback), key_tag_, embedded));
  }
  
  bool KeychainKeyProvider::UseForEncryption() {

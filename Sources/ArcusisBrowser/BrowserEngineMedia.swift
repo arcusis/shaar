@@ -23,6 +23,7 @@ extension BrowserEngine {
       if case .setMuted(let muted) = command { return setMuted(muted, page: page) }
       return webKitTabs.playback.perform(command, on: page)
     }
+    if nativeFileTabs.page(tabID) != nil { return false }
     guard let identity = ownedLiveTab(tabID.uuidString).map(\.uuidString) else { return false }
     switch command {
     case .perform(let action, let seconds):
@@ -63,7 +64,9 @@ extension BrowserEngine {
   /// An extension can unmute the tab after the user. The next document then stays audible. Only the
   /// user unmutes a WebKit page, and that is noted at once.
   func forgetOverriddenMute(_ tabID: UUID) {
-    guard webKitTabs.page(tabID) == nil, store?.media.sessions[tabID]?.muted == false else {
+    guard webKitTabs.page(tabID) == nil, nativeFileTabs.page(tabID) == nil,
+      store?.media.sessions[tabID]?.muted == false
+    else {
       return
     }
     tabsMutedByUser.remove(tabID)
@@ -261,6 +264,18 @@ extension BrowserEngine {
     }
   }
 
+  /// Engine-originated tab activation (window.focus, named window.open, opener.focus, or a
+  /// notification click). Ignored when the last input in that tab came from an agent, unless the
+  /// person just clicked a website notification.
+  func handleTabActivationRequest(
+    _ identity: String,
+    hasRecentNotificationClick: Bool = ARCShaarActivationGuard()?.hasRecentNotificationClick == true
+  ) {
+    guard let id = ownedLiveTab(identity) else { return }
+    if !hasRecentNotificationClick && isLastInputByAgent(id) { return }
+    showRequestedTab(identity)
+  }
+
   /// Back to Tab in the picture-in-picture window, or a page that focuses itself.
   func showRequestedTab(_ identity: String) {
     guard let id = ownedLiveTab(identity), let store else { return }
@@ -335,21 +350,31 @@ extension AutoPictureInPicture.Engine {
         }
         let reply: @Sendable (Bool) -> Void = { finish($0, nil) }
         guard let controller = store?.separateFullscreen, controller.pageWindowTabID == page
-        else { return runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply) }
+        else {
+          store?.separateFullscreen?.cancelPictureInPicture(for: page, keepingAlreadyOpen: true)
+          return runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply)
+        }
         guard controller.pageWindow?.isOnActiveSpace == true else {
           controller.cancelPictureInPicture(for: page)
+          controller.holdPageWindowForFloatingVideo(for: page)
           return runtime.enterPictureInPicture(inTabID: page.uuidString) {
             [weak controller] requested in
             finish(requested) { controller?.dismissForFloatingVideo(for: page) }
           }
         }
-        controller.preparePictureInPicture(for: page) { [weak store] ready in
+        controller.preparePictureInPicture(for: page) { [weak store, weak controller] ready in
+          guard ready else { return reply(false) }
           // The user may already be back, or the tab may have moved or stopped playing.
-          guard ready, let engine = store?.engine, !engine.isClosed,
+          guard let engine = store?.engine, !engine.isClosed,
             engine.liveTabs.contains(page), !engine.events.router.isWindowClosing(engine.windowID),
             !engine.autoPictureInPicture.visiblePages.contains(page), engine.wouldFloat(page)
-          else { return reply(false) }
-          runtime.enterPictureInPicture(inTabID: page.uuidString, completion: reply)
+          else {
+            controller?.dismissForFloatingVideo(for: page)
+            return reply(false)
+          }
+          runtime.enterPictureInPicture(inTabID: page.uuidString) { [weak controller] requested in
+            finish(requested) { controller?.dismissForFloatingVideo(for: page) }
+          }
         }
       },
       exit: { runtime.exitPictureInPicture(inTabID: $0.uuidString) },

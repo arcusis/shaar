@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AgentTestSupport
 import Foundation
 import Testing
 
@@ -115,14 +116,19 @@ import Testing
     #expect(fcntl(there.descriptor, F_GETFD) & FD_CLOEXEC != 0)
     #expect(fcntl(there.descriptor, F_GETFL) & O_NONBLOCK != 0)
     let sizes = [8188, 8189, 8190, 16382, 65532, 65533, 65534, 131072, 1]
-    let sender = Task.detached {
-      for size in sizes { #expect(here.send(String(repeating: "x", count: size))) }
+    let sender = Task {
+      for size in sizes {
+        let sent = try await here.sendAsync(String(repeating: "x", count: size))
+        #expect(sent)
+      }
     }
     for size in sizes {
-      let line = try #require(there.readLine(limit: size + 3))
+      let line = try #require(
+        await AgentSocket.runBlocking(
+          onTimeout: { there.hangUp() }, work: { there.readLine(limit: size + 3) }))
       #expect(try JSONDecoder().decode(String.self, from: line).count == size)
     }
-    await sender.value
+    try await sender.value
   }
 
   @Test func lateCancellationAndRepeatedCloseCannotTouchAReusedDescriptor() throws {
@@ -150,9 +156,9 @@ import Testing
   @Test func takesLongMessages() async throws {
     let (here, there) = try pair()
     let text = String(repeating: "a", count: 3_000_000)
-    async let line = Task.detached { there.readLine() }.value
-    #expect(here.send(AgentResponse(.string(text))))
-    let response = try JSONDecoder().decode(AgentResponse.self, from: #require(await line))
+    async let line = there.readLineAsync()
+    #expect(try await here.sendAsync(AgentResponse(.string(text))))
+    let response = try JSONDecoder().decode(AgentResponse.self, from: #require(try await line))
     #expect(response.result?.stringValue == text)
     here.close()
     there.close()
@@ -167,7 +173,7 @@ import Testing
     }
     async let first = stream.readLine()
     try await Task.sleep(for: .milliseconds(200))
-    try #require(here.send(42))
+    try #require(await here.sendAsync(42))
     #expect(await first == Data("42\n".utf8))
     var byte: UInt8 = 49
     try #require(write(here.descriptor, &byte, 1) == 1)
@@ -230,6 +236,44 @@ import Testing
     }
     there.hangUp()
     #expect(await stream.send(1) == .disconnected)
+  }
+
+  @Test func readLineAsyncFailsFastWithTheCallerNameWhenStalled() async throws {
+    let (here, there) = try pair()
+    defer {
+      here.close()
+      there.close()
+    }
+    do {
+      _ = try await there.readLineAsync(timeout: .milliseconds(100))
+      Issue.record("Expected readLineAsync to time out when no bytes are written")
+    } catch let error as AgentSocketTimeoutError {
+      #expect(error.description.contains("readLineAsyncFailsFastWithTheCallerNameWhenStalled"))
+    }
+  }
+
+  @Test func readLineAsyncInPreCancelledTaskThrowsCancellationWithoutCrashing() async throws {
+    let (here, there) = try pair()
+    defer {
+      here.close()
+      there.close()
+    }
+    let task = Task {
+      try await Task.sleep(for: .milliseconds(50))
+      return try await there.readLineAsync()
+    }
+    task.cancel()
+    await #expect(throws: CancellationError.self) {
+      _ = try await task.value
+    }
+    // Also exercise entering readLineAsync when Task.isCancelled is already true.
+    let immediate = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await there.readLineAsync()
+    }
+    await #expect(throws: CancellationError.self) {
+      _ = try await immediate.value
+    }
   }
 
   @Test func theTwoCopiesOfShaarHaveTheirOwnPlace() throws {

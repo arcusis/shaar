@@ -1073,31 +1073,26 @@ final class NativeHostProbe: ReportingProbe {
       first.store.showPageFind()
       first.store.updatePageFindQuery("OrbitFindMarker")
       try await wait("viewport probe Find result") { first.store.pageFind?.canMove == true }
-      await waitForResizeEvent(tabID: firstTab, after: sidebarShown.resizeEventCount)
       try await settleViewportLayout(first)
       let findOpen = try await viewportSample("find-open", context: first, tabID: firstTab)
       samples.append(findOpen)
       first.store.dismissPageFind()
-      await waitForResizeEvent(tabID: firstTab, after: findOpen.resizeEventCount)
       try await settleViewportLayout(first)
       let findClosed = try await viewportSample("find-closed", context: first, tabID: firstTab)
       let secondAfterFind = try await viewportSample(
         "second-after-find", context: second, tabID: secondTab)
       samples += [findClosed, secondAfterFind]
       try recordViewportCheck(
-        "findChangesOnlyFirstWindowHeight",
-        findClosed.innerHeightCSSPixels > findOpen.innerHeightCSSPixels + 20
+        "findPreservesFirstWindowViewport",
+        viewportSizeMatches(findOpen, sidebarShown)
+          && viewportSizeMatches(findClosed, sidebarShown)
           && findOpen.cssMatchesNativePoints && findClosed.cssMatchesNativePoints
           && findOpen.containerWithinVisibleHosting
           && findClosed.containerWithinVisibleHosting
           && findOpen.containerFitsExpectedPageWidth
           && findClosed.containerFitsExpectedPageWidth
-          && NativeHostViewportValidation.deliveredResizeEvent(
-            from: sidebarShown.resizeEventCount, to: findOpen.resizeEventCount)
-          && NativeHostViewportValidation.deliveredResizeEvent(
-            from: findOpen.resizeEventCount, to: findClosed.resizeEventCount)
           && viewportSizeMatches(secondAfterFind, secondOriginal),
-        "Find visibility changes first-window viewport while preserving second window.",
+        "Floating Find overlay preserves first-window viewport and second window.",
         checks: &viewportChecks)
 
       let identitiesPreserved = samples.allSatisfy { sample in

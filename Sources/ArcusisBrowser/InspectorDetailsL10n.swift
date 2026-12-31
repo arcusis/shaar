@@ -11,15 +11,22 @@ enum InspectorDetailsL10n {
       key, table: "InspectorDetails", language: BrowserLanguage.currentLaunchLanguage)
   }
 
-  static func format(_ key: String, arguments: [BrowserFormatArgument]) -> String {
+  static func format(
+    _ key: String,
+    language: BrowserLanguage = BrowserLanguage.currentLaunchLanguage,
+    arguments: [BrowserFormatArgument]
+  ) -> String {
     BrowserLocalization.format(
-      key, table: "InspectorDetails", language: BrowserLanguage.currentLaunchLanguage,
-      arguments: arguments)
+      key, table: "InspectorDetails", language: language, arguments: arguments)
   }
 
-  static func plural(_ key: String, count: Int) -> String {
+  static func plural(
+    _ key: String,
+    count: Int,
+    language: BrowserLanguage = BrowserLanguage.currentLaunchLanguage
+  ) -> String {
     BrowserLocalization.plural(
-      key, count: count, table: "InspectorDetails", language: BrowserLanguage.currentLaunchLanguage)
+      key, count: count, table: "InspectorDetails", language: language)
   }
 
   /// Translate only Inspector-authored failures; preserve renderer-provided error text.

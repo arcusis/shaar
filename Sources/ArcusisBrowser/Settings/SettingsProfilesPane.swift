@@ -78,6 +78,42 @@ struct SettingsProfilesPane: View {
   }
 }
 
+/// Which ends of the profile strip have more profiles past the visible edge.
+/// Tracks visible item IDs rather than raw horizontal scroll offsets so LTR and RTL behave identically.
+struct ProfileStripScrollState: Equatable {
+  var profileIDs: [UUID] = []
+  var visibleIDs: Set<UUID> = []
+
+  var hasOverflow: Bool { canScrollLeading || canScrollTrailing }
+
+  var canScrollLeading: Bool {
+    guard let first = profileIDs.first, !visibleIDs.isEmpty else { return false }
+    return !visibleIDs.contains(first)
+  }
+
+  var canScrollTrailing: Bool {
+    guard let last = profileIDs.last, !visibleIDs.isEmpty else { return false }
+    return !visibleIDs.contains(last)
+  }
+
+  /// Target item ID and logical anchor to advance one page backward or forward.
+  func stepTarget(forward: Bool) -> (id: UUID, anchor: UnitPoint)? {
+    guard !profileIDs.isEmpty else { return nil }
+    let visibleIndices = profileIDs.indices.filter { visibleIDs.contains(profileIDs[$0]) }
+    if forward {
+      guard canScrollTrailing else { return nil }
+      let lastVisible = visibleIndices.max() ?? 0
+      let nextIndex = min(profileIDs.count - 1, lastVisible + 1)
+      return (profileIDs[nextIndex], .leading)
+    } else {
+      guard canScrollLeading else { return nil }
+      let firstVisible = visibleIndices.min() ?? (profileIDs.count - 1)
+      let prevIndex = max(0, firstVisible - 1)
+      return (profileIDs[prevIndex], .trailing)
+    }
+  }
+}
+
 /// Every profile one click away, however many there are. The chosen one scrolls into view.
 private struct ProfileStrip: View {
   let profiles: [BrowserSettingsProfile]
@@ -85,55 +121,183 @@ private struct ProfileStrip: View {
   let select: (UUID) -> Void
   let add: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.layoutDirection) private var layoutDirection
+  @FocusState private var focusedProfileID: UUID?
+  @State private var scrollState = ProfileStripScrollState()
+  @State private var scrollPosition = ScrollPosition(edge: .leading)
+  @State private var initialAlignAttempts = 0
 
   /// As wide as the space beside the strip, so a profile is gone before it meets the button.
   private static let fade: CGFloat = 10
 
   var body: some View {
-    HStack(spacing: Self.fade) {
-      ScrollViewReader { strip in
-        ScrollView(.horizontal) {
-          GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) { ForEach(profiles, content: chip) }.padding(.vertical, 4)
+    ScrollViewReader { strip in
+      HStack(spacing: Self.fade) {
+        if scrollState.hasOverflow {
+          scrollStepButton(
+            systemImage: "chevron.backward",
+            label: SettingsL10n.string("Previous profiles"),
+            identifier: "settings.profiles.scrollBackward",
+            enabled: scrollState.canScrollLeading
+          ) {
+            stepScroll(forward: false, in: strip)
           }
         }
+        ScrollView(.horizontal) {
+          GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) { ForEach(profiles, content: chip) }
+              .padding(.vertical, 4)
+              .scrollTargetLayout()
+          }
+        }
+        .defaultScrollAnchor(.leading)
+        .scrollPosition($scrollPosition)
         .contentMargins(.horizontal, Self.fade, for: .scrollContent)
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
+        .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.9) { visibleIDs in
+          scrollState = ProfileStripScrollState(
+            profileIDs: profiles.map(\.id), visibleIDs: Set(visibleIDs))
+          if initialAlignAttempts < 3, let firstID = profiles.first?.id,
+            selectedProfileID == firstID, !visibleIDs.isEmpty
+          {
+            if visibleIDs.contains(firstID) {
+              initialAlignAttempts = 3
+            } else {
+              initialAlignAttempts += 1
+              DispatchQueue.main.async {
+                scrollPosition.scrollTo(edge: .leading)
+              }
+            }
+          }
+        }
+        .onChange(of: layoutDirection) { _, _ in
+          initialAlignAttempts = 0
+          if let firstID = profiles.first?.id, selectedProfileID == firstID {
+            DispatchQueue.main.async {
+              scrollPosition.scrollTo(edge: .leading)
+            }
+          }
+        }
+        .onChange(of: profiles.map(\.id)) { _, ids in
+          scrollState.profileIDs = ids
+        }
         .mask { fadingEdges }
         .padding(.horizontal, -Self.fade)
-        .onChange(of: selectedProfileID, initial: true) { _, id in
+        .onChange(of: selectedProfileID, initial: true) { oldID, id in
+          guard let id else { return }
+          if oldID == id && id == profiles.first?.id {
+            scrollPosition.scrollTo(edge: .leading)
+            return
+          }
           withAnimation(reduceMotion ? nil : .smooth) { strip.scrollTo(id, anchor: .center) }
         }
+        .onChange(of: focusedProfileID) { _, id in
+          guard let id else { return }
+          withAnimation(reduceMotion ? nil : .smooth) { strip.scrollTo(id, anchor: .center) }
+        }
+        .onMoveCommand { direction in
+          stepSelection(direction: direction)
+        }
+        if scrollState.hasOverflow {
+          scrollStepButton(
+            systemImage: "chevron.forward",
+            label: SettingsL10n.string("More profiles"),
+            identifier: "settings.profiles.scrollForward",
+            enabled: scrollState.canScrollTrailing
+          ) {
+            stepScroll(forward: true, in: strip)
+          }
+        }
+        Button(action: add) {
+          Label(SettingsL10n.string("New Profile"), systemImage: "plus")
+        }
+        .buttonStyle(.glass)
+        .fixedSize()
+        .accessibilityLabel(SettingsL10n.string("Add Profile"))
+        .accessibilityIdentifier("settings.addProfile")
       }
-      Button(action: add) {
-        Label(SettingsL10n.string("New Profile"), systemImage: "plus")
-      }
-      .buttonStyle(.glass)
-      .fixedSize()
-      .accessibilityLabel(SettingsL10n.string("Add Profile"))
-      .accessibilityIdentifier("settings.addProfile")
     }
   }
 
-  private var fadingEdges: some View {
-    HStack(spacing: 0) {
-      LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-        .frame(width: Self.fade)
-      Rectangle()
-      LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-        .frame(width: Self.fade)
+  private func scrollStepButton(
+    systemImage: String, label: String, identifier: String, enabled: Bool,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: systemImage)
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(enabled ? .primary : .secondary)
+        .frame(width: 14, height: 14)
     }
-    // Both ends look the same, so one direction does for every language.
+    .buttonStyle(.glass)
+    .buttonBorderShape(.circle)
+    .controlSize(.small)
+    .opacity(enabled ? 1 : 0.35)
+    .disabled(!enabled)
+    .fixedSize()
+    .accessibilityLabel(label)
+    .accessibilityIdentifier(identifier)
+  }
+
+  private func stepScroll(forward: Bool, in strip: ScrollViewProxy) {
+    guard let target = scrollState.stepTarget(forward: forward) else { return }
+    withAnimation(reduceMotion ? nil : .smooth) {
+      strip.scrollTo(target.id, anchor: target.anchor)
+    }
+  }
+
+  private func stepSelection(direction: MoveCommandDirection) {
+    let delta: Int
+    switch (direction, layoutDirection) {
+    case (.left, .leftToRight), (.right, .rightToLeft):
+      delta = -1
+    case (.right, .leftToRight), (.left, .rightToLeft):
+      delta = 1
+    default:
+      return
+    }
+    let anchorID = focusedProfileID ?? selectedProfileID
+    guard let current = profiles.firstIndex(where: { $0.id == anchorID }) else { return }
+    let nextIndex = current + delta
+    guard profiles.indices.contains(nextIndex) else { return }
+    let nextID = profiles[nextIndex].id
+    focusedProfileID = nextID
+    select(nextID)
+  }
+
+  private var fadingEdges: some View {
+    let fadeLeft =
+      layoutDirection == .rightToLeft
+      ? scrollState.canScrollTrailing : scrollState.canScrollLeading
+    let fadeRight =
+      layoutDirection == .rightToLeft
+      ? scrollState.canScrollLeading : scrollState.canScrollTrailing
+    return HStack(spacing: 0) {
+      LinearGradient(
+        colors: [fadeLeft ? .clear : .black, .black],
+        startPoint: .leading, endPoint: .trailing
+      )
+      .frame(width: Self.fade)
+      Rectangle()
+      LinearGradient(
+        colors: [.black, fadeRight ? .clear : .black],
+        startPoint: .leading, endPoint: .trailing
+      )
+      .frame(width: Self.fade)
+    }
     .environment(\.layoutDirection, .leftToRight)
   }
 
   @ViewBuilder
   private func chip(_ profile: BrowserSettingsProfile) -> some View {
-    if profile.id == selectedProfileID {
-      button(profile).buttonStyle(.glassProminent)
-    } else {
-      button(profile).buttonStyle(.glass)
+    Group {
+      if profile.id == selectedProfileID {
+        button(profile).buttonStyle(.glassProminent)
+      } else {
+        button(profile).buttonStyle(.glass)
+      }
     }
+    .id(profile.id)
   }
 
   private func button(_ profile: BrowserSettingsProfile) -> some View {
@@ -154,6 +318,7 @@ private struct ProfileStrip: View {
       .frame(maxWidth: 190)
     }
     .buttonBorderShape(.capsule)
+    .focused($focusedProfileID, equals: profile.id)
     .id(profile.id)
     .accessibilityLabel(profile.name)
     .accessibilityValue(spaces)

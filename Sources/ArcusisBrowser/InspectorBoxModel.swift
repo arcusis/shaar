@@ -11,6 +11,7 @@ struct InspectorBoxModel: View {
   /// Opens one value for offscreen evidence. The dock starts closed.
   var editingEdge: String?
   var highlight: ((String, Int, Bool) -> Void)?
+  @Environment(\.colorScheme) private var colorScheme
   @State private var hovered: String?
   @State private var editing: String?
   @State private var draft: String
@@ -39,8 +40,8 @@ struct InspectorBoxModel: View {
       ring("margin", values: box.margin, inset: 0)
       ring("border", values: box.border, inset: 18)
       ring("padding", values: box.padding, inset: 36)
-      RoundedRectangle(cornerRadius: 2).fill(.primary.opacity(0.035))
-        .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(.primary.opacity(0.14)))
+      RoundedRectangle(cornerRadius: 4).fill(contentFill)
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(contentStroke, lineWidth: 0.75))
         .padding(54)
       contentSize
     }.frame(height: 142).environment(\.layoutDirection, .leftToRight)
@@ -75,11 +76,11 @@ struct InspectorBoxModel: View {
       let width = max(0, geometry.size.width - inset * 2)
       let height = max(0, geometry.size.height - inset * 2)
       ZStack(alignment: .topLeading) {
-        RoundedRectangle(cornerRadius: 2).fill(.primary.opacity(0.02))
+        RoundedRectangle(cornerRadius: name == "margin" ? 6 : 4).fill(ringFill(for: name))
           .overlay(
-            RoundedRectangle(cornerRadius: 2).strokeBorder(
-              .primary.opacity(0.13),
-              style: StrokeStyle(lineWidth: 0.5, dash: name == "margin" ? [3, 2] : [])))
+            RoundedRectangle(cornerRadius: name == "margin" ? 6 : 4).strokeBorder(
+              ringStroke(for: name),
+              style: StrokeStyle(lineWidth: 0.75, dash: name == "margin" ? [3, 2] : [])))
         InspectorL10n.text(name.capitalized).font(.system(size: 9)).foregroundStyle(.secondary)
           .offset(x: 5, y: 3)
         if values.count == 4 {
@@ -231,6 +232,34 @@ struct InspectorBoxModel: View {
     guard region == "content" else { return edgeAccessibilityLabel(region: region, index: index) }
     return InspectorL10n.format(
       "Edit %@", arguments: [.string(InspectorL10n.string(index == 0 ? "Width" : "Height"))])
+  }
+
+  private var contentFill: Color {
+    Color.blue.opacity(colorScheme == .dark ? 0.24 : 0.16)
+  }
+
+  private var contentStroke: Color {
+    Color.blue.opacity(colorScheme == .dark ? 0.44 : 0.30)
+  }
+
+  private func ringFill(for name: String) -> Color {
+    let dark = colorScheme == .dark
+    switch name {
+    case "margin": return Color.orange.opacity(dark ? 0.14 : 0.10)
+    case "border": return Color.yellow.opacity(dark ? 0.10 : 0.08)
+    case "padding": return Color.green.opacity(dark ? 0.16 : 0.12)
+    default: return .primary.opacity(0.02)
+    }
+  }
+
+  private func ringStroke(for name: String) -> Color {
+    let dark = colorScheme == .dark
+    switch name {
+    case "margin": return Color.orange.opacity(dark ? 0.36 : 0.28)
+    case "border": return Color.yellow.opacity(dark ? 0.26 : 0.22)
+    case "padding": return Color.green.opacity(dark ? 0.34 : 0.24)
+    default: return .primary.opacity(0.13)
+    }
   }
 
   private func hover(_ key: String, region: String, index: Int, active: Bool) {

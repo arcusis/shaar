@@ -144,6 +144,25 @@ final class PictureInPictureControlsTests: XCTestCase {
     XCTAssertTrue(cleared, "bounded transition checkpoints must lift the video above the Dock")
   }
 
+  func testVisibleFrameCachePreservesDockInsetAcrossFullscreenSpaces() {
+    var cache = PictureInPictureControls.VisibleFrameCache()
+    let full = CGRect(x: 0, y: 0, width: 1024, height: 768)
+    let desktopWithDock = CGRect(x: 0, y: 58, width: 1024, height: 679)
+    let desktopAutoHiddenDock = CGRect(x: 0, y: 0, width: 1024, height: 737)
+    let otherDisplay = CGRect(x: 0, y: 0, width: 1440, height: 900)
+
+    XCTAssertEqual(cache.resolve(frame: full, visibleFrame: desktopWithDock), desktopWithDock)
+    XCTAssertEqual(
+      cache.resolve(frame: full, visibleFrame: full), desktopWithDock,
+      "fullscreen Space must keep the display's desktop Dock inset")
+    XCTAssertEqual(
+      cache.resolve(frame: full, visibleFrame: desktopAutoHiddenDock), desktopAutoHiddenDock)
+    XCTAssertEqual(cache.resolve(frame: full, visibleFrame: full), desktopAutoHiddenDock)
+    XCTAssertEqual(
+      cache.resolve(frame: otherDisplay, visibleFrame: otherDisplay), otherDisplay,
+      "different display sizes must not reuse another display's cached inset")
+  }
+
   func testVideoThatOpensBehindTheDockMovesAtOnce() {
     let test = DockCase(video: transparentWindow(), dockShown: true)
     defer { test.end() }

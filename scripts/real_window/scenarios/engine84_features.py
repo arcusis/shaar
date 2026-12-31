@@ -63,10 +63,14 @@ def make_error_extension(root: Path) -> Path:
         "manifest_version": 3,
         "name": "Error Probe Extension",
         "version": "1.0.0",
-        "description": "Unpacked extension with an intentional manifest warning for Engine 84 proof.",
-        UNKNOWN_KEY: True,
+        "description": "Unpacked extension with a runtime error for Engine 84 proof.",
+        "background": {"service_worker": "background.js"},
     }
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (folder / "background.js").write_text(
+        f"console.error({json.dumps(UNKNOWN_KEY)});\nthrow new Error({json.dumps(UNKNOWN_KEY)});\n",
+        encoding="utf-8",
+    )
     return folder
 
 
@@ -137,7 +141,7 @@ def registered_dummy_zerm() -> Iterator[Path]:
     macos = contents / "MacOS"
     macos.mkdir(parents=True, exist_ok=True)
     exe = macos / "Zerm"
-    shutil.copy2("/usr/bin/true", exe)
+    shutil.copyfile("/usr/bin/true", exe)
     exe.chmod(0o755)
     plist = {
         "CFBundleInfoDictionaryVersion": "6.0",

@@ -203,7 +203,14 @@ def create_rule(case: Case, url: str) -> None:
 def add_project_folder(case: Case, folder: Path) -> str:
     """Runs Add folder… through macOS NSOpenPanel and Chromium's Allow confirmation."""
     wanted = project_label(folder)
-    wait_for_new_window(case, lambda: choose_scope(case, ADD_FOLDER, prefix=True))
+    before = {item["id"] for item in case.desktop.windows()}
+    choose_scope(case, ADD_FOLDER, prefix=True)
+    case.look("after-menu-item-clicked")
+    def panel_window() -> list[dict]:
+        wins = [w for w in case.desktop.windows() if w["id"] not in before and w.get("owner") in ("Shaar", "openAndSavePanelService", "com.apple.appkit.xpc.openAndSavePanelService")]
+        return wins
+    found = wait_until(panel_window, 8, 0.25)
+    print(f"DEBUG panel_window after Add folder click: {found}", flush=True)
     case.look("after-wait-for-panel")
     go_to(case, folder)
     case.look("add-folder-panel")

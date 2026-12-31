@@ -296,12 +296,9 @@ private final class PanelClickFixture {
 
   func openPanel() async throws -> CommandPanelClickMonitorView {
     store.showCommand()
-    for _ in 0..<80 {
+    _ = await eventually {
       window.contentView?.layoutSubtreeIfNeeded()
-      if let monitor = window.contentView.flatMap(clickMonitor), !monitor.bounds.isEmpty {
-        return monitor
-      }
-      try await Task.sleep(for: .milliseconds(25))
+      return window.contentView.flatMap(clickMonitor).map { !$0.bounds.isEmpty } ?? false
     }
     return try #require(window.contentView.flatMap(clickMonitor))
   }

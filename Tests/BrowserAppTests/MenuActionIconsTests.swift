@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import SwiftUI
 import Testing
 
@@ -310,9 +311,7 @@ extension MenuActionIconsTests {
       calendar: text.calendar, delays: .init(typing: .zero, undo: .seconds(60)),
       now: { HistorySourceFixture.now })
     model.open()
-    for _ in 0..<200 where model.pages.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    try #require(await eventually { !model.pages.isEmpty })
     let page = UnseenPage(
       HistoryPageView(store: example.store, model: model).shellLocalization(),
       size: NSSize(width: 1200, height: 800))
@@ -406,9 +405,7 @@ extension MenuActionIconsTests {
       calendar: text.calendar, delays: .init(typing: .zero, undo: .seconds(60)),
       now: { HistorySourceFixture.now })
     model.open()
-    for _ in 0..<200 where model.pages.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    try #require(await eventually { !model.pages.isEmpty })
     let page = UnseenPage(
       HistoryPageView(store: example.store, model: model).shellLocalization(),
       size: NSSize(width: 1200, height: 800))
@@ -471,14 +468,13 @@ extension MenuActionIconsTests {
         "startTime": 1_800_000_100.0,
       ],
       profileID: profile)
-    for _ in 0..<200
-    where model.items(in: profile).count < 2
-      || model.items(in: profile).first(where: { $0.filename == "photo.png" }).flatMap({
-        model.previewURL(id: $0.id, profileID: profile)
-      }) == nil
-    {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    try #require(
+      await eventually {
+        model.items(in: profile).count >= 2
+          && model.items(in: profile).first(where: { $0.filename == "photo.png" }).flatMap({
+            model.previewURL(id: $0.id, profileID: profile)
+          }) != nil
+      })
 
     let listPage = UnseenPage(
       LibraryDownloadsView(store: store, profileID: profile, mediaOnly: false, downloads: model),

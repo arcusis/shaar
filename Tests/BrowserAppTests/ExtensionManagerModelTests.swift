@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -129,7 +130,9 @@ struct ExtensionManagerModelTests {
     #expect(!preferences.extensionDeveloperMode(for: profileID))
   }
 
-  @Test func startupDeveloperModeCheckRetriesOnceWhenProfileBecomesReadyAndKeepsSettingOn() async {
+  @Test func startupDeveloperModeCheckRetriesOnceWhenProfileBecomesReadyAndKeepsSettingOn()
+    async throws
+  {
     let runtime = StartupDeveloperModeRuntime()
     let profileID = UUID()
     let preferences = BrowserPreferencesStore(
@@ -148,8 +151,7 @@ struct ExtensionManagerModelTests {
 
     // Profile becomes ready (list succeeds) -> triggers one retry, which succeeds.
     runtime.completeList(0, json: "[]")
-    for _ in 0..<10 where runtime.manageReplies.count < 2 { await Task.yield() }
-    #expect(runtime.manageReplies.count == 2)
+    try #require(await eventually { runtime.manageReplies.count == 2 })
     runtime.completeManage(1, json: #"{"schemaVersion":1,"updated":true}"#, code: 0)
 
     #expect(model.developerMode)
@@ -157,7 +159,7 @@ struct ExtensionManagerModelTests {
     #expect(model.status == nil)
   }
 
-  @Test func startupDeveloperModeCheckKeepsSettingOnAndShowsErrorWhenRetryFails() async {
+  @Test func startupDeveloperModeCheckKeepsSettingOnAndShowsErrorWhenRetryFails() async throws {
     let runtime = StartupDeveloperModeRuntime()
     let profileID = UUID()
     let preferences = BrowserPreferencesStore(
@@ -171,8 +173,7 @@ struct ExtensionManagerModelTests {
     #expect(model.status == nil)
 
     runtime.completeList(0, json: "[]")
-    for _ in 0..<10 where runtime.manageReplies.count < 2 { await Task.yield() }
-    #expect(runtime.manageReplies.count == 2)
+    try #require(await eventually { runtime.manageReplies.count == 2 })
     runtime.completeManage(1, json: nil, code: 0)
 
     #expect(model.developerMode)

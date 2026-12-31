@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import SwiftUI
 import XCTest
 
@@ -38,9 +39,7 @@ final class HistoryAccessibilityTests: XCTestCase {
     let day = try XCTUnwrap(page.button(text.spokenDay(yesterday, pages: 1)))
     page.press(day)
     // The list reload runs on the main actor. Let that task finish before reading the new tree.
-    for _ in 0..<500 where model.shownDay != yesterday {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    _ = await eventually { model.shownDay == yesterday }
     page.settle()
     XCTAssertEqual(model.shownDay, yesterday)
     let delete = try XCTUnwrap(page.element("history.delete-day"))
@@ -90,9 +89,7 @@ final class HistoryAccessibilityTests: XCTestCase {
       now: { HistorySourceFixture.now })
     model.open()
     model.countBars(since: HistorySourceFixture.day(ago: 40))
-    for _ in 0..<500 where model.pagesOfDays.count != 2 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    _ = await eventually { model.pagesOfDays.count == 2 }
     XCTAssertEqual(model.pagesOfDays.count, 2)
     let view = HistoryPageView(store: store, model: model).shellLocalization()
     return (UnseenPage(view, size: NSSize(width: width, height: 800)), model)

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import InspectorScripts
@@ -325,11 +326,11 @@ private let pageOrigin = "https://app.example"
     }
     #expect(model.save([LocalhostMockRule(originScope: pageOrigin)]))
     model.recording = true
-    for _ in 0..<100 where model.hits == 0 || added.count < 2 { await Task.yield() }
+    _ = await eventually { model.hits != 0 && added.count >= 2 }
     #expect(model.hits == 3)
     #expect(Set(added) == ["mock", "capture"])
     model.bypassAll = true
-    for _ in 0..<100 where removed.isEmpty { await Task.yield() }
+    _ = await eventually { !removed.isEmpty }
     #expect(removed == ["mock"])
     model.receive(
       (1...15).map { i -> [String: Any] in
@@ -344,7 +345,7 @@ private let pageOrigin = "https://app.example"
     model.documentChanged(origin: pageOrigin)
     #expect(model.rules.count == 1)
     model.stop()
-    for _ in 0..<100 where removed.count < 2 { await Task.yield() }
+    _ = await eventually { removed.count >= 2 }
     #expect(removed == ["mock", "capture"])
   }
 }
@@ -395,11 +396,10 @@ private let pageOrigin = "https://app.example"
     let model = InspectorStreamModel(
       target: target, connection: InspectorConnection(session: session))
     #expect(model.save([LocalhostMockRule(originScope: pageOrigin)]))
-    for _ in 0..<100 where runtime.expressions.isEmpty { await Task.yield() }
+    _ = await eventually { !runtime.expressions.isEmpty }
     #expect(runtime.expressions.contains(where: { $0.contains("XMLHttpRequest") }))
     model.stop()
-    for _ in 0..<100 where !runtime.removed { await Task.yield() }
-    #expect(runtime.removed)
+    #expect(await eventually { runtime.removed })
   }
 }
 

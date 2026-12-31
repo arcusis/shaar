@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -202,8 +203,7 @@ struct BookmarkExportCommandTests {
   }
 
   private func reaches(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-    return condition()
+    await eventually(condition)
   }
 }
 

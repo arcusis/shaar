@@ -107,7 +107,11 @@ extension DeletedProfileFilesTests {
     }
 
     try expectNoFile(with: Self.closedPage)
-    let window = try #require(try savedCopies().flatMap(\.windows).first { $0.id == closedWindow })
+    // An ordinary save queued before addFavorite may have written an older copy without it.
+    let window = try #require(
+      try savedCopies().flatMap(\.windows).first {
+        $0.id == closedWindow && $0.session.favoritePage(for: favorite) != nil
+      })
     #expect(window.session.page(forTabID: pinned)?.tab.url == Self.ownAddress)
     #expect(window.session.page(forTabID: pinned)?.tab.isPinned == true)
     #expect(window.session.favoritePage(for: favorite)?.tab.url == Self.ownAddress)

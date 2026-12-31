@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -71,8 +72,7 @@ struct PrivateOpenedTabsTests {
     #expect(store.session.selectedPage?.tab.id == foreground)
     // Chromium may still be inserting the tab.
     #expect(runtime.selectedTabs.isEmpty)
-    try await Task.sleep(for: .milliseconds(30))
-    #expect(runtime.selectedTabs == [foreground.uuidString])
+    #expect(await eventually { runtime.selectedTabs == [foreground.uuidString] })
     #expect(page.liveTabs == [first, background, foreground])
     #expect(runtime.openedTabs.isEmpty)
     #expect(runtime.closedTabs.isEmpty)

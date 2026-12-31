@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import ShaarEngineABI
 import SwiftUI
@@ -385,7 +386,7 @@ import XCTest
     for _ in 0..<10 { await Task.yield() }
     // Now fail the initial startup developer mode check -> should trigger immediate retry.
     runtimeB.completeManage(0, json: nil, code: 0)
-    for _ in 0..<10 where runtimeB.manageReplies.count < 2 { await Task.yield() }
+    _ = await eventually { runtimeB.manageReplies.count >= 2 }
     XCTAssertEqual(runtimeB.manageReplies.count, 2)
     XCTAssertTrue(modelB.developerMode)
     XCTAssertTrue(prefsB.extensionDeveloperMode(for: profileB))
@@ -438,12 +439,11 @@ import XCTest
   }
 
   static func wait(_ view: UnseenPage, _ condition: () -> Bool) async -> Bool {
-    for _ in 0..<40 {
+    await eventually {
       if condition() { return true }
-      await Task.yield()
       view.settle()
+      return condition()
     }
-    return condition()
   }
 }
 

@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import SwiftUI
 import Testing
@@ -40,11 +41,11 @@ struct SettingsPagesTests {
   private func string(_ key: String) -> String { SettingsL10n.string(key) }
 
   private func settles(_ page: UnseenPage, _ condition: () -> Bool) async -> Bool {
-    for _ in 0..<40 where !condition() {
-      await Task.yield()
+    await eventually {
+      if condition() { return true }
       page.settle()
+      return condition()
     }
-    return condition()
   }
 
   // MARK: General

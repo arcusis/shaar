@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import SwiftUI
 import Testing
 
@@ -143,10 +144,9 @@ private final class OffscreenKeyEligibleWindow: FieldKeyboardWindow {
     // This is the action wired to the pane + button.
     store.openSplitPane(beside: first, edge: .right)
     // Other tests share the main actor, so the focus can take many turns on a busy Mac.
-    for _ in 0..<400 {
-      if window.fieldThatGotTheKeyboard != nil { break }
+    _ = await eventually {
       host.layoutSubtreeIfNeeded()
-      try await Task.sleep(for: .milliseconds(50))
+      return window.fieldThatGotTheKeyboard != nil
     }
 
     #expect(store.commandIsOpen)

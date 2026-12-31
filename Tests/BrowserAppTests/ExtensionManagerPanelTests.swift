@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import ShaarEngineABI
 import SwiftUI
@@ -313,12 +314,11 @@ private struct Copy {
 
   /// The answers of the engine arrive between the steps of a test, not while it waits in one.
   func settles(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<100 {
+    await eventually {
       if condition() { return true }
-      await Task.yield()
       view.settle()
+      return condition()
     }
-    return condition()
   }
 
   private func tile(_ number: Int) -> UnseenPage.Element? { view.button("Example \(number)") }

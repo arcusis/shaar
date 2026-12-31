@@ -73,6 +73,10 @@ on:
         description: Temporary Engine 8301 A1 diagnostic switch (comma-separated features to enable)
         type: string
         default: ''
+      a1_warmup_mode:
+        description: Temporary Engine 8501 A1 warmup mode (none, a, b, a+b)
+        type: string
+        default: ''
       a1_trace_categories:
         description: Temporary Engine 8301 startup trace categories
         type: string
@@ -176,6 +180,7 @@ jobs:
           UPDATE_FROM: ${{ inputs.update_from }}
           A1_DISABLE_FEATURES: ${{ inputs.a1_disable_features }}
           A1_ENABLE_FEATURES: ${{ inputs.a1_enable_features }}
+          A1_WARMUP_MODE: ${{ inputs.a1_warmup_mode }}
           A1_TRACE_CATEGORIES: ${{ inputs.a1_trace_categories }}
           A1_TRACE_DURATION: ${{ inputs.a1_trace_duration }}
         # exec: a request to stop goes to this process only, and the report should say which scenario was cut off.

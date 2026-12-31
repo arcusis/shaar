@@ -24,8 +24,8 @@ struct ChromiumDevToolsTests {
     }
   }
 
-  @Test(arguments: [16_383, 16_384, 16_385, 512_000])
-  func decodesBorrowedBytesAndCompletesOnMain(size: Int) async throws {
+  @Test(arguments: [64, 16_383, 16_384, 16_385, 512_000])
+  func decodesBorrowedBytesOffMainAndCompletesOnMain(size: Int) async throws {
     let reply = #"{"schemaVersion":1,"result":{"message":"hello"}}"#
     try await check(reply, size: size, expected: "hello")
   }
@@ -38,6 +38,101 @@ struct ChromiumDevToolsTests {
     }
   }
 
+  @Test func preservesStrictFIFOReplyOrderForLargeAndSmallPayloadsOnSameTab() async throws {
+    let runtime = DevToolsRequestRuntime()
+    let decodeSelector = NSSelectorFromString("decodeDevToolsPayload:forTabID:completion:")
+    let forgetSelector = NSSelectorFromString("forgetDevToolsDecodeQueueForTabID:")
+    try #require(runtime.responds(to: decodeSelector))
+    try #require(runtime.responds(to: forgetSelector))
+    typealias DecodeFn =
+      @convention(c) (
+        AnyObject, Selector, NSData, NSString, @convention(block) (NSDictionary?, NSError?) -> Void
+      ) -> Void
+    let decode = unsafeBitCast(runtime.method(for: decodeSelector), to: DecodeFn.self)
+
+    // Interleave large JSON payloads (heavy to parse) with tiny payloads on the same tab.
+    // A concurrent decode queue lets the small replies overtake the large ones; a per-tab
+    // serial queue must deliver every completion on main in exact submission order.
+    let tabID: NSString = "tab-fifo-order"
+    let bigBlob = String(repeating: "x", count: 256_000)
+    let count = 200
+    var received: [Int] = []
+
+    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+      for index in 0..<count {
+        let json: String
+        if index % 8 == 0 {
+          json = #"{"schemaVersion":1,"result":{"seq":\#(index),"pad":"\#(bigBlob)"}}"#
+        } else {
+          json = #"{"schemaVersion":1,"result":{"seq":\#(index)}}"#
+        }
+        let data = NSMutableData(data: Data(json.utf8))
+        let completion: @convention(block) (NSDictionary?, NSError?) -> Void = { result, error in
+          #expect(Thread.isMainThread)
+          #expect(error == nil)
+          if let seq = result?["seq"] as? Int {
+            received.append(seq)
+          }
+          if received.count == count {
+            done.resume()
+          }
+        }
+        decode(runtime, decodeSelector, data, tabID, completion)
+        data.resetBytes(in: NSRange(location: 0, length: data.length))
+      }
+    }
+
+    #expect(received == Array(0..<count))
+    _ = runtime.perform(forgetSelector, with: tabID)
+  }
+
+  @Test func deliversReplyWhileMainDispatchQueueSpinsNestedRunLoop() async throws {
+    let runtime = DevToolsRequestRuntime()
+    let decodeSelector = NSSelectorFromString("decodeDevToolsPayload:forTabID:completion:")
+    let forgetSelector = NSSelectorFromString("forgetDevToolsDecodeQueueForTabID:")
+    try #require(runtime.responds(to: decodeSelector))
+    try #require(runtime.responds(to: forgetSelector))
+    typealias DecodeFn =
+      @convention(c) (
+        AnyObject, Selector, NSData, NSString, @convention(block) (NSDictionary?, NSError?) -> Void
+      ) -> Void
+    let decode = unsafeBitCast(runtime.method(for: decodeSelector), to: DecodeFn.self)
+
+    let tabID: NSString = "tab-nested-runloop"
+    let payload = Data(#"{"schemaVersion":1,"result":{"message":"nested"}}"#.utf8)
+
+    let (delivered, onMain, message, errorMessage) = await withCheckedContinuation {
+      (done: CheckedContinuation<(Bool, Bool, String?, String?), Never>) in
+      DispatchQueue.main.async {
+        var finished = false
+        var deliveredOnMain = false
+        var deliveredMessage: String?
+        var deliveredError: String?
+        let data = NSMutableData(data: payload)
+        let completion: @convention(block) (NSDictionary?, NSError?) -> Void = { result, error in
+          deliveredOnMain = Thread.isMainThread
+          deliveredMessage = result?["message"] as? String
+          deliveredError = error?.localizedDescription
+          finished = true
+        }
+        decode(runtime, decodeSelector, data, tabID, completion)
+        data.resetBytes(in: NSRange(location: 0, length: data.length))
+
+        let deadline = Date(timeIntervalSinceNow: 2.0)
+        while !finished && deadline.timeIntervalSinceNow > 0 {
+          CFRunLoopRunInMode(.defaultMode, 0.05, true)
+        }
+        _ = runtime.perform(forgetSelector, with: tabID)
+        done.resume(returning: (finished, deliveredOnMain, deliveredMessage, deliveredError))
+      }
+    }
+
+    #expect(delivered)
+    #expect(onMain)
+    #expect(message == "nested")
+    #expect(errorMessage == nil)
+  }
+
   private func check(_ json: String, size: Int, expected: String?) async throws {
     // Exercise the bridge's private decoder without loading Chromium or opening a tab.
     let selector = NSSelectorFromString("decodeDevToolsPayload:completion:")
@@ -48,7 +143,7 @@ struct ChromiumDevToolsTests {
       var returned = false
       let completion: @convention(block) (NSDictionary?, NSError?) -> Void = { result, error in
         #expect(Thread.isMainThread)
-        #expect(returned == (size > 16_384))
+        #expect(returned)
         if let expected {
           #expect(error == nil)
           #expect(result?["message"] as? String == expected)

@@ -1,5 +1,5 @@
 diff --git a/components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.mm b/components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.mm
-index 7966e71..79f81ff 100644
+index acd4fe47bf..8f5560195e 100644
 --- a/components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.mm
 +++ b/components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.mm
 @@ -10,6 +10,7 @@
@@ -10,7 +10,7 @@ index 7966e71..79f81ff 100644
  #include "components/remote_cocoa/app_shim/features.h"
  #import "components/remote_cocoa/app_shim/immersive_mode_delegate_mac.h"
  #import "components/remote_cocoa/app_shim/native_widget_ns_window_bridge.h"
-@@ -45,6 +46,7 @@ @implementation ImmersiveModeMapper
+@@ -50,6 +51,7 @@ @implementation ImmersiveModeMapper
  @synthesize originalBrowserWindow = _originalBrowserWindow;
  @end
  
@@ -18,7 +18,7 @@ index 7966e71..79f81ff 100644
  // Private API that reflects the "reveal amount" of the toolbar.
  // Ranges from [0, 1] where value 0 indicates the controller has a
  // height of `fullScreenMinHeight`.
-@@ -52,6 +54,21 @@ @interface NSTitlebarAccessoryViewController ()
+@@ -57,6 +59,21 @@ @interface NSTitlebarAccessoryViewController ()
  - (double)revealAmount;
  - (void)setRevealAmount:(double)revealAmount;
  @end
@@ -40,7 +40,7 @@ index 7966e71..79f81ff 100644
  
  @implementation ImmersiveModeTitlebarViewController
  
-@@ -87,11 +104,13 @@ - (NSView*)separatorView {
+@@ -92,11 +109,13 @@ - (NSView*)separatorView {
    return _blank_separator_view;
  }
  
@@ -54,7 +54,7 @@ index 7966e71..79f81ff 100644
  
  - (void)setVisibility:(remote_cocoa::mojom::ToolbarVisibilityStyle)style {
    switch (style) {
-@@ -567,7 +586,7 @@ bool IsNSToolbarFullScreenWindow(NSWindow* window) {
+@@ -607,7 +626,7 @@ bool IsNSToolbarFullScreenWindow(NSWindow* window) {
    // 0, the toolbar is revealed because of mouse hovering. In each case, the
    // toolbar is visible.
    return immersive_mode_titlebar_view_controller_.fullScreenMinHeight > 0 ||
@@ -63,7 +63,7 @@ index 7966e71..79f81ff 100644
  }
  
  void ImmersiveModeControllerCocoa::OnToolbarRevealMaybeChanged() {
-@@ -585,7 +604,7 @@ bool IsNSToolbarFullScreenWindow(NSWindow* window) {
+@@ -625,7 +644,7 @@ bool IsNSToolbarFullScreenWindow(NSWindow* window) {
    if (NativeWidgetNSWindowBridge* bridge =
            NativeWidgetNSWindowBridge::GetFromNSWindow(browser_window_)) {
      bridge->OnImmersiveFullscreenMenuBarRevealChanged(
@@ -72,7 +72,7 @@ index 7966e71..79f81ff 100644
    }
  }
  
-@@ -646,7 +665,7 @@ bool IsNSToolbarFullScreenWindow(NSWindow* window) {
+@@ -686,7 +705,7 @@ bool IsNSToolbarFullScreenWindow(NSWindow* window) {
    NSTitlebarAccessoryViewController* thin_controller =
        browser_window_.thinTitlebarViewController;
    if (last_used_style_ == mojom::ToolbarVisibilityStyle::kNone &&
@@ -81,8 +81,38 @@ index 7966e71..79f81ff 100644
      // Needed when eventually exiting from content fullscreen and returning
      // to mojom::ToolbarVisibilityStyle::kAlways. This is a workaround for
      // https://crbug.com/40240734.
+diff --git a/components/remote_cocoa/app_shim/immersive_mode_transparent_titlebar_controller_cocoa.mm b/components/remote_cocoa/app_shim/immersive_mode_transparent_titlebar_controller_cocoa.mm
+index 683258a2cb..a1248800a1 100644
+--- a/components/remote_cocoa/app_shim/immersive_mode_transparent_titlebar_controller_cocoa.mm
++++ b/components/remote_cocoa/app_shim/immersive_mode_transparent_titlebar_controller_cocoa.mm
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ #include <utility>
+ 
++#include "build/mas_buildflags.h"
+ #import "components/remote_cocoa/app_shim/appkit_titlebar_private.h"
+ #import "components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
+@@ -35,6 +36,9 @@
+ // Sets whether the titlebar hosted in `container` (an NSTitlebarContainerView)
+ // may be transparent in fullscreen, and makes the titlebar pick up the change.
+ void SetTransparencyAllowedInFullScreen(NSView* container, bool allowed) {
++#if !BUILDFLAG(IS_MAS_BUILD)
++  // NSTitlebarContainerView is private API, which the Mac App Store forbids.
++  // Without these calls the titlebar keeps its usual look in fullscreen.
+   if (![container
+           respondsToSelector:@selector(setTransparencyAllowedInFullScreen:)]) {
+     return;
+@@ -50,6 +54,7 @@ void SetTransparencyAllowedInFullScreen(NSView* container, bool allowed) {
+       [subview _updateSectionTransparency];
+     }
+   }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ }  // namespace
 diff --git a/components/remote_cocoa/app_shim/override_ns_next_step_frame_hit_test.mm b/components/remote_cocoa/app_shim/override_ns_next_step_frame_hit_test.mm
-index abd4c59..b4455ca 100644
+index abd4c59bba..b4455ca6c2 100644
 --- a/components/remote_cocoa/app_shim/override_ns_next_step_frame_hit_test.mm
 +++ b/components/remote_cocoa/app_shim/override_ns_next_step_frame_hit_test.mm
 @@ -8,6 +8,7 @@
@@ -122,30 +152,30 @@ index abd4c59..b4455ca 100644
  
  }  // namespace remote_cocoa
 diff --git a/components/remote_cocoa/app_shim/views_nswindow_delegate.mm b/components/remote_cocoa/app_shim/views_nswindow_delegate.mm
-index 1aa3983..7c1b3ce 100644
+index 629b0f3f6f..0faba43d42 100644
 --- a/components/remote_cocoa/app_shim/views_nswindow_delegate.mm
 +++ b/components/remote_cocoa/app_shim/views_nswindow_delegate.mm
-@@ -10,6 +10,7 @@
+@@ -11,6 +11,7 @@
  #include "base/functional/bind.h"
  #include "base/mac/mac_util.h"
  #include "base/task/single_thread_task_runner.h"
 +#include "build/mas_buildflags.h"
  #import "components/remote_cocoa/app_shim/bridged_content_view.h"
+ #import "components/remote_cocoa/app_shim/native_widget_mac_nswindow.h"
  #import "components/remote_cocoa/app_shim/native_widget_ns_window_bridge.h"
- #include "components/remote_cocoa/app_shim/native_widget_ns_window_fullscreen_controller.h"
-@@ -25,9 +26,11 @@
-   kTopEdge = 1 << 3
- };
+@@ -20,9 +21,11 @@
+ #include "ui/base/ui_base_features.h"
+ #include "ui/gfx/geometry/resize_utils.h"
  
 +#if !BUILDFLAG(IS_MAS_BUILD)
  @interface NSWindow (SPI)
- - (NSWindowLiveResizeEdge)liveResizeEdges;
+ - (NSWindowLiveResizeEdges)liveResizeEdges;
  @end
 +#endif
  
  @implementation ViewsNSWindowDelegate {
   @private
-@@ -184,6 +187,9 @@ - (NSSize)windowWillResize:(NSWindow*)window toSize:(NSSize)size {
+@@ -187,6 +190,9 @@ - (NSSize)windowWillResize:(NSWindow*)window toSize:(NSSize)size {
    // For live-resize, reject the automatic resize. Instead, tell the compositor
    // to produce a frame of the new size, and then call -[NSWindow setFrame:]
    // when the new frame is ready.
@@ -154,8 +184,8 @@ index 1aa3983..7c1b3ce 100644
 +#if !BUILDFLAG(IS_MAS_BUILD)
    if (base::FeatureList::IsEnabled(features::kAsyncLiveResize) &&
        [_parent->ns_window() inLiveResize]) {
-     NSRect newWindowFrame = windowFrame;
-@@ -202,6 +208,7 @@ - (NSSize)windowWillResize:(NSWindow*)window toSize:(NSSize)size {
+     NSWindowLiveResizeEdges edge = [_parent->ns_window() liveResizeEdges];
+@@ -233,6 +239,7 @@ - (NSSize)windowWillResize:(NSWindow*)window toSize:(NSSize)size {
      _parent->OnLiveResizeToFrame(newWindowFrame);
      return windowFrame.size;
    }
@@ -164,7 +194,7 @@ index 1aa3983..7c1b3ce 100644
  }
  
 diff --git a/device/fido/mac/icloud_keychain_sys.mm b/device/fido/mac/icloud_keychain_sys.mm
-index a56ffda..c7b6561 100644
+index a56ffda8f1..c7b6561b64 100644
 --- a/device/fido/mac/icloud_keychain_sys.mm
 +++ b/device/fido/mac/icloud_keychain_sys.mm
 @@ -11,11 +11,15 @@
@@ -249,7 +279,7 @@ index a56ffda..c7b6561 100644
  
    API_AVAILABLE(macos(26.2))
 diff --git a/ui/accelerated_widget_mac/ca_transaction_observer.mm b/ui/accelerated_widget_mac/ca_transaction_observer.mm
-index d1c65ba..cbbcee1 100644
+index d1f97eb403..b4682d6918 100644
 --- a/ui/accelerated_widget_mac/ca_transaction_observer.mm
 +++ b/ui/accelerated_widget_mac/ca_transaction_observer.mm
 @@ -16,6 +16,7 @@
@@ -301,7 +331,7 @@ index d1c65ba..cbbcee1 100644
  
  void CATransactionCoordinator::PreCommitHandler() {
 diff --git a/ui/accelerated_widget_mac/display_ca_layer_tree.mm b/ui/accelerated_widget_mac/display_ca_layer_tree.mm
-index 5f9faf4..1d636f8 100644
+index 01331a3a67..18cf9ac986 100644
 --- a/ui/accelerated_widget_mac/display_ca_layer_tree.mm
 +++ b/ui/accelerated_widget_mac/display_ca_layer_tree.mm
 @@ -19,9 +19,11 @@
@@ -332,7 +362,7 @@ index 5f9faf4..1d636f8 100644
      io_surface_layer_.contents = new_contents;
    }
 diff --git a/ui/base/accelerators/accelerator.cc b/ui/base/accelerators/accelerator.cc
-index 3d8645b..1bcbfd0 100644
+index 3d8645bd5d..1bcbfd0a1d 100644
 --- a/ui/base/accelerators/accelerator.cc
 +++ b/ui/base/accelerators/accelerator.cc
 @@ -16,6 +16,7 @@
@@ -376,7 +406,7 @@ index 3d8645b..1bcbfd0 100644
  
  }  // namespace
 diff --git a/ui/base/clipboard/clipboard_mac.mm b/ui/base/clipboard/clipboard_mac.mm
-index b121125..359c8af 100644
+index 1d3c25763c..9a3df855c4 100644
 --- a/ui/base/clipboard/clipboard_mac.mm
 +++ b/ui/base/clipboard/clipboard_mac.mm
 @@ -31,6 +31,7 @@
@@ -403,7 +433,7 @@ index b121125..359c8af 100644
  
  namespace ui {
  
-@@ -539,8 +542,15 @@ - (BOOL)_setExpirationDate:(NSDate*)date;
+@@ -540,8 +543,15 @@ - (BOOL)_setExpirationDate:(NSDate*)date;
      // expiration" method used here. However, it is not available on all macOS
      // releases that Chromium supports. When Chromium requires macOS 26+, it
      // might be worthwhile looking into whether that is a better choice.
@@ -419,8 +449,80 @@ index b121125..359c8af 100644
    }
  
    if (privacy_types & Clipboard::PrivacyTypes::kNoDisplay) {
+diff --git a/ui/base/cocoa/ca_backdrop_filter_api.mm b/ui/base/cocoa/ca_backdrop_filter_api.mm
+index 1063fd9ee0..4309bbfa83 100644
+--- a/ui/base/cocoa/ca_backdrop_filter_api.mm
++++ b/ui/base/cocoa/ca_backdrop_filter_api.mm
+@@ -12,9 +12,12 @@
+ #include "base/feature_list.h"
+ #include "base/notreached.h"
+ #include "build/build_config.h"
++#include "build/mas_buildflags.h"
+ #include "ui/base/cocoa/remote_layer_api.h"
+ 
+-#if BUILDFLAG(IS_MAC)
++// CAFilter and CABackdropLayer are private API, which the Mac App Store forbids.
++// CABackdropLayerSupported() is false in that build.
++#if BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_MAS_BUILD)
+ // Private CoreAnimation structs and methods used for hardware-accelerated
+ // backdrop filters. Accessed strictly via dynamic runtime lookup below.
+ // Declared via a category on NSObject rather than redeclaring @interface
+@@ -32,7 +35,7 @@ + (id)filterWithType:(NSString*)type;
+ - (NSArray<NSString*>*)inputKeys;
+ - (void)setWindowServerAware:(BOOL)window_server_aware;
+ @end
+-#endif  // BUILDFLAG(IS_MAC)
++#endif  // BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_MAS_BUILD)
+ 
+ namespace ui {
+ 
+@@ -47,7 +50,7 @@ - (void)setWindowServerAware:(BOOL)window_server_aware;
+ const CABackdropSPI& GetCABackdropSPI() {
+   static const CABackdropSPI spi = [] {
+     CABackdropSPI result;
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_MAS_BUILD)
+     Class backdrop_class = NSClassFromString(@"CABackdropLayer");
+     Class filter_class = NSClassFromString(@"CAFilter");
+     if (!backdrop_class ||
+@@ -74,7 +77,7 @@ - (void)setWindowServerAware:(BOOL)window_server_aware;
+     result.backdrop_class = backdrop_class;
+     result.filter_class = filter_class;
+     result.supported = true;
+-#endif  // BUILDFLAG(IS_MAC)
++#endif  // BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_MAS_BUILD)
+     return result;
+   }();
+   return spi;
+@@ -93,7 +96,7 @@ bool CABackdropLayerSupported() {
+ }
+ 
+ CALayer* CreateCABackdropLayer() {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_MAS_BUILD)
+   const CABackdropSPI& spi = GetCABackdropSPI();
+   CHECK(spi.supported);
+   CALayer* layer = [[spi.backdrop_class alloc] init];
+@@ -111,7 +114,7 @@ bool CABackdropLayerSupported() {
+ }
+ 
+ id CreateCABlurFilter(double blur_radius) {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_MAS_BUILD)
+   CHECK_GT(blur_radius, 0.0);
+   CHECK(std::isfinite(blur_radius));
+   const CABackdropSPI& spi = GetCABackdropSPI();
+@@ -131,7 +134,7 @@ id CreateCABlurFilter(double blur_radius) {
+ }
+ 
+ id CreateCAColorMatrixFilter(const std::array<float, 20>& matrix) {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_MAS_BUILD)
+   const CABackdropSPI& spi = GetCABackdropSPI();
+   CHECK(spi.supported);
+   id color_matrix_filter = [spi.filter_class filterWithType:@"colorMatrix"];
 diff --git a/ui/menus/cocoa/text_services_context_menu.mm b/ui/menus/cocoa/text_services_context_menu.mm
-index b660b33..95197d8 100644
+index 283f336434..e2fb1bd336 100644
 --- a/ui/menus/cocoa/text_services_context_menu.mm
 +++ b/ui/menus/cocoa/text_services_context_menu.mm
 @@ -11,6 +11,7 @@

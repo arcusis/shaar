@@ -53,7 +53,7 @@ extension BrowserStore {
     else { return false }
     showsHistoryPage = false
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     save(deferred: true)
     return true
   }
@@ -112,7 +112,7 @@ extension BrowserStore {
     let wasSelected = session.selectedSpace.selectedFavoriteID == id
     guard session.selectFavorite(id, in: session.selectedSpaceID) else { return false }
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     if !pageExisted || !wasSelected { save(deferred: true) }
     guard let page = session.favoritePages.first(where: { $0.favoriteID == id }) else {
       return false

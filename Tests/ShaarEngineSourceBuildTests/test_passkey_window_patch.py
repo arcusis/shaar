@@ -27,7 +27,8 @@ class PasskeyWindowPatchTests(unittest.TestCase):
         self.assertIn("-MAC_TEAM_ID=\n+MAC_TEAM_ID=F9Z784RA6D\n", BRANDING.read_text())
 
     def test_branding_patch_uses_shaar_helper_bundles_and_keeps_framework_path(self):
-        source = BRANDING.read_text()
+        source = "\n".join(line for line in BRANDING.read_text().splitlines()
+                           if not line.startswith("@@")) + "\n"
         self.assertIn("+PRODUCT_FULLNAME=Shaar\n", source)
         self.assertIn(' chrome_helper_name = chrome_product_full_name + " Helper"\n', source)
         self.assertIn('+  chrome_framework_name = "Chromium Framework"\n', source)

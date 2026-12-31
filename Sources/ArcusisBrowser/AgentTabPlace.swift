@@ -18,6 +18,7 @@
 
     /// AI control reads and uses pages through Chromium only.
     var usesWebKit: Bool { context.engine.webKitTabs.page(tab.id) != nil }
+    var usesNativeFileViewer: Bool { context.engine.nativeFileTabs.page(tab.id) != nil }
 
     var hasCrashed: Bool { context.store.rendererFailures[tab.id] != nil }
 

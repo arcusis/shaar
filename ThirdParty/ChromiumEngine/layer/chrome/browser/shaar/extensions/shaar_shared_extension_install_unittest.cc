@@ -58,7 +58,7 @@ constexpr char kUpdateURL[] = "https://clients2.google.com/service/update2/crx";
 
 GURL DownloadURL() {
   return SharedHomeCrxDownloadURL(GURL(kUpdateURL), kExtensionId,
-                                  "157.0.8103.51");
+                                  "159.0.8154.113");
 }
 
 // Records what the install asked of its steps, and keeps each step's
@@ -115,7 +115,7 @@ class SharedHomeInstallTest : public testing::Test {
 TEST(SharedHomeCrxDownloadURLTest, AsksTheWebStoreToRedirectToOneCrx3) {
   EXPECT_EQ(DownloadURL().spec(),
             "https://clients2.google.com/service/update2/crx"
-            "?response=redirect&prodversion=157.0.8103.51&acceptformat=crx3"
+            "?response=redirect&prodversion=159.0.8154.113&acceptformat=crx3"
             "&x=id%3Dnngceckbapebfimnlniiiahkandclblb"
             "%26installsource%3Dondemand%26uc");
 }

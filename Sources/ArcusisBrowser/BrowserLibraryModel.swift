@@ -41,11 +41,22 @@ enum LibraryHistoryRows {
   }
 }
 
+/// The bridge hands over a fresh, immutable Foundation JSON object.
+struct BookmarkReply: @unchecked Sendable {
+  let payload: [AnyHashable: Any]
+
+  @concurrent func decode(for profile: UUID) async throws -> BookmarkTree {
+    guard let object = payload as? [String: Any] else { throw LibraryDataError.invalidBookmarks }
+    return try BookmarkTree(profileID: profile, payload: object)
+  }
+}
+
 @MainActor @Observable
 final class BrowserLibraryModel {
   /// The most addresses that the engine lists in one answer.
   static let historyLimit = 5_000
 
+  private(set) var bookmarkRevisions: [UUID: UUID] = [:]
   private(set) var bookmarks: [UUID: BookmarkTree] = [:]
   private(set) var history: [UUID: [BrowserHistoryEntry]] = [:]
   private(set) var notices: [LibraryKey: String] = [:]
@@ -67,6 +78,9 @@ final class BrowserLibraryModel {
     _ error: Error, language: BrowserLanguage = .currentLaunchLanguage
   ) -> String {
     switch error {
+    case CocoaError.fileReadTooLarge:
+      return BrowserLocalization.string(
+        "This bookmark collection is too large to display.", language: language)
     case LibraryDataError.invalidBookmarks:
       return BrowserLocalization.string(
         "The engine returned invalid bookmark data.", language: language)
@@ -118,10 +132,8 @@ final class BrowserLibraryModel {
         let payload = try result.get()
         switch section {
         case .bookmarks:
-          guard let object = payload as? [String: Any] else {
-            throw LibraryDataError.invalidBookmarks
-          }
-          self.bookmarks[profile] = try BookmarkTree(profileID: profile, payload: object)
+          self.bookmarks[profile] = try Self.tree(payload, for: profile)
+          self.bookmarkRevisions[profile] = token
         case .history:
           guard let rows = payload as? [[String: Any]] else {
             throw LibraryDataError.invalidHistory
@@ -133,6 +145,13 @@ final class BrowserLibraryModel {
     }
   }
 
+  private static func tree(_ payload: Any, for profile: UUID) throws -> BookmarkTree {
+    if let tree = payload as? BookmarkTree, tree.profileID == profile { return tree }
+    // Preview and test loaders supply the unencoded object.
+    guard let object = payload as? [String: Any] else { throw LibraryDataError.invalidBookmarks }
+    return try BookmarkTree(profileID: profile, payload: object)
+  }
+
   /// Asks the engine, because the loaded bookmarks can be older than the last change.
   func currentBookmarks(_ profile: UUID) async throws -> BookmarkTree {
     guard let onLoad else { throw LibraryDataError.invalidBookmarks }
@@ -140,10 +159,7 @@ final class BrowserLibraryModel {
       onLoad(LibraryKey(profileID: profile, section: .bookmarks), 0) { answer in
         continuation.resume(
           with: Result {
-            guard let payload = try answer.get() as? [String: Any] else {
-              throw LibraryDataError.invalidBookmarks
-            }
-            return try BookmarkTree(profileID: profile, payload: payload)
+            try Self.tree(answer.get(), for: profile)
           })
       }
     }

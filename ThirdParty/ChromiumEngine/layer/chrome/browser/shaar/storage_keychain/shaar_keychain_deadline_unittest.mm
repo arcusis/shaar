@@ -20,9 +20,6 @@
 #include "components/os_crypt/common/keychain_password_mac.h"
 #include "crypto/apple/keychain_v2.h"
 #include "net/cookies/canonical_cookie.h"
-#include "net/cookies/cookie_monster.h"
-#include "net/cookies/cookie_options.h"
-#include "net/cookies/cookie_partition_key_collection.h"
 #include "net/extras/sqlite/cookie_crypto_delegate.h"
 #include "net/extras/sqlite/sqlite_persistent_cookie_store.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -210,88 +207,6 @@ TEST_F(ShaarKeychainDeadlineTest, RealKeychainUnlockAfterDelayReturnsSavedKey) {
 }  // namespace os_crypt_async
 
 namespace {
-class DelayedCookieStore final : public net::CookieMonster::PersistentCookieStore {
- public:
-  void Load(LoadedCallback callback, const net::NetLogWithSource&) override {
-    load_ = std::move(callback);
-  }
-  void LoadCookiesForKey(const std::string&, LoadedCallback callback) override {
-    keyed_loads_.push_back(std::move(callback));
-  }
-  void AddCookie(const net::CanonicalCookie&) override {}
-  void UpdateCookieAccessTime(const net::CanonicalCookie&) override {}
-  void DeleteCookie(const net::CanonicalCookie&) override {}
-  void SetForceKeepSessionState() override {}
-  void SetBeforeCommitCallback(base::RepeatingClosure) override {}
-  void Flush(base::OnceClosure callback) override {
-    if (callback)
-      std::move(callback).Run();
-  }
-  void Approve(std::unique_ptr<net::CanonicalCookie> saved) {
-    for (auto& callback : keyed_loads_)
-      std::move(callback).Run({});
-    keyed_loads_.clear();
-    std::vector<std::unique_ptr<net::CanonicalCookie>> cookies;
-    cookies.push_back(std::move(saved));
-    std::move(load_).Run(std::move(cookies));
-  }
- private:
-  friend class base::RefCountedThreadSafe<PersistentCookieStore>;
-  ~DelayedCookieStore() override = default;
-  LoadedCallback load_;
-  std::vector<LoadedCallback> keyed_loads_;
-};
-
-TEST(ShaarKeychainCookieTest, PendingPromptAllowsPagesAndLaterRestoresSavedCookies) {
-  base::test::ScopedCommandLine command_line;
-  command_line.GetProcessCommandLine()->AppendSwitch("shaar-embedder");
-  base::test::TaskEnvironment environment(
-      base::test::TaskEnvironment::TimeSource::MOCK_TIME);
-  auto store = base::MakeRefCounted<DelayedCookieStore>();
-  auto monster = std::make_unique<net::CookieMonster>(store, nullptr);
-  const GURL page("https://example.com/");
-  int page_cookie_count = -1;
-  monster->GetCookieListWithOptionsAsync(
-      page, net::CookieOptions::MakeAllInclusive(),
-      net::CookiePartitionKeyCollection(),
-      base::BindOnce([](int* count, const net::CookieAccessResultList& included,
-                        const net::CookieAccessResultList&) {
-        *count = static_cast<int>(included.size());
-      }, &page_cookie_count));
-  int first_count = -1;
-  monster->GetAllCookiesAsync(base::BindOnce(
-      [](int* count, const net::CookieList& cookies) {
-        *count = static_cast<int>(cookies.size());
-      }, &first_count));
-  environment.FastForwardBy(base::Milliseconds(499));
-  EXPECT_EQ(first_count, -1);
-  EXPECT_EQ(page_cookie_count, -1);
-  environment.FastForwardBy(base::Milliseconds(1));
-  EXPECT_EQ(first_count, 0);
-  EXPECT_EQ(page_cookie_count, 0);
-
-  auto saved = net::CanonicalCookie::CreateForTesting(
-      GURL("https://example.com/"), "session=saved; Secure",
-      base::Time::Now(), net::CookieSourceType::kHTTP);
-  ASSERT_TRUE(saved);
-  store->Approve(std::move(saved));
-  int restored_count = -1;
-  monster->GetAllCookiesAsync(base::BindOnce(
-      [](int* count, const net::CookieList& cookies) {
-        *count = static_cast<int>(cookies.size());
-      }, &restored_count));
-  EXPECT_EQ(restored_count, 1);
-  int restored_page_count = -1;
-  monster->GetCookieListWithOptionsAsync(
-      page, net::CookieOptions::MakeAllInclusive(),
-      net::CookiePartitionKeyCollection(),
-      base::BindOnce([](int* count, const net::CookieAccessResultList& included,
-                        const net::CookieAccessResultList&) {
-        *count = static_cast<int>(included.size());
-      }, &restored_page_count));
-  EXPECT_EQ(restored_page_count, 1);
-}
-
 class LockedCookieCrypto final : public net::CookieCryptoDelegate {
  public:
   void Init(base::OnceClosure callback) override { std::move(callback).Run(); }

@@ -317,7 +317,12 @@ std::vector<std::string> ChromeMainArguments(
   // dialogs. Shaar has no Views dialog host on its native NSWindow, so keep
   // Chromium's HTTPS-only interstitial and let sites fall back to standard
   // OAuth popups instead of FedCM.
-  arguments.push_back("--disable-features=HttpsFirstDialogUi,FedCm");
+  // Shaar installs no web apps, so websites should not offer it. A sign-in
+  // offer without a question ("ambient") is another Views bubble; without it
+  // Chromium offers the same passkeys in the login field.
+  arguments.push_back(
+      "--disable-features=HttpsFirstDialogUi,FedCm,WebAppInstallation,"
+      "InstallElement,WebAuthenticationAmbientSignin");
   // Chromium's default Document Picture-in-Picture window is a Browser, and
   // Shaar keeps every Browser window hidden. The standalone host shows the same
   // floating window without one.

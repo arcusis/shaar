@@ -6,6 +6,7 @@
 
 #include <pthread.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -26,6 +27,8 @@
 #include "base/task/thread_pool.h"
 #include "base/task/task_traits.h"
 #include "base/json/json_writer.h"
+#include "base/i18n/language_tag.h"
+#include "base/i18n/language_tag_list_helper.h"
 #include "base/no_destructor.h"
 #include "base/time/time.h"
 #include "base/values.h"
@@ -542,11 +545,11 @@ void ApplyApplicationLocale(Profile* profile,
 
   local_state->SetString(language::prefs::kApplicationLocale, locale);
   language::LanguagePrefs language_prefs(profile->GetPrefs());
-  std::vector<std::string> selected_languages;
-  language_prefs.GetUserSelectedLanguagesList(&selected_languages);
-  std::vector<std::string> ordered_languages = {locale};
-  for (const std::string& language : selected_languages) {
-    if (!language.empty() && language != locale) {
+  std::vector<base::i18n::LanguageTag> ordered_languages =
+      base::i18n::GetLanguageTagListFromString(locale);
+  for (const base::i18n::LanguageTag& language :
+       language_prefs.GetUserSelectedLanguagesList()) {
+    if (!std::ranges::contains(ordered_languages, language)) {
       ordered_languages.push_back(language);
     }
   }

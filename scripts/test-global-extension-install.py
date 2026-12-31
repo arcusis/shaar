@@ -34,7 +34,7 @@ from probe_runner import crash_names, probe_directory, receipt_output_path
 ROOT = Path(__file__).resolve().parents[1]
 LOCALES = ("en", "he")
 UPDATE_URL = "https://clients2.google.com/service/update2/crx"
-BROWSER_VERSION = "157.0.8103.51"
+BROWSER_VERSION = "159.0.8154.113"
 # uBlock Origin Lite: small, from the Web Store, no install-time prompt beyond host access.
 DEFAULT_EXTENSION = "ddkjiahejlhfcafbddmgiahcphecmpfh"
 MISSING_EXTENSION = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

@@ -23,6 +23,10 @@ on:
         description: Source checks run whose shipping bundle is the candidate (empty uses builds.json)
         type: string
         default: ''
+      compare_run:
+        description: Optional second Source checks run installed alongside the app for side-by-side comparisons
+        type: string
+        default: ''
       scenarios:
         description: Comma separated file names from scripts/real_window/scenarios (empty runs all)
         type: string
@@ -146,7 +150,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ matrix.build }}
           CANDIDATE_RUN: ${{ needs.select.outputs.candidate_run }}
-        run: python3 scripts/real_window/install_build.py --build "$BUILD" --run "$CANDIDATE_RUN"
+          COMPARE_RUN: ${{ inputs.compare_run }}
+        run: python3 scripts/real_window/install_build.py --build "$BUILD" --run "$CANDIDATE_RUN" --compare-run "$COMPARE_RUN"
       - name: Drive the app on the runner's screen
         env:
           BUILD: ${{ matrix.build }}
@@ -232,7 +237,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [large_upgrade, upgrade_retention, signed_update, first_start, first_start_macos_27]
+        name: [large_upgrade, upgrade_retention, signed_update, notifications, first_start, first_start_macos_27]
     env:
       SIGNED_RELEASE: ${{ github.workspace }}/build/signed-release
     steps:

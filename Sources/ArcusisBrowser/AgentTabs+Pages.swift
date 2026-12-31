@@ -41,10 +41,14 @@
         guard place.context.store.reloadPage(tab, mode: mode) else { throw Self.notLoading }
       default:
         guard let url else { throw Self.notLoading }
-        let started =
-          place.usesWebKit
-          ? engine.navigateFromWebKitForAgent(tab, to: url)
-          : engine.navigateIsolatedPage(tab, to: url)
+        let started: Bool
+        if place.usesWebKit {
+          started = engine.navigateFromWebKitForAgent(tab, to: url)
+        } else if place.usesNativeFileViewer {
+          started = engine.navigateFromNativeFileForAgent(tab, to: url)
+        } else {
+          started = engine.navigateIsolatedPage(tab, to: url)
+        }
         guard started else { throw Self.notLoading }
       }
     }
@@ -83,6 +87,7 @@
       guard
         let dialog = inUse.answerDialog(in: tab, accepting: accepts, text: text)
       else { throw AgentError(.invalidRequest, "This tab shows no dialog.") }
+      inUse.recordAgentInput(in: tab)
       inUse.mark(tab, by: request.agent)
       return ["kind": .string(dialog.kind.rawValue), "message": .string(dialog.message)]
     }

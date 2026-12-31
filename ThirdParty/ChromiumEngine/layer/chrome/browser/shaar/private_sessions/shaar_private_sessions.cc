@@ -98,17 +98,15 @@ bool ThirdPartyCookiesBlocked(Profile* otr) {
 }
 
 // No website may ask to save on the pages of others. Chromium ignores a default
-// of an OTR profile for these types. Rules of the OTR profile are found before
+// of an OTR profile for this type. Rules of the OTR profile are found before
 // every rule of the ordinary one, also before a rule that is made later. So the
 // answer is the same for every website, whatever the ordinary windows allow.
 void BlockSavingOnPagesOfOthers(HostContentSettingsMap* settings) {
-  for (const auto type : {ContentSettingsType::STORAGE_ACCESS,
-                          ContentSettingsType::TOP_LEVEL_STORAGE_ACCESS}) {
-    for (const char* websites : {"https://*", "http://*"}) {
-      settings->SetContentSettingCustomScope(
-          ContentSettingsPattern::FromString(websites),
-          ContentSettingsPattern::Wildcard(), type, CONTENT_SETTING_BLOCK);
-    }
+  for (const char* websites : {"https://*", "http://*"}) {
+    settings->SetContentSettingCustomScope(
+        ContentSettingsPattern::FromString(websites),
+        ContentSettingsPattern::Wildcard(), ContentSettingsType::STORAGE_ACCESS,
+        CONTENT_SETTING_BLOCK);
   }
 }
 

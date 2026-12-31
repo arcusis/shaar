@@ -136,6 +136,7 @@ final class ServerLogProbe {
     _ = await poll(seconds: 30) {
       ready = await self.frontend(identity, Self.readyScript)
       return ready?["panel"] as? Bool == true && ready?["console"] as? Bool == true
+        && ready?["inspector"] as? Bool == true
     }
     evidence["frontend"] = ready ?? [:]
     checks["panelRegistered"] = ready?["panel"] as? Bool == true
@@ -201,8 +202,9 @@ final class ServerLogProbe {
   static let readyScript = """
     (async()=>{try{const UI=await import('./ui/legacy/legacy.js');
     const manager=UI.ViewManager.ViewManager.instance();
+    const inspector=Boolean(UI.InspectorView?.InspectorView?.hasInstance?.());
     return {panel:!!manager.view('shaar-server-log'),console:!!manager.view('console'),
-    picker:typeof window.showOpenFilePicker,location:location.href};}
+    inspector,picker:typeof window.showOpenFilePicker,location:location.href};}
     catch(error){return {error:String(error)};}})()
     """
 
@@ -211,7 +213,7 @@ final class ServerLogProbe {
   static var connectScript: String {
     let initial = jsString(startupLines.joined(separator: "\n") + "\n")
     return """
-      (async()=>{const UI=await import('./ui/legacy/legacy.js');
+      (async()=>{try{const UI=await import('./ui/legacy/legacy.js');
       window.__shaarProbeLog={text:\(initial)};
       const handle={kind:'file',name:\(jsString(logName)),getFile:async()=>
       new File([window.__shaarProbeLog.text],\(jsString(logName)),{type:'text/plain'})};
@@ -221,7 +223,8 @@ final class ServerLogProbe {
       const panel=await manager.view('shaar-server-log').widget();
       await panel.connectLogFile();
       await new Promise(resolve=>setTimeout(resolve,300));
-      return {state:panel.tap.state};})()
+      return {state:panel.tap.state};}
+      catch(e){return {error:String(e),stack:e?.stack};}})()
       """
   }
 

@@ -151,11 +151,18 @@
     }
 
     private func checkIsInChromium(_ place: AgentTabPlace) throws {
-      guard place.usesWebKit else { return }
-      throw AgentError(
-        .unsupported,
-        "This page runs in the macOS web engine, where AI control cannot read or use it. "
-          + "The user can choose Chromium for this site in Shaar.")
+      if place.usesWebKit {
+        throw AgentError(
+          .unsupported,
+          "This page runs in the macOS web engine, where AI control cannot read or use it. "
+            + "The user can choose Chromium for this site in Shaar.")
+      }
+      if place.usesNativeFileViewer {
+        throw AgentError(
+          .unsupported,
+          "This tab shows a local file in the native viewer, where AI control cannot read or use it."
+        )
+      }
     }
 
     /// A page that loads for long can be worked with, as far as it is there.
@@ -166,7 +173,7 @@
       {
         return
       }
-      let isLoaded = try await AgentPatience.wait(loadPatience) {
+      let isLoaded = try await AgentPatience.wait(loadPatience, on: engine) {
         place.hasCrashed || !engine.holds(id) || engine.pages[id].map { !$0.loading } == true
       }
       if isLoaded {
@@ -181,28 +188,34 @@
     func wake(_ id: UUID, forGoto: Bool = false) async throws -> AgentTabPlace {
       let place = try place(of: id)
       let engine = place.context.engine
-      // A goto replaces the page. It needs no access to the WebKit document.
-      if forGoto && place.usesWebKit { return place }
+      // A goto replaces the page. It needs no access to the non-Chromium document.
+      if forGoto && (place.usesWebKit || place.usesNativeFileViewer) { return place }
       try checkIsInChromium(place)
       if !engine.hasPage(id) {
         let wasIsolated = engine.tabEngines[id]?.refusesLocalNetwork == true
         if !wasIsolated && !forGoto { engine.rememberLocalPage(id, url: place.tab.url) }
         engine.tabEngines[id, default: .init()].refusesLocalNetwork = true
         defer {
-          // A failed or cancelled first wake must not change how the user opens this tab later.
-          if !wasIsolated, !engine.hasPage(id) {
+          // A failed, cancelled, or non-Chromium first wake must not leave local-network
+          // isolation set on a tab that never opened in Chromium.
+          if !wasIsolated, !engine.liveTabs.contains(id) {
             engine.tabEngines[id]?.refusesLocalNetwork = false
             engine.tabEngines[id]?.localPage = nil
           }
         }
         engine.openBehind(id)
-        let isOver = try await AgentPatience.wait(.seconds(15)) {
+        let isOver = try await AgentPatience.wait(.seconds(15), on: engine) {
           engine.hasPage(id) || engine.failedTabs.contains(id) || !engine.holds(id)
         }
         guard engine.holds(id) else { return try await wake(id, forGoto: forGoto) }
         guard isOver, engine.hasPage(id) else {
           throw AgentError(.pageError, "The page of this tab could not be opened.")
         }
+        let wokenPlace = try self.place(of: id)
+        if forGoto && (wokenPlace.usesWebKit || wokenPlace.usesNativeFileViewer) {
+          return wokenPlace
+        }
+        try checkIsInChromium(wokenPlace)
       } else if !engine.refuseLocalNetwork(id) {
         throw AgentError(.pageError, "The tab could not be isolated from the local network.")
       }

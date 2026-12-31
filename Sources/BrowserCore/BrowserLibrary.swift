@@ -51,6 +51,8 @@ public struct BookmarkTree: Equatable, Sendable {
   public let otherID: UUID
   public let items: [BrowserBookmark]
   private let parents: [UUID: UUID]
+  /// Compute the remaining budget once during decoding, before the first edit.
+  let room: BookmarkRoom
 
   public init(profileID: UUID, payload: [String: Any]) throws {
     guard let bar = payload["bar"] as? [String: Any],
@@ -62,6 +64,7 @@ public struct BookmarkTree: Equatable, Sendable {
     self.profileID = profileID
     self.barID = barID
     self.otherID = otherID
+    var room = BookmarkRoom(payload: payload)
     var items: [BrowserBookmark] = []
     var ids: Set<UUID> = []
     var parents: [UUID: UUID] = [:]
@@ -91,12 +94,14 @@ public struct BookmarkTree: Equatable, Sendable {
         address = nil
         for child in children.reversed() { stack.append((child, id, depth + 1, ownPath)) }
       }
+      room.count(title: title, address: address, key: node["key"] as? String)
       items.append(
         BrowserBookmark(
           id: id, profileID: profileID, parentID: parent, title: text, address: address,
           depth: depth, path: ownPath, isPermanent: parent == nil,
           addedAt: (node["a"] as? NSNumber).flatMap { BookmarkDate.date($0.doubleValue / 1000) }))
     }
+    self.room = room
     self.items = items
     self.parents = parents
   }

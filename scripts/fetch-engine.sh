@@ -28,8 +28,8 @@ if [[ ${SHAAR_DISTRIBUTION:-developerid} == appstore ]]; then
   fi
 fi
 jq -e --arg kind "$kind" '.schemaVersion == 1 and .sourceKind == "shaar" and
-  (.releaseTag | test("^engine-157\\.0\\.8103\\.51-" + $kind + "\\.[1-9][0-9]*$")) and
-  (.asset | test("^ShaarEngine-157\\.0\\.8103\\.51-" + $kind + "\\.[1-9][0-9]*\\.tar\\.xz$")) and
+  (.releaseTag | test("^engine-[1-9][0-9]*\\.0\\.[1-9][0-9]*\\.[1-9][0-9]*-" + $kind + "\\.[1-9][0-9]*$")) and
+  (.asset | test("^ShaarEngine-[1-9][0-9]*\\.0\\.[1-9][0-9]*\\.[1-9][0-9]*-" + $kind + "\\.[1-9][0-9]*\\.tar\\.xz$")) and
   (.sha256 | test("^[0-9a-f]{64}$"))' "$pin" >/dev/null
 tag=$(jq -er .releaseTag "$pin")
 asset=$(jq -er .asset "$pin")

@@ -121,6 +121,7 @@ struct WebKitTabsTests {
     #expect(fixture.store.session.selectedPage?.tab.url.host() == "player.example")
     #expect(page.address.host() == "player.example")
     fixture.engine.webKitTabs.page(fixture.tab.id)?.stop()
+    try await waitUntil("The slow page stops") { !page.view.isLoading }
 
     _ = try await page.view.evaluateJavaScript("window.open('\(slow)'); 0")
     try await waitUntil("The popup opens") { fixture.engine.webKitTabs.ids.count == 2 }

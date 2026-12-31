@@ -272,17 +272,17 @@ TEST(LocalNetworkRuleWindowTest, WindowsBecomeTabs) {
   using Disposition = WindowOpenDisposition;
   // A tab in the background does not bring a new one to the front either.
   for (Disposition window :
-       {Disposition::NEW_POPUP, Disposition::NEW_WINDOW,
-        Disposition::SINGLETON_TAB, Disposition::NEW_FOREGROUND_TAB}) {
-    EXPECT_EQ(Disposition::NEW_FOREGROUND_TAB,
+       {Disposition::kNewPopup, Disposition::kNewWindow,
+        Disposition::kSingletonTab, Disposition::kNewForegroundTab}) {
+    EXPECT_EQ(Disposition::kNewForegroundTab,
               DispositionWithoutWindow(window, true));
-    EXPECT_EQ(Disposition::NEW_BACKGROUND_TAB,
+    EXPECT_EQ(Disposition::kNewBackgroundTab,
               DispositionWithoutWindow(window, false));
   }
   EXPECT_EQ(std::nullopt,
-            DispositionWithoutWindow(Disposition::NEW_PICTURE_IN_PICTURE, true));
+            DispositionWithoutWindow(Disposition::kNewPictureInPicture, true));
   for (Disposition other :
-       {Disposition::CURRENT_TAB, Disposition::NEW_BACKGROUND_TAB}) {
+       {Disposition::kCurrentTab, Disposition::kNewBackgroundTab}) {
     EXPECT_EQ(other, DispositionWithoutWindow(other, true));
     EXPECT_EQ(other, DispositionWithoutWindow(other, false));
   }

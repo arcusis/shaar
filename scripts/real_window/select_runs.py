@@ -151,6 +151,7 @@ NEEDS_ENGINE: dict[str, int] = {}
 ONLY_BY_NAME = {
     "a1_graphite_ab_bench",
     "a1_motionmark",
+    "floating_video_cpu",
     "drag_rounds",
     "extensions_settings_pictures",
     "early_keys_rounds",

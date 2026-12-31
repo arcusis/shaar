@@ -12,6 +12,20 @@ extension BrowserEngine {
     guard let id = ownedLiveTab(identity) else { return }
     let state = payload.flatMap(MediaSessionState.init(payload:))
     store?.media.update(id, state: state)
+    #if !SHAAR_APPSTORE
+      if let ducker = ZermLinkControl.shared.ducker, ducker.isDuckingActive {
+        let access = mediaAccess[id]
+        ducker.noteTabAudioStateChanged(
+          DuckableTabSnapshot(
+            tabID: id,
+            isPrivate: false,
+            isAudible: state?.isPlayingUnmuted == true,
+            isUserMuted: tabsMutedByUser.contains(id),
+            isCapturingCall: (access?.camera == true) || (access?.microphone == true),
+            supportsGainDucking: false,
+            userVolume: state?.volume))
+      }
+    #endif
     handOffPictureInPicture()
     if pictureInPictureControls.tabID == id {
       pictureInPictureControls.update(state?.pictureInPicture)
@@ -30,9 +44,16 @@ extension BrowserEngine {
     case .setMuted(let muted):
       guard runtime.setMuted(muted, tabID: identity) else { return false }
       if muted { tabsMutedByUser.insert(tabID) } else { tabsMutedByUser.remove(tabID) }
+      #if !SHAAR_APPSTORE
+        ZermLinkControl.shared.ducker?.noteUserChangedMute(for: tabID, muted: muted)
+      #endif
       return true
     case .setVolume(let volume):
-      return runtime.setMediaVolume(volume, tabID: identity)
+      let ok = runtime.setMediaVolume(volume, tabID: identity)
+      #if !SHAAR_APPSTORE
+        if ok { ZermLinkControl.shared.ducker?.noteUserChangedVolume(for: tabID) }
+      #endif
+      return ok
     }
   }
 
@@ -41,6 +62,9 @@ extension BrowserEngine {
     guard webKitTabs.canMute else { return false }
     page.setMuted(muted)
     if muted { tabsMutedByUser.insert(id) } else { tabsMutedByUser.remove(id) }
+    #if !SHAAR_APPSTORE
+      ZermLinkControl.shared.ducker?.noteUserChangedMute(for: id, muted: muted)
+    #endif
     store?.setSoundNeedsPress(muted, for: id)
     webKitTabs.playback.muteChanged(id)
     return true
@@ -71,6 +95,9 @@ extension BrowserEngine {
 
   /// Drops a tab's playback and picture-in-picture state.
   func forgetMedia(_ tabID: UUID) {
+    #if !SHAAR_APPSTORE
+      ZermLinkControl.shared.ducker?.noteTabClosedOrSlept(tabID)
+    #endif
     store?.media.remove(tabID)
     autoPictureInPicture.forget(tabID)
     store?.separateFullscreen?.cancelPictureInPicture(for: tabID)

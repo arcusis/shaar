@@ -24,6 +24,10 @@
     func zermSwitchSpace(_ id: UUID) throws
     func zermOpenURL(_ url: URL) throws -> UUID
     func zermNewTab() throws
+    func zermDictationStart(connectionID: Int) throws
+    func zermDictationPing(connectionID: Int) throws
+    func zermDictationEnd(connectionID: Int) throws
+    func zermDictationDisconnect(connectionID: Int)
   }
 
   /// Routes validated NDJSON v1 requests to the live `ZermLinkHost`.
@@ -35,7 +39,7 @@
       self.host = host
     }
 
-    func handle(_ request: ZermLinkRequest) -> ZermLinkResponse {
+    func handle(_ request: ZermLinkRequest, connectionID: Int = 0) -> ZermLinkResponse {
       guard request.version == ZermLinkProtocol.version else {
         return .failure(
           id: request.id, code: .unsupportedVersion,
@@ -82,10 +86,17 @@
           try host.zermNewTab()
           return .success(id: request.id, result: .empty)
 
-        case "dictation_start", "dictation_end":
-          return .failure(
-            id: request.id, code: .unavailable,
-            message: "Dictation audio ducking is not available in this version of Shaar.")
+        case "dictation_start":
+          try host.zermDictationStart(connectionID: connectionID)
+          return .success(id: request.id, result: .empty)
+
+        case "dictation_ping":
+          try host.zermDictationPing(connectionID: connectionID)
+          return .success(id: request.id, result: .empty)
+
+        case "dictation_end":
+          try host.zermDictationEnd(connectionID: connectionID)
+          return .success(id: request.id, result: .empty)
 
         default:
           return .failure(
@@ -107,6 +118,10 @@
         return .failure(id: request.id, code: .unavailable, message: "Shaar is unavailable.")
       }
     }
+
+    func handleDisconnect(connectionID: Int) {
+      host?.zermDictationDisconnect(connectionID: connectionID)
+    }
   }
 
   /// Lifecycle owner for the Direct-edition Zerm local link socket.
@@ -120,6 +135,7 @@
     private let verifier: ZermPeerVerifier
     private var server: ZermLinkServer?
     private var service: ZermLinkService?
+    private(set) var ducker: ZermAudioDucker?
 
     private static let log = Logger(subsystem: "com.arcusis.browser", category: "zerm-link")
 
@@ -130,20 +146,34 @@
 
     var isListening: Bool { server != nil }
 
-    func start(host: any ZermLinkHost) {
+    func start(host: any ZermLinkHost, ducker: ZermAudioDucker? = nil) {
       stop()
       guard let path else { return }
+      if let ducker {
+        self.ducker = ducker
+      } else if let browserHost = host as? NativeBrowserHost {
+        self.ducker = ZermAudioDucker(
+          engine: NativeBrowserHostAudioDuckingEngine(host: browserHost))
+      }
       let service = ZermLinkService(host: host)
       self.service = service
-      server = ZermLinkServer(path: path, verifier: verifier) { request in
-        await MainActor.run { service.handle(request) }
-      }
+      server = ZermLinkServer(
+        path: path,
+        verifier: verifier,
+        onDisconnect: { connectionID in
+          await MainActor.run { service.handleDisconnect(connectionID: connectionID) }
+        },
+        connectionHandler: { request, connectionID in
+          await MainActor.run { service.handle(request, connectionID: connectionID) }
+        })
       if server == nil {
         Self.log.error("Zerm local link socket could not start listening.")
       }
     }
 
     func stop() {
+      ducker?.stopAll()
+      ducker = nil
       server?.stop()
       server = nil
       service = nil
@@ -241,6 +271,35 @@
       } catch {
         throw ZermLinkServiceError.unavailable
       }
+    }
+
+    func zermDictationStart(connectionID: Int) throws {
+      guard !events.runtime.isQuitting, !events.router.isQuitting,
+        let ducker = ZermLinkControl.shared.ducker
+      else {
+        throw ZermLinkServiceError.unavailable
+      }
+      ducker.start(connectionID: connectionID)
+    }
+
+    func zermDictationPing(connectionID: Int) throws {
+      guard !events.runtime.isQuitting, !events.router.isQuitting,
+        let ducker = ZermLinkControl.shared.ducker
+      else {
+        throw ZermLinkServiceError.unavailable
+      }
+      ducker.ping(connectionID: connectionID)
+    }
+
+    func zermDictationEnd(connectionID: Int) throws {
+      guard let ducker = ZermLinkControl.shared.ducker else {
+        throw ZermLinkServiceError.unavailable
+      }
+      ducker.stop(connectionID: connectionID)
+    }
+
+    func zermDictationDisconnect(connectionID: Int) {
+      ZermLinkControl.shared.ducker?.disconnect(connectionID: connectionID)
     }
   }
 #endif

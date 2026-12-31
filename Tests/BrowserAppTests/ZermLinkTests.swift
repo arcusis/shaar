@@ -17,6 +17,10 @@
     var openedURLs: [URL] = []
     var newTabCount = 0
     var validSpaceIDs: Set<UUID> = []
+    var dictationStarts: [Int] = []
+    var dictationPings: [Int] = []
+    var dictationEnds: [Int] = []
+    var dictationDisconnects: [Int] = []
 
     func zermCurrentPage() -> ZermLinkPage? { currentPageValue }
 
@@ -34,6 +38,22 @@
 
     func zermNewTab() throws {
       newTabCount += 1
+    }
+
+    func zermDictationStart(connectionID: Int) throws {
+      dictationStarts.append(connectionID)
+    }
+
+    func zermDictationPing(connectionID: Int) throws {
+      dictationPings.append(connectionID)
+    }
+
+    func zermDictationEnd(connectionID: Int) throws {
+      dictationEnds.append(connectionID)
+    }
+
+    func zermDictationDisconnect(connectionID: Int) {
+      dictationDisconnects.append(connectionID)
     }
   }
 
@@ -276,12 +296,14 @@
       #expect(r6["ok"] as? Bool == true)
       #expect(await MainActor.run { host.newTabCount } == 1)
 
-      // 7. Reserved dictation ops return unavailable
-      for op in ["dictation_start", "dictation_end"] {
+      // 7. Dictation ducking ops succeed and track connection ID
+      for op in ["dictation_start", "dictation_ping", "dictation_end"] {
         let r = try roundTrip(#"{"version":1,"id":"d","op":"\#(op)"}"#)
-        #expect(r["ok"] as? Bool == false)
-        #expect((r["error"] as? [String: Any])?["code"] as? String == "unavailable")
+        #expect(r["ok"] as? Bool == true)
       }
+      #expect(await MainActor.run { host.dictationStarts.count } == 1)
+      #expect(await MainActor.run { host.dictationPings.count } == 1)
+      #expect(await MainActor.run { host.dictationEnds.count } == 1)
 
       // 8. Unsupported version, unknown op, malformed JSON
       let rVer = try roundTrip(#"{"version":2,"id":9,"op":"list_spaces"}"#)
@@ -336,7 +358,7 @@
       let fixtureData = try Data(contentsOf: fixtureURL)
       let fixture = try JSONDecoder().decode(FixtureFile.self, from: fixtureData)
       #expect(fixture.version == ZermLinkProtocol.version)
-      #expect(fixture.samples.count == 17)
+      #expect(fixture.samples.count == 18)
 
       let decoder = JSONDecoder()
       let encoder = JSONEncoder()
@@ -378,7 +400,7 @@
           let actual = try canonicalObject(try encoder.encode(service.handle(req)))
           #expect(actual == expectedObj)
         case "list_spaces", "switch_space", "new_tab",
-          "dictation_start_unavailable", "dictation_end_unavailable",
+          "dictation_start", "dictation_ping", "dictation_end",
           "error_unsupported_version", "error_unknown_op",
           "error_invalid_params", "error_invalid_url", "error_space_not_found":
           let req = try decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))

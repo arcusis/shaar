@@ -17,6 +17,8 @@
   /// a time) until EOF, protocol error, write stall, or server shutdown.
   final class ZermLinkServer: Sendable {
     typealias Handler = @Sendable (ZermLinkRequest) async -> ZermLinkResponse
+    typealias ConnectionHandler = @Sendable (ZermLinkRequest, Int) async -> ZermLinkResponse
+    typealias DisconnectHandler = @Sendable (Int) async -> Void
 
     static let partialReadTimeout: Duration = .milliseconds(500)
     static let writeTimeout: Duration = .milliseconds(500)
@@ -48,7 +50,7 @@
     private let path: String
     private let acceptState = Mutex(AcceptState())
 
-    init?(
+    convenience init?(
       path: String,
       verifier: ZermPeerVerifier = .live,
       maxConnections: Int = ZermLinkProtocol.maxConnections,
@@ -56,6 +58,27 @@
       partialReadTimeout: Duration = ZermLinkServer.partialReadTimeout,
       writeTimeout: Duration = ZermLinkServer.writeTimeout,
       handler: @escaping Handler
+    ) {
+      self.init(
+        path: path,
+        verifier: verifier,
+        maxConnections: maxConnections,
+        maxLineBytes: maxLineBytes,
+        partialReadTimeout: partialReadTimeout,
+        writeTimeout: writeTimeout,
+        onDisconnect: { _ in },
+        connectionHandler: { request, _ in await handler(request) })
+    }
+
+    init?(
+      path: String,
+      verifier: ZermPeerVerifier = .live,
+      maxConnections: Int = ZermLinkProtocol.maxConnections,
+      maxLineBytes: Int = ZermLinkProtocol.maxLineBytes,
+      partialReadTimeout: Duration = ZermLinkServer.partialReadTimeout,
+      writeTimeout: Duration = ZermLinkServer.writeTimeout,
+      onDisconnect: @escaping DisconnectHandler = { _ in },
+      connectionHandler: @escaping ConnectionHandler
     ) {
       guard let listener = Self.listen(at: path) else { return nil }
       self.path = path
@@ -137,7 +160,8 @@
                 maxLineBytes: maxLineBytes,
                 partialReadTimeout: partialReadTimeout,
                 writeTimeout: writeTimeout,
-                handler: handler)
+                onDisconnect: onDisconnect,
+                connectionHandler: connectionHandler)
             }
           }
         }
@@ -175,7 +199,8 @@
       maxLineBytes: Int,
       partialReadTimeout: Duration,
       writeTimeout: Duration,
-      handler: @escaping Handler
+      onDisconnect: @escaping DisconnectHandler,
+      connectionHandler: @escaping ConnectionHandler
     ) async {
       defer { connections.finish(token: token) }
 
@@ -185,6 +210,26 @@
         return
       }
 
+      await serveVerified(
+        fileDescriptor: fileDescriptor,
+        token: token,
+        connections: connections,
+        maxLineBytes: maxLineBytes,
+        partialReadTimeout: partialReadTimeout,
+        writeTimeout: writeTimeout,
+        connectionHandler: connectionHandler)
+      await onDisconnect(token)
+    }
+
+    private static func serveVerified(
+      fileDescriptor: Int32,
+      token: Int,
+      connections: ZermLinkConnections,
+      maxLineBytes: Int,
+      partialReadTimeout: Duration,
+      writeTimeout: Duration,
+      connectionHandler: @escaping ConnectionHandler
+    ) async {
       let io = ZermLinkConnectionIO(
         fileDescriptor: fileDescriptor,
         maxLineBytes: maxLineBytes,
@@ -207,7 +252,7 @@
         case .line(let lineData):
           let response: ZermLinkResponse
           if let request = try? decoder.decode(ZermLinkRequest.self, from: lineData) {
-            response = await handler(request)
+            response = await connectionHandler(request, token)
           } else {
             let headerID = (try? decoder.decode(ZermLinkRequestHeader.self, from: lineData))?.id
             response = ZermLinkResponse.failure(

@@ -65,6 +65,7 @@ def make_error_extension(root: Path) -> Path:
         "version": "1.0.0",
         "description": "Unpacked extension with a runtime error for Engine 84 proof.",
         "background": {"service_worker": "background.js"},
+        UNKNOWN_KEY: True,
     }
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (folder / "background.js").write_text(
@@ -76,7 +77,8 @@ def make_error_extension(root: Path) -> Path:
 
 
 def unpacked_extension_error(case: Case) -> None:
-    """#4619: Unpacked extension with manifest warning displays its error badge and message in Settings."""
+    """#4619: Unpacked extension with runtime/manifest error displays its error badge and message in Settings."""
+    case.browser.open("/plain.html?name=ext-err-host", "ext-err-host", "l")
     ext_root = Path.home() / "Shaar-e84-error-ext"
     remove(ext_root)
     try:
@@ -134,8 +136,10 @@ def unpacked_extension_error(case: Case) -> None:
 @contextlib.contextmanager
 def registered_dummy_zerm() -> Iterator[Path]:
     import shutil
-    tmp_dir = Path(tempfile.mkdtemp(prefix="shaar-zerm-standin-"))
-    app = tmp_dir / "ZermStandIn.app"
+    apps_dir = Path.home() / "Applications"
+    apps_dir.mkdir(parents=True, exist_ok=True)
+    app = apps_dir / "ZermStandIn.app"
+    remove(app)
     contents = app / "Contents"
     macos = contents / "MacOS"
     macos.mkdir(parents=True, exist_ok=True)
@@ -160,7 +164,7 @@ def registered_dummy_zerm() -> Iterator[Path]:
         yield app
     finally:
         subprocess.run([LSREGISTER, "-u", str(app)], check=False)
-        remove(tmp_dir)
+        remove(app)
 
 
 def read_aloud_in_subframe(case: Case) -> None:

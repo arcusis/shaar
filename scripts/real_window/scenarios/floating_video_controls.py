@@ -7,12 +7,15 @@
 from __future__ import annotations
 
 import time
+import threading
+
+from site_server import Handler
 
 from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until
 from evidence import Evidence
 from scenarios.windows import distinct_frames
-from steps import Case, run_cases, with_new_profile
+from steps import Case, run_cases, use_language, with_new_profile
 
 
 def floating(case: Case) -> dict | None:
@@ -53,10 +56,10 @@ def close(case: Case, page: str) -> None:
     case.look("closed")
 
 
-def seek(case: Case) -> None:
+def seek(case: Case, page: str = "tracks") -> None:
     # Stop the clock so the video itself can confirm the destination of the drag.
-    action(case, "tracks", "play-pause", "pause")
-    video = (case.site.state("tracks") or {}).get("video")
+    action(case, page, "play-pause", "pause")
+    video = (case.site.state(page) or {}).get("video")
     if not video or not video["paused"] or not video["duration"]:
         raise BrowserError("The clip needs a duration and a paused position for the drag")
     frame = case.browser.control("Playback position")["frame"]
@@ -66,8 +69,8 @@ def seek(case: Case) -> None:
     width = frame["width"] - 16
     x = frame["x"] + 8
     started = time.monotonic()
-    case.desktop.drag((x + width * fraction, y), (x + width * target, y))
-    event = case.site.wait("tracks", "seeked", since=started, timeout=5)
+    case.desktop.drag((x + width * fraction, y), (x + width * target, y), lambda: case.shoot("dragging"))
+    event = case.site.wait(page, "seeked", since=started, timeout=5)
     after = event and event["state"]["video"]
     case.check("dragging seeks to the selected time",
                after and abs(after["time"] / after["duration"] - target) < 0.08, after)
@@ -90,11 +93,23 @@ def tracks(case: Case) -> None:
     if larger:
         case.desktop.move(*center(larger))
         case.look("enlarged")
+        x, y = center(larger)
+        screen = case.desktop.visible_area()
+        dx = 90 if x < center(screen)[0] else -90
+        case.desktop.drag((x, y), (x + dx, y))
+        time.sleep(0.4)
+        moved = floating(case)
+        if not moved:
+            raise BrowserError("The enlarged window disappeared after moving")
+        case.check("the enlarged window moves", abs(moved["x"] - larger["x"]) > 20, moved)
+        case.look("moved")
         case.browser.click_control("pip-enlarge")
-        restored = wait_until(lambda: (frame := floating(case)) and same_frame(frame, original), 5)
-        case.check("the earlier size and location return", restored, [original, floating(case)])
-        case.desktop.move(*center(original))
-        case.look("restored")
+        expected = {**original, "x": center(moved)[0] - original["width"] / 2,
+                    "y": center(moved)[1] - original["height"] / 2}
+        restored = wait_until(lambda: (frame := floating(case)) and same_frame(frame, expected), 5)
+        case.check("restore keeps the new center", restored, [expected, floating(case)])
+        case.desktop.move(*center(expected))
+        case.look("restored-after-moving")
     close(case, "tracks")
 
 
@@ -137,9 +152,142 @@ def call(case: Case) -> None:
     close(case, "call")
 
 
+@with_new_profile
+def plain(case: Case) -> None:
+    start(case, "plain")
+    missing = ["previous", "next", "camera", "microphone", "hangUp"]
+    case.check("no controls without matching page actions",
+               not any(case.browser.element("pip-" + name) for name in missing))
+    seek(case, "plain")
+    action(case, "plain", "back-to-tab", "leavepictureinpicture")
+    case.check("back to tab closes the floating window", wait_until(lambda: not floating(case), 5))
+    case.look("back-to-tab")
+
+
+@with_new_profile
+def live(case: Case) -> None:
+    start(case, "live")
+    hidden = ("Playback position", "pip-skip-forward", "pip-skip-back")
+    case.check("no timeline or skips for live video", not any(case.browser.element(n) for n in hidden))
+    close(case, "live")
+
+
+@with_new_profile
+def smallest(case: Case) -> None:
+    frame = start(case, "smallest")
+    x, y = frame["x"], frame["y"]
+    case.desktop.drag((x + 2, y + 2), (x + frame["width"] - 40, y + frame["height"] - 40))
+    time.sleep(0.6)
+    small = floating(case)
+    if not small:
+        raise BrowserError("No floating window after resize")
+    case.desktop.move(*center(small))
+    time.sleep(0.3)
+    case.look("smallest-size")
+    case.check("the minimum width keeps play and the timeline",
+               small["width"] <= 300 and case.browser.element("pip-play-pause")
+               and case.browser.element("Playback position"), small)
+    close(case, "smallest")
+
+
+@with_new_profile
+def navigate(case: Case) -> None:
+    release = threading.Event()
+
+    class Navigation(Handler):
+        def do_GET(self) -> None:
+            if self.path == "/navigate-on-drag":
+                release.wait(30)
+                self.respond(b"go")
+            else:
+                super().do_GET()
+
+    case.site.RequestHandlerClass = Navigation
+    try:
+        start(case, "navigate")
+        frame = case.browser.control("Playback position")["frame"]
+        x, y = center(frame)
+
+        def while_held() -> None:
+            case.shoot("drag-before-navigation")
+            release.set()
+            loaded = case.site.wait("after-drag", "load", timeout=6)
+            case.check("the new page loads during the drag", loaded)
+            case.shoot("drag-after-navigation")
+
+        case.desktop.drag((x, y), (x + frame["width"] * 0.3, y), while_held)
+        case.check("navigation removes the panel", wait_until(lambda: not floating(case), 6))
+        case.check("the browser stays open", case.browser.running() == case.browser.pid)
+        case.look("navigated")
+    finally:
+        release.set()
+        case.site.RequestHandlerClass = Handler
+
+
+def front_space(case: Case) -> dict:
+    return next((s for s in case.desktop.call("spaces") if s["inFront"]), {})
+
+
+def check_first_click(case: Case, page: str, pid: int) -> None:
+    frame = wait_until(lambda: floating(case), 8)
+    if not frame:
+        raise BrowserError("The video did not follow to the new Space")
+    case.desktop.move(*center(frame))
+    time.sleep(0.4)
+    case.look("before-first-click")
+    case.check("the other app starts in front", case.desktop.session()["frontmostPID"] == pid)
+    seek(case, page)
+    case.check("the other app stays in front after the pause and drag",
+               case.desktop.session()["frontmostPID"] == pid)
+    case.look("after-first-drag")
+
+
+@with_new_profile
+def over_fullscreen(case: Case) -> None:
+    start(case, "fullscreen")
+    with case.desktop.other_app("space") as app:
+        case.check("the other app is fullscreen", wait_until(lambda: front_space(case).get("fullscreen"), 6))
+        check_first_click(case, "fullscreen", app.pid)
+
+
+@with_new_profile
+def over_desktop(case: Case) -> None:
+    with case.desktop.other_app("side") as app:
+        desktop = front_space(case)
+        case.browser.bring_to_front()
+        case.desktop.key("f", "cmd+ctrl")
+        if not wait_until(lambda: front_space(case).get("fullscreen"), 8):
+            raise BrowserError("The browser did not enter fullscreen")
+        time.sleep(1)
+        start(case, "desktop")
+        case.desktop.key("left", "ctrl+fn")
+        if not wait_until(lambda: front_space(case).get("id") == desktop.get("id"), 8):
+            raise BrowserError("The other desktop did not return")
+        time.sleep(1)
+        check_first_click(case, "desktop", app.pid)
+
+
+@with_new_profile
+def hebrew(case: Case) -> None:
+    if not case.browser.quit():
+        raise BrowserError("Could not restart in Hebrew")
+    use_language(case.browser, "he")
+    case.browser.launch()
+    start(case, "hebrew")
+    x = lambda name: case.browser.control("pip-" + name)["frame"]["x"]
+    case.check("Hebrew mirrors the top corners", x("back-to-tab") > x("close"))
+    case.check("track order stays left to right", x("previous") < x("next"))
+    close(case, "hebrew")
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
-    run_cases(browser, evidence, {
-        "Floating player": tracks,
-        "Floating call": call,
-        "Keep typing after pause": keep_typing,
-    })
+    cases = {
+        "Floating player": tracks, "Floating call": call, "Keep typing after pause": keep_typing,
+        "No handlers": plain, "Live video": live, "Smallest size": smallest,
+        "Navigate during drag": navigate, "Fullscreen app": over_fullscreen,
+        "Desktop beside fullscreen": over_desktop, "Hebrew controls": hebrew,
+    }
+    for number in range(1, 4):
+        for name, action_fn in cases.items():
+            browser.site.reset()
+            run_cases(browser, evidence, {f"{name} round {number}": action_fn})

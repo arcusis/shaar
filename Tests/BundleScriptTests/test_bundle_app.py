@@ -742,6 +742,13 @@ class BundleAppTests(unittest.TestCase):
                         self.assertEqual(localized.get("CFBundleDisplayName"), product_name)
                         self.assertEqual(localized.get("CFBundleName"), product_name)
                         self.assertEqual(localized.get("Unrelated"), "preserved")
+                main_info = plistlib.loads((self.root / app_path / "Contents/Info.plist").read_bytes())
+                self.assertNotIn("UNUserNotificationCenter", main_info)
+                for helper_dir in sorted(helpers.glob("*.app")):
+                    if helper_dir.name in ALERT_HELPERS:
+                        continue
+                    other_info = plistlib.loads((helper_dir / "Contents/Info.plist").read_bytes())
+                    self.assertNotIn("UNUserNotificationCenter", other_info, helper_dir.name)
 
     def test_preview_shaar_requires_engine_and_excludes_updates(self):
         for args in (("--preview-shaar-engine",),

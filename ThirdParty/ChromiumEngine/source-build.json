@@ -671,6 +671,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0236-shaar-devtools-folder-permission.patch",
       "sha256": "204b9bf10111182d8f1f810d84f2a454722be605c4f379b74cf25e9d8818aaa8"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0237-shaar-graphite-first-video-pipelines.patch",
+      "sha256": "8f8e751499363932453de1fcc4e690b19615358c92d2439f10ca3bcfb55c7d0d"
     }
   ],
   "devtoolsFrontend157": {

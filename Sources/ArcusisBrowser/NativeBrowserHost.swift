@@ -207,7 +207,7 @@ final class NativeBrowserHost:
   let preferences: BrowserPreferencesStore
   /// Tests put stores here that leave nothing on disk.
   var webKitStores: () -> WebKitStores = { WebKitStores() }
-  #if !SHAAR_APP_STORE
+  #if !SHAAR_APPSTORE
     /// Tests override this so `zermCurrentPage()` can be exercised without activating NSApp.
     var zermAppIsActive: () -> Bool = { NSApp?.isActive == true }
   #endif

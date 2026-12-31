@@ -35,7 +35,8 @@ DRAWN = "the floating video is drawn on the screen"
 ABOVE_DOCK = "the whole video is above the Dock"
 STAYS_OPEN = "it stays open and keeps playing"
 VIDEO = Player("departure")
-CLIP_COLUMNS, CLIP_ROWS = (0.25, 0.5, 0.75), (0.68, 0.95)  # Below the moving square of the test clip.
+# Sample between the top buttons and the playback gradient, above the moving square.
+CLIP_COLUMNS, CLIP_ROWS = (0.25, 0.5, 0.75), (0.28, 0.34)
 
 
 def click_window(browser: Browser) -> None:

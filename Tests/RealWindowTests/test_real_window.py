@@ -392,6 +392,23 @@ class FloatingVideoTests(unittest.TestCase):
                 departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
             return ev.checks[0].status
 
+    def test_playback_bar_does_not_hide_the_sampled_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev = evidence.Evidence(Path(directory))
+            desktop = fake_desktop()
+
+            def pixels(_, points):
+                # In the 284 x 160 capture, buttons end at 36 and the fade starts at 60.
+                y = points[0][1] - self.FRAME["y"]
+                return [[228, 106, 14] if 36 < y < 60 else [79, 37, 5]] * len(points)
+
+            desktop.pixels.side_effect = pixels
+            app = mock.Mock(desktop=desktop)
+            app.floating_windows.return_value = [{"title": "", "layer": 3, "frame": self.FRAME}]
+            with mock.patch.object(departures, "FOLLOW_UP_SECONDS", 0):
+                departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
+            self.assertEqual(ev.checks[0].status, evidence.PASS)
+
     def test_the_video_counts_with_and_without_the_shade(self):
         for pixel in ([214, 91, 15], [213, 91, 15], [149, 63, 11], [139, 59, 10]):
             self.assertEqual(self.status(pixel, ["", "Picture in Picture"]), evidence.PASS, pixel)

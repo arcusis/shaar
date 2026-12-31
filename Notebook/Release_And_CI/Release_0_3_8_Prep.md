@@ -5,11 +5,23 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 ## Draft release notes (`release.sh --notes` HTML)
 
 ```html
-<li><strong>Works with Zerm</strong>
+<li><strong>Before you update</strong>
+<ul>
+<li>If you use an agent, reconnect it once after this update.</li>
+<li>Updating from Shaar 0.3.3 or earlier? Save your work first. If Shaar stays open with empty menus after <strong>Install and Relaunch</strong>, press Option-Command-Escape, select Shaar and choose <strong>Force Quit</strong>. Unsaved text will be lost. The update then finishes and Shaar opens again.</li>
+</ul>
+</li>
+<li><strong>Floating video</strong>
+<ul>
+<li>Drag the timeline or skip ten seconds in either direction. Live video hides these controls. When a site offers them, you can also choose the previous or next track.</li>
+<li>Enlarge the player and return to its previous size, minimize it or return to the tab.</li>
+<li>On supported calls, use the microphone, camera and hang-up buttons in the floating window.</li>
+</ul>
+</li>
+<li><strong>Works with the next version of Zerm</strong>
 <ul>
 <li><strong>Read Aloud with Zerm.</strong> Right-click selected text on a page, including inside embedded frames, and choose <strong>Read Aloud with Zerm</strong>.</li>
 <li><strong>Direct local link with Zerm.</strong> Connect Zerm directly to Shaar on your Mac.</li>
-<li><strong>Quieter tabs while you dictate.</strong> Shaar automatically lowers tab audio while you dictate with Zerm and brings the volume back when you finish.</li>
 </ul>
 </li>
 <li><strong>For developers</strong>
@@ -30,32 +42,35 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 <li><strong>Floating Find bar.</strong> Press Command-F to search a page in a floating glass capsule.</li>
 </ul>
 </li>
-<li><strong>AI agents</strong>
+<li><strong>Connected agents</strong>
 <ul>
-<li><strong>AI agents stay out of your way.</strong> Background agent tabs no longer steal keyboard focus, switch the tab you are looking at, or bring Shaar windows forward while you work.</li>
-<li><strong>Faster with many tabs and smoother updates.</strong> Many AI agents working across many tabs run faster, and open agent sessions update smoothly across Shaar updates.</li>
+<li>Background agents can open tabs without switching the tab you are reading.</li>
 </ul>
 </li>
-<li><strong>macOS, Hebrew and windowing polish</strong>
+<li><strong>Windows, Settings and Hebrew menus</strong>
 <ul>
 <li><strong>Arrow-key navigation in Settings on macOS 27.</strong> Move through the Settings sidebar with the Up and Down arrow keys. Settings also keeps focus after installing an extension, keeps scrollbars clear of profile buttons, and renders selected profile text clearly.</li>
-<li><strong>Persistent website notifications stay on screen</strong> until you click or dismiss them.</li>
-<li><strong>Floating video stays with you.</strong> Floating video stays in the active Space when you switch Spaces, stays above the Dock, and opens smoothly on the first try.</li>
 <li><strong>Hebrew right-to-left menus.</strong> In Hebrew, Shaar’s sidebar and page right-click menus lay out from right to left while keeping web page dropdown lists in the page’s own direction.</li>
-<li><strong>Large bookmark collections stay responsive.</strong> The Bookmark Editor stays smooth even with 50,000 bookmarks, and bookmark search results stay visible while you type.</li>
-<li><strong>Fast 300-tab window closing and preserved tabs.</strong> Closing a window with 300 tabs stays fast, and closing your last regular window keeps its tabs when you reopen Shaar.</li>
+<li>Shaar gives the keyboard back to other apps after you leave a password field.</li>
+<li>Closing a window with hundreds of tabs is faster.</li>
+<li>Shaar now shows the first persistent website alert after you allow notifications.</li>
+<li>Bookmark search results stay visible while you type.</li>
+<li>Shaar remembers tabs when you reopen the last regular window you closed.</li>
 <li><strong>Consistent menu icons and VoiceOver improvements.</strong> Menus use consistent icons throughout Shaar, and VoiceOver reads the Add Extensions and media menus on macOS 27.</li>
 </ul>
 </li>
+<li>Shaar now uses Chromium 159.</li>
 <li><strong>Known limits</strong>
 <ul>
-<li><strong>Notifications of websites:</strong> If you allow notifications for a website and nothing happens: click the clock in the menu bar, find “Shaar” Notifications there, and choose Options &gt; Allow. Then allow the website again.</li>
-<li><strong>Import:</strong> passwords, cookies, payment cards and extensions do not come along. You sign in to your websites again.</li>
+<li>On macOS 27, a website alert may disappear before you click it.</li>
+<li>Office, iWork and CSV previews do not support text search or copying. Code previews use plain text.</li>
+<li><strong>Website notifications.</strong> If you allow notifications for a website and nothing happens, click the clock in the menu bar, find “Shaar” Notifications there, and choose Options &gt; Allow. Then allow the website again.</li>
+<li><strong>Import.</strong> Passwords, cookies, payment cards and extensions do not come along. You sign in to your websites again.</li>
 <li><strong>A very long history takes time.</strong> Most histories are there within a minute or two. A very long one, with 100,000 visits, can take 20 minutes or more. You can browse meanwhile, but do not quit Shaar until the import is done.</li>
-<li><strong>Arc and Safari:</strong> we tested the import from these two with sample data only. Nothing changes in the other browser, and <strong>Undo Import</strong> takes it out again.</li>
-<li><strong>Groups:</strong> tab groups that Chrome or Edge saved and closed do not come along. Colors of tab groups do not come along. Tabs from Firefox containers arrive as ordinary tabs.</li>
-<li><strong>Favorites:</strong> a profile has room for 12. The others become pinned tabs in a folder named Favorites.</li>
-<li><strong>What macOS 27 may block:</strong> macOS 27 keeps other apps out of the data of browsers such as Chrome, Edge and Firefox. Shaar then shows what you can do: choose the folder, or allow Shaar in <strong>System Settings &gt; Privacy &amp; Security &gt; Files &amp; Folders</strong>. You can also choose a bookmarks file that you exported in the other browser.</li>
+<li><strong>Arc and Safari.</strong> We tested the import from these two with sample data only. Nothing changes in the other browser, and <strong>Undo Import</strong> takes it out again.</li>
+<li><strong>Groups.</strong> Tab groups that Chrome or Edge saved and closed do not come along. Colors of tab groups do not come along. Tabs from Firefox containers arrive as ordinary tabs.</li>
+<li><strong>Favorites.</strong> A profile has room for 12. The others become pinned tabs in a folder named Favorites.</li>
+<li><strong>Browser data on macOS 27.</strong> macOS 27 keeps other apps out of the data of browsers such as Chrome, Edge and Firefox. When prompted, choose the folder or allow Shaar in <strong>System Settings &gt; Privacy &amp; Security &gt; Files &amp; Folders</strong>. You can also choose a bookmarks file that you exported in the other browser.</li>
 <li>Shaar does not include Google Widevine, so some protected audio and video may not play. It also cannot use passkeys from the Passwords app of macOS.</li>
 <li>Private windows do not offer websites the camera, the microphone or screen sharing.</li>
 </ul>
@@ -64,21 +79,21 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 
 ## Full real-window check scenario audit (`macos-26` and `xcode-27`)
 
-All scenarios below are wired into `scripts/real_window/select_runs.py` (`SHARDS`, not in `ONLY_BY_NAME`) so a full release run (`release=true`) executes them on both `macos-26` and `xcode-27`:
+Run the full suite once per runner with both builds and `release=true`. For the upload gate, use the successful macOS 26 run on the release commit on production. Review macOS 27 separately on the same commit.
 
-| Target area | Scenario | Status on `origin/production` | Status on draft branch |
-| --- | --- | --- | --- |
-| DevTools folder rules (`#1597`) | `devtools_network_rules` | Not yet merged (on `test/engine-84-proofs`) | Added + sharded |
-| DevTools Workspace & Overrides sheet (`#1597`) | `devtools_sources_folders` | Not yet merged (on `test/engine-84-proofs`) | Added + sharded |
-| Hebrew RTL menus + LTR `<select>` (`#4668`) | `hebrew_menus` (+ `ltr-select.html`) | Not yet merged (on `test/combined-swift-proofs`) | Added + sharded |
-| 60s persistent alert + 5s auto-dismiss (`#4663`) | `notifications_60s_proof` | Not yet merged (on `test/combined-swift-proofs`) | Added + sharded |
-| Localhost pill & popover (`#4597`) | `localhost_error_pill` | Present (`panel_input` shard) | Present |
-| Space departures (`#4659`) | `own_window_departures` | Present (`own_window_departures` shard; 3 rounds default) | Present (kept at 3 rounds, not 30-round soak) |
-| Extension errors, subframe Read Aloud, DevTools new tab | `engine84_features` | Not yet merged (on `test/engine-84-proofs`) | Added + sharded |
-| Agent focus isolation (`#4630`) + Dock / external link + localhost popup (`#4677`) | `agent_reopen_and_popup`, `agent_focus_isolation`, `agent_start`, `last_window_tabs`, `open_from_other_apps` | `agent_reopen_and_popup` on `test/combined-swift-proofs-2`; others present | Added + `agent_reopen_and_popup` shard (foreground `Login popup` + Case 4 localhost `postMessage`/`window.close()`) |
-| 300-page window close | `close_window_time` | Present (`close_window_time` shard) | Present |
-| First floating video | `own_fullscreen_window` | Present (`own_fullscreen_window` shard) | Present |
-| Floating video control bar (`#4684`) | `floating_video_controls` (+ `floating-video.html`) | On PR `#4684` (`feat/floating-video-control-bar`) | Added + `floating_video_controls` shard |
-| Teams sign-in cookie scope (`#4686` / `#4683`) | `meeting_cookie_scope` (+ `cookie-frame.html`) | On `test/meeting-comparison-4683` | Added + `meeting_cookie_scope` shard |
+| Target area | Scenario |
+| --- | --- |
+| DevTools folder rules (`#1597`) | `devtools_network_rules` |
+| DevTools Workspace & Overrides sheet (`#1597`) | `devtools_sources_folders` |
+| Hebrew RTL menus + LTR `<select>` (`#4668`) | `hebrew_menus` (+ `ltr-select.html`) |
+| 60s persistent alert and normal banner dismissal (`#4663`) | `notifications_60s_proof` |
+| Localhost pill & popover (`#4597`) | `localhost_error_pill` |
+| Space departures (`#4659`) | `own_window_departures` |
+| Extension errors, subframe Read Aloud, DevTools new tab | `engine84_features` |
+| Agent focus isolation (`#4630`) + Dock / external link + localhost popup (`#4677`) | `agent_reopen_and_popup`, `agent_focus_isolation`, `agent_start`, `last_window_tabs`, `open_from_other_apps` |
+| 300-page window close | `close_window_time` |
+| First floating video | `own_fullscreen_window` |
+| Floating video control bar (`#4684`) | `floating_video_controls` (+ `floating-video.html`) |
+| Teams sign-in cookie scope (`#4686` / `#4683`) | `meeting_cookie_scope` (+ `cookie-frame.html`) |
 
 See [[Releasing]] and [[Real_Window_Tests]].

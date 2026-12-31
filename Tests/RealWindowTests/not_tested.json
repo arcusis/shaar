@@ -303,5 +303,19 @@
     "checks": [
       "two playing tabs and third tab lifecycle / shipping app live ducking trigger and PCM output level drop (1.0 -> 0.10 -> 1.0)"
     ]
+  },
+  {
+    "reason": "The hosted Mac sometimes rejects the ad hoc alert helper. Require request evidence and one delivery event. The signed run must pass these checks.",
+    "issue": "#4627",
+    "person": "maintainer",
+    "until": "2027-01-31",
+    "needed": "sometimes",
+    "checks": [
+      "persistent alert stays after 60s / the persistent alert is still on screen after 60 seconds",
+      "persistent alert stays after 60s / the site learns of the click",
+      "persistent alert stays after 60s / the click brings the sending tab to the front",
+      "persistent alert stays after 60s / the tab has the keyboard once the banner is gone",
+      "second persistent alert / the second alert stays on screen until clicked"
+    ]
   }
 ]

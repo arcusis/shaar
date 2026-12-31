@@ -103,27 +103,15 @@ def dock_reopen_while_agent_active(case: Case) -> None:
 
 def login_popup_when_user_sees_agent_page(case: Case) -> None:
     """A login popup opened while the user is looking at an agent-used page opens in front with keyboard."""
-    case.browser.open("/agent.html?name=visible-login-host", "visible-login-host")
+    case.browser.open("/popup-opener.html?name=visible-login-host", "visible-login-host")
     case.browser.bring_to_front()
     tool = AgentTool(case.browser, "popup-agent")
     tab = tool.tab("visible-login-host")
-    popup_url = f"{case.site.origin}/agent.html?name=login-popup-page"
-    install_js = (
-        "(() => {"
-        " const btn = document.createElement('button');"
-        " btn.id = 'open-login';"
-        " btn.type = 'button';"
-        " btn.textContent = 'Sign in popup';"
-        " btn.style.cssText = 'font-size:24px;padding:12px 24px;';"
-        f" btn.addEventListener('click', () => window.open({json.dumps(popup_url)}, 'login-popup', 'width=640,height=520'));"
-        " document.body.appendChild(btn);"
-        " return true;"
-        "})()"
-    )
-    tool.value(tab, install_js)
+    # Mark this visible tab as actively used by an agent (read-only).
+    tool.ask("snapshot", "--tab", tab)
 
     before_ids = {win["id"] for win in case.browser.large_windows()}
-    case.browser.click_page("visible-login-host", "open-login")
+    case.browser.click_page("visible-login-host", "open")
     popup_opened = bool(
         wait_until(
             lambda: any(win["id"] not in before_ids for win in case.browser.large_windows()),
@@ -138,12 +126,18 @@ def login_popup_when_user_sees_agent_page(case: Case) -> None:
 
     typed = ""
     if popup_opened:
-        popup_tab = tool.tab("login-popup-page")
-        tool.value(popup_tab, "document.getElementById('field')?.focus()")
-        time.sleep(0.2)
+        wait_until(lambda: bool(case.site.events("popup-form", "ready")), 8, 0.2)
         case.desktop.type("login-ok")
-        time.sleep(0.3)
-        typed = str(tool.value(popup_tab, "document.getElementById('field')?.value || ''"))
+        wait_until(
+            lambda: any(
+                ev["data"].get("value") == "login-ok"
+                for ev in case.site.events("popup-form", "typed")
+            ),
+            6,
+            0.2,
+        )
+        typed_events = case.site.events("popup-form", "typed")
+        typed = typed_events[-1]["data"].get("value", "") if typed_events else "" 
 
     case.look("login-popup-in-front")
     front_pid = case.desktop.session()["frontmostPID"]

@@ -14,6 +14,7 @@
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h"
 #import "chrome/browser/shaar/windows_tabs/shaar_visibility_probe_window.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #import "components/remote_cocoa/app_shim/window_occlusion_checker_mac.h"
 #import "content/app_shim_remote_cocoa/web_contents_view_cocoa.h"
 #include "content/browser/renderer_host/page_lifecycle_state_manager.h"
@@ -28,6 +29,14 @@
 #include "testing/gtest/include/gtest/gtest.h"
 #include "third_party/blink/public/mojom/page/page.mojom.h"
 #include "url/gurl.h"
+
+@interface ShaarDeferringVisibilityProbeWindow : ShaarVisibilityProbeWindow
+@property(nonatomic) BOOL shaarDeferVisibilityUpdates;
+@end
+
+@implementation ShaarDeferringVisibilityProbeWindow
+@synthesize shaarDeferVisibilityUpdates = _shaarDeferVisibilityUpdates;
+@end
 
 namespace shaar::windows_tabs {
 namespace {
@@ -681,6 +690,84 @@ TEST_P(PageVisibilityTest, DockedDeveloperToolsFollowTheWindowUntilUndocked) {
       [ShaarVisibilityProbeWindow probeWindow];
   [undocked.contentView addSubview:ViewOf(tools.get())];
   EXPECT_EQ(tools->GetVisibility(), Visibility::VISIBLE);
+}
+
+class KeyChangeDuringClose final : public content::WebContentsObserver {
+ public:
+  KeyChangeDuringClose(content::WebContents* closing, NSWindow* other)
+      : WebContentsObserver(closing), other_(other) {}
+
+  void WebContentsDestroyed() override {
+    called = true;
+    ASSERT_TRUE(web_contents()->IsBeingDestroyed());
+    [NSNotificationCenter.defaultCenter
+        postNotificationName:NSWindowDidBecomeKeyNotification
+                      object:other_];
+    EXPECT_EQ(PageVisibility::Get(web_contents()), nullptr);
+    EXPECT_FALSE(HasHiddenNativeWindow(web_contents()));
+  }
+
+  bool called = false;
+
+ private:
+  __strong NSWindow* other_;
+};
+
+TEST_P(PageVisibilityTest, KeyChangeSkipsClosingPageAndUpdatesOtherWindow) {
+  ShaarDeferringVisibilityProbeWindow* other =
+      [[ShaarDeferringVisibilityProbeWindow alloc]
+          initWithContentRect:kFrame
+                    styleMask:NSWindowStyleMaskTitled
+                      backing:NSBackingStoreBuffered
+                        defer:YES];
+  other.releasedWhenClosed = NO;
+  PageViewHost other_host(kFrame, other);
+  ShowOnScreen(other_host, other, web_contents());
+  PageViewHost closing_host(kFrame, window_);
+  auto closing = CreateTestWebContents();
+  ShowOnScreen(closing_host, window_, closing.get());
+  KeyChangeDuringClose observer(closing.get(), other);
+  other.shaarDeferVisibilityUpdates = YES;
+  [other probeOrderOut];
+  ASSERT_EQ(visibility(), Visibility::VISIBLE);
+  other.shaarDeferVisibilityUpdates = NO;
+  closing.reset();
+  EXPECT_TRUE(observer.called);
+  EXPECT_EQ(visibility(), Visibility::HIDDEN);
+}
+
+TEST_P(PageVisibilityTest, DeferVisibilityUpdatesSkipsRefreshDuringOrderOut) {
+  ShaarDeferringVisibilityProbeWindow* probe =
+      [[ShaarDeferringVisibilityProbeWindow alloc]
+          initWithContentRect:kFrame
+                    styleMask:NSWindowStyleMaskTitled
+                      backing:NSBackingStoreBuffered
+                        defer:YES];
+  probe.releasedWhenClosed = NO;
+  PageViewHost host(kFrame, probe);
+  ShowOnScreen(host, probe, web_contents());
+  ASSERT_EQ(visibility(), Visibility::VISIBLE);
+
+  Changes changes(web_contents());
+  probe.shaarDeferVisibilityUpdates = YES;
+  [probe probeOrderOut];
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:NSWindowDidResignKeyNotification
+                    object:probe];
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:NSWindowDidResignMainNotification
+                    object:probe];
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:NSWindowDidChangeOcclusionStateNotification
+                    object:probe];
+  EXPECT_THAT(changes.seen, IsEmpty());
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+
+  probe.shaarDeferVisibilityUpdates = NO;
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:kPageHostWindowOrderedNotification
+                    object:probe];
+  EXPECT_EQ(visibility(), Visibility::HIDDEN);
 }
 
 }  // namespace

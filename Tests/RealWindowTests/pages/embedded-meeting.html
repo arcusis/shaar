@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Embedded page</title>
+<script src="/report.js"></script>
+<script>
+async function partition() {
+    const request = indexedDB.open('meeting', 1);
+    const db = await new Promise((resolve, reject) => {
+        request.onupgradeneeded = () => request.result.createObjectStore('state');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+    const store = db.transaction('state', 'readwrite').objectStore('state');
+    const read = store.get('marker');
+    store.put(window === parent ? 'top' : 'frame', 'marker');
+    return new Promise(resolve => {
+        store.transaction.oncomplete = () => { db.close(); resolve(read.result || 'empty'); };
+    });
+}
+async function storageState() {
+    const result = {};
+    try {
+        if (parent === window) document.cookie = 'probe=1; SameSite=None; Secure';
+        result.cookie = document.cookie.includes('probe=1');
+        result.access = await document.hasStorageAccess();
+    } catch (error) { result.cookieError = error.name; }
+    try { result.indexed = await partition(); } catch (error) { result.indexed = error.name; }
+    try {
+        result.registered = !!await navigator.serviceWorker.getRegistration('/meeting-worker/');
+        await navigator.serviceWorker.register('/meeting-worker.js', {scope: '/meeting-worker/'});
+        result.worker = true;
+    } catch (error) { result.worker = error.name; }
+    return result;
+}
+window.stored = storageState();
+if (parent !== window) window.stored.then(state => parent.postMessage(state, new URL(document.referrer).origin));
+</script>

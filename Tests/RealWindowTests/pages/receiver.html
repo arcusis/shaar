@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Receiver</title>
+<script src="/report.js"></script>
+<video muted autoplay playsinline width="640" height="360"></video>
+<script>
+async function receive(sender, start) {
+    const video = document.querySelector('video');
+    const peer = new RTCPeerConnection(parent.callConfiguration());
+    window.peer = peer;
+    peer.ontrack = event => video.srcObject = event.streams[0];
+    peer.onicecandidate = event => event.candidate && sender.addIceCandidate(event.candidate);
+    sender.onicecandidate = event => event.candidate && peer.addIceCandidate(event.candidate);
+    const frame = new Promise(resolve => video.requestVideoFrameCallback(() => {
+        resolve(parent.performance.now() - start);
+    }));
+    const offer = await sender.createOffer();
+    await peer.setRemoteDescription(offer);
+    await sender.setLocalDescription(offer);
+    const answer = await peer.createAnswer();
+    await sender.setRemoteDescription(answer);
+    await peer.setLocalDescription(answer);
+    return frame;
+}
+</script>

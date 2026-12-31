@@ -48,7 +48,9 @@ extension BrowserEngine {
     // Resigning key can synchronously notify every hosted view. Commit transparency
     // before orderOut enters those callbacks, even on a window with hundreds of tabs.
     CATransaction.flush()
+    let profileClose = liveTabs.count >= 50
     let beforeOrder = clock.systemUptime
+    if profileClose { ARCWindowCloseProfileStart() }
     if liveTabs.isEmpty {
       window.orderOut(nil)
     } else {
@@ -56,8 +58,10 @@ extension BrowserEngine {
       if hasLeftScreen { windowClose.notifyRemoval = notify }
     }
     let afterOrder = clock.systemUptime
+    if profileClose { ARCWindowCloseProfileSetPhase(2) }
     CATransaction.flush()
     let flushed = clock.systemUptime
+    if profileClose { ARCWindowCloseProfileStopAndDump() }
     window.animationBehavior = animation
     // One record per successful hide, on the same monotonic clock as the desktop probe.
     let times = [entry, beforeOrder, afterOrder, flushed].map { String($0) }.joined(separator: " ")

@@ -107,7 +107,10 @@ def closing_time(case: Case) -> dict:
     window = case.browser.window()["id"]
     case.desktop.before_key()
     timing = case.desktop.call("time-window-close", window, KEYS["w"], "cmd+shift", timeout=65)
+    started, closed = timing["started"], timing["window"]
+    wait_until(lambda: not open_pages(case.site), 15, 0.2)  # They can end after their window is gone.
     if case.name == "300 open pages":
+        wait_until(lambda: __import__("os").path.exists("/tmp/a4-inproc-profile.txt"), 10, 0.1)
         try:
             text = open("/tmp/a4-inproc-profile.txt", encoding="utf-8", errors="replace").read()
             case.save("inproc-profile.txt", text)
@@ -116,8 +119,6 @@ def closing_time(case: Case) -> dict:
             print("=== A4 INPROC PROFILE END ===", flush=True)
         except Exception as err:
             print(f"A4 INPROC PROFILE ERROR: {err}", flush=True)
-    started, closed = timing["started"], timing["window"]
-    wait_until(lambda: not open_pages(case.site), 15, 0.2)  # They can end after their window is gone.
     ends = [round((when - started) * 1000) for when in case.site.latest("pagehide", since=started).values()]
     result = {"window": closed, "pages": len(ends), "first page": min(ends, default=None),
               "last page": max(ends, default=None)}

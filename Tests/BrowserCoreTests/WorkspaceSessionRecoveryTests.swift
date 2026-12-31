@@ -778,4 +778,95 @@ struct WorkspaceSessionRecoveryTests {
     print("BENCHMARK_20x500_SHARP_DROP_SCAN: \(elapsed)")
     #expect(elapsed < .milliseconds(50))
   }
+
+  @Test func loadLastClosedWindowRecordsHandlesRawWindowArrayAndCorruptData() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let ws1 = try makeWorkspace(tabURLs: ["https://example.com/arr-1"])
+    let ws2 = try makeWorkspace(tabURLs: ["https://example.com/arr-2"])
+    let w1 = try #require(ws1.windows.first)
+    let w2 = try #require(ws2.windows.first)
+    try JSONEncoder().encode([w1, w2]).write(to: file.lastClosedWindowURL)
+
+    let records = file.loadLastClosedWindowRecords()
+    #expect(records.count == 2)
+    #expect(records[0].window.id == w1.id && records[0].wasLastRegularWindow)
+    #expect(records[1].window.id == w2.id && !records[1].wasLastRegularWindow)
+
+    try Data("not valid json".utf8).write(to: file.lastClosedWindowURL)
+    #expect(file.loadLastClosedWindowRecords().isEmpty)
+  }
+
+  @Test func dismissedDropIDRoundTripsAndClearsAndProtectedBackupRemovesByID() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    #expect(file.loadDismissedDropID() == nil)
+    file.saveDismissedDropID("workspace-123-1w-10t.json")
+    #expect(file.loadDismissedDropID() == "workspace-123-1w-10t.json")
+    file.saveDismissedDropID(nil)
+    #expect(file.loadDismissedDropID() == nil)
+    try Data("   \n".utf8).write(to: file.dismissedDropURL)
+    #expect(file.loadDismissedDropID() == nil)
+
+    // Protect a pre-drop backup, add an unfinished .tmp file, clean via changeBackups, then remove.
+    let now = Date()
+    let rich = try makeWorkspace(tabURLs: (1...8).map { "https://example.com/r\($0)" })
+    let small = try makeWorkspace(tabURLs: ["https://example.com/s1"])
+    file.saveRollingBackupNow(rich, now: now.addingTimeInterval(-60))
+    file.saveRollingBackupNow(small, now: now)
+    let protected = try #require(file.listProtectedBackups(now: now).first)
+    let tmp = file.protectedBackupsDirectoryURL.appending(path: ".workspace-unfinished.tmp")
+    try Data("partial".utf8).write(to: tmp)
+    try file.changeBackups { _ in }
+    #expect(!FileManager.default.fileExists(atPath: tmp.path))
+    file.removeProtectedBackup(id: protected.id)
+    #expect(file.listProtectedBackups(now: now).isEmpty)
+  }
+
+  @Test func sharpDropDetectsDropBetweenTwoConsecutiveBackupsAfterSkippedNewerBackup() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date()
+
+    let rich = try makeWorkspace(tabURLs: (1...10).map { "https://example.com/pre\($0)" })
+    let small = try makeWorkspace(tabURLs: [
+      "https://example.com/after1", "https://example.com/after2",
+    ])
+    _ = try writeBackupFile(
+      to: file, workspace: rich, timestamp: now.addingTimeInterval(-120), tabCount: 10)
+    _ = try writeBackupFile(
+      to: file, workspace: small, timestamp: now.addingTimeInterval(-30), tabCount: 2)
+
+    // Current has the same 2 tabs as the newest backup, so the newest backup is skipped on the
+    // first iteration and decoded via `pending.url` when the older 10-tab backup triggers.
+    let offer = try #require(file.sharpDropRecoverableBackup(comparedTo: small, now: now))
+    #expect(offer.tabCount == 10)
+    #expect(offer.restorableTabCount == 10)
+  }
+
+  @Test func closedTabArchiveClosedTimestampsFiltersByDate() throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appending(path: "shaar-archive-ts-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let archive = ClosedTabArchive(url: dir.appending(path: "closed-tabs.sqlite"))
+    let oldTab = ClosedBrowserTab(
+      tab: BrowserTab(url: URL(string: "https://example.com/old")!, title: "Old"),
+      spaceID: UUID(), profileID: UUID(), index: 0)
+    let newTab = ClosedBrowserTab(
+      tab: BrowserTab(url: URL(string: "https://example.com/new")!, title: "New"),
+      spaceID: UUID(), profileID: UUID(), index: 1)
+    let now = Date()
+    archive.record(oldTab, at: now.addingTimeInterval(-3600))
+    archive.record(newTab, at: now.addingTimeInterval(-10))
+    archive.flush()
+
+    let recent = archive.closedTimestamps(since: now.addingTimeInterval(-60))
+    #expect(recent.count == 1)
+    #expect(recent[newTab.id] != nil)
+    #expect(recent[oldTab.id] == nil)
+  }
 }

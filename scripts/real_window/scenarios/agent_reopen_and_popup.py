@@ -189,6 +189,104 @@ def login_popup_when_user_sees_agent_page(case: Case) -> None:
     )
 
 
+
+def localhost_popup_postmessage_and_close(case: Case) -> None:
+    """A same-origin localhost popup opened by an agent-allowed tab preserves window.opener for postMessage + close (#4677)."""
+    case.browser.open("/agent.html?name=local-start", "local-start")
+    case.browser.bring_to_front()
+    tool = AgentTool(case.browser, "local-popup-agent")
+    opener_tab = tool.tab("local-start")
+
+    # Explicitly navigate via agent goto so refusesLocalNetwork=true and localPage=.allowed(...).
+    opener_url = f"{case.site.origin}/agent.html?name=local-opener"
+    tool.ask("goto", "--tab", opener_tab, opener_url)
+    # Exercise same-origin pushState before opening the popup.
+    tool.value(
+        opener_tab,
+        "history.pushState({}, '', '/agent.html?name=local-opener&step=login');"
+        " window.__receivedMessage = null;"
+        " window.addEventListener('message', (e) => { window.__receivedMessage = e.data; });"
+        " true",
+    )
+
+    child_url = f"{case.site.origin}/agent.html?name=local-child"
+    tool.value(
+        opener_tab,
+        f"(() => {{"
+        f" const btn = document.createElement('button');"
+        f" btn.id = 'open-local-child';"
+        f" btn.textContent = 'Open local popup';"
+        f" btn.addEventListener('click', () => {{ window.__childRef = window.open({json.dumps(child_url)}, 'local-child', 'width=460,height=420'); }});"
+        f" document.body.appendChild(btn);"
+        f" return true;"
+        f"}})()",
+    )
+    coords = tool.value(
+        opener_tab,
+        "(() => { const r = document.getElementById('open-local-child').getBoundingClientRect();"
+        " return [r.x + r.width / 2, r.y + r.height / 2]; })()",
+    )
+    tool.ask("click", "--tab", opener_tab, "--point", f"{round(coords[0])},{round(coords[1])}")
+
+    child_tab = None
+    def find_child() -> bool:
+        nonlocal child_tab
+        for item in tool.ask("tab", "list"):
+            if "name=local-child" in item.get("url", ""):
+                child_tab = item["id"]
+                return True
+        return False
+
+    opened = bool(wait_until(find_child, 10, 0.2))
+    has_opener = False
+    posted = False
+    closed = False
+    received = None
+    if opened and child_tab:
+        # Wait until the child loads its real localhost document (not a blocked error page).
+        wait_until(
+            lambda: bool(tool.value(child_tab, "document.getElementById('field') !== null")),
+            10,
+            0.2,
+        )
+        has_opener = bool(tool.value(child_tab, "Boolean(window.opener && !window.opener.closed)"))
+        if has_opener:
+            tool.value(child_tab, "window.opener.postMessage('signin-token-4677', '*'); setTimeout(() => window.close(), 50); true")
+            posted = True
+            closed = bool(
+                wait_until(
+                    lambda: all(item["id"] != child_tab for item in tool.ask("tab", "list")),
+                    10,
+                    0.2,
+                )
+            )
+            wait_until(
+                lambda: tool.value(opener_tab, "window.__receivedMessage") == "signin-token-4677",
+                6,
+                0.2,
+            )
+            received = tool.value(opener_tab, "window.__receivedMessage")
+
+    case.look("localhost-popup-postmessage")
+    case.save("localhost-popup-results.json", {
+        "opened": opened,
+        "hasOpener": has_opener,
+        "posted": posted,
+        "closed": closed,
+        "received": received,
+    })
+    case.check(
+        "same-origin localhost popup loads with window.opener intact",
+        opened and has_opener,
+        {"opened": opened, "hasOpener": has_opener},
+    )
+    case.check(
+        "localhost popup delivers postMessage to opener and closes itself",
+        received == "signin-token-4677" and closed,
+        {"received": received, "closed": closed},
+    )
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     if not AgentTool(browser).is_in_app(evidence, "agent reopen and popup"):
         return
@@ -202,5 +300,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
         ),
         "login popup opens in front with keyboard when user sees agent page": with_new_profile(
             login_popup_when_user_sees_agent_page
+        ),
+        "same-origin localhost popup sends postMessage to opener and closes itself": with_new_profile(
+            localhost_popup_postmessage_and_close
         ),
     })

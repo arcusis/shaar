@@ -130,6 +130,10 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored var mayTakeKeyboard: () -> Bool = {
     NSApp?.isActive == true && NSApp.keyWindow == nil
   }
+  /// Whether another Shaar window currently holds the keyboard (false in headless tests).
+  @ObservationIgnored var anotherWindowIsKey: () -> Bool = {
+    NSApp?.keyWindow != nil
+  }
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
   @ObservationIgnored var windowClosePatience: Duration = .seconds(3)
@@ -947,7 +951,7 @@ final class BrowserEngine: PageKeyboard {
       self?.performPictureInPicture(command, tabID: tab)
     }
     callbacks.onTabActivationRequest = { [weak self] identity, _ in
-      self?.showRequestedTab(identity)
+      self?.handleTabActivationRequest(identity)
     }
     store.onAutomaticPictureInPictureChanged = { [weak self] site, profile in
       self?.applyAutomaticPictureInPicture(site: site, profileID: profile)
@@ -1171,7 +1175,10 @@ final class BrowserEngine: PageKeyboard {
       let openerID = opener.flatMap(UUID.init(uuidString:))
       let openedFromPreview = self.fileViewerPane.isPreviewOpener(openerID)
       let effectiveOpenerID = openedFromPreview ? nil : openerID
-      let isKeptBehind = foreground && effectiveOpenerID.map(self.isUsedBehind) == true
+      let openedByAgent = effectiveOpenerID.map(self.isLastInputByAgent) == true
+      let isKeptBehind =
+        foreground && (openedByAgent || effectiveOpenerID.map(self.isUsedBehind) == true)
+      if openedByAgent { self.recordAgentInput(in: id) }
       if isKeptBehind { self.tabsKeptBehind.insert(id) }
       if let opener = effectiveOpenerID.flatMap({ self.tabEngines[$0] }) {
         self.tabEngines[id, default: .init()].visit.opens(from: opener.visit)

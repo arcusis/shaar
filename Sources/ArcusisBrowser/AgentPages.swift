@@ -34,6 +34,17 @@
     func step(
       _ request: AgentRequest, in target: AgentEngineTarget, includeNews: Bool
     ) async throws -> JSONValue {
+      if request.isPageInput, let tabID = UUID(uuidString: target.tabID) {
+        return try await AgentTabUse.shared.withAgentInput(in: tabID) {
+          try await runStep(request, in: target, includeNews: includeNews)
+        }
+      }
+      return try await runStep(request, in: target, includeNews: includeNews)
+    }
+
+    private func runStep(
+      _ request: AgentRequest, in target: AgentEngineTarget, includeNews: Bool
+    ) async throws -> JSONValue {
       let page = AgentPageInput(
         engine: engine, target: target, document: names[target.tabID]?.document,
         pointer: pointer(request, target), names: names[target.tabID])

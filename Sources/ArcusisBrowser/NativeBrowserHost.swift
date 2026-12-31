@@ -248,6 +248,7 @@ final class NativeBrowserHost:
   /// Set from Sparkle's Install and Relaunch until its quit is cancelled or the update cycle ends.
   private(set) var updateRelaunchPending = false
   private var shortcutMonitor: Any?
+  private var personInputMonitor: Any?
   private var previousMenu: NSMenu?
   private var previousServicesMenu: NSMenu?
   private var previousWindowsMenu: NSMenu?
@@ -1427,6 +1428,8 @@ final class NativeBrowserHost:
     events.onQuitCancelled = nil
     if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
     shortcutMonitor = nil
+    if let personInputMonitor { NSEvent.removeMonitor(personInputMonitor) }
+    personInputMonitor = nil
     floatingPages.stop()
     locationQuestion.stop()
     privateHost?.detach()
@@ -2188,10 +2191,14 @@ final class NativeBrowserHost:
     _ context: NativeBrowserContext, openedBy tab: UUID, in source: NativeBrowserContext
   ) {
     let isInWindowInUse = source.id == context.openedOver
-    guard source.engine.isUsedByAgent(tab),
-      !isInWindowInUse || source.engine.isUsedBehind(tab)
+    guard
+      source.engine.isLastInputByAgent(tab)
+        || (source.engine.isUsedByAgent(tab)
+          && (!isInWindowInUse || source.engine.isUsedBehind(tab)))
     else { return }
     context.staysBehind = true
+    context.mayTakeKeyboard = false
+    context.engine.popupKeyboard = nil
     guard let front = context.openedOver else { return }
     do { try workspace.focusWindow(front) } catch { report(error) }
   }
@@ -2220,6 +2227,11 @@ final class NativeBrowserHost:
           context.mayTakeKeyboard = true
           context.staysBehind = false
           context.waitsForFullscreen = false
+          #if !SHAAR_APPSTORE
+            if let selected = context.store.session.selectedPage?.tab.id {
+              context.engine.showHiddenDialog(in: selected)
+            }
+          #endif
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
         }
       })
@@ -2721,8 +2733,41 @@ final class NativeBrowserHost:
       [weak self] event in
       self?.takesKey(event) == true ? nil : event
     }
+    personInputMonitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+    ) { [weak self] event in
+      self?.recordPersonInput(in: event.window)
+      return event
+    }
     Self.keyHost = self
     Self.handleKeysBeforeAppKit
+  }
+
+  /// Every tab visible in `window` (including split-view panes, HTML fullscreen page windows,
+  /// and Mini windows), so a person's click or key clears agent input before selection updates.
+  func visibleTabIDs(in window: NSWindow) -> Set<UUID> {
+    if let context = contexts.values.first(where: { $0.window === window }) {
+      return context.store.visiblePageIDs
+    }
+    if let context = contexts.values.first(where: { $0.htmlFullscreen.pageWindow === window }) {
+      if let tab = context.htmlFullscreen.pageWindowTabID { return [tab] }
+      return context.store.visiblePageIDs
+    }
+    if let mini = miniWindows.values.first(where: {
+      $0.window === window || $0.htmlFullscreen.pageWindow === window
+    }) {
+      return mini.store.visiblePageIDs
+    }
+    return []
+  }
+
+  /// Clears agent input on every tab visible in `window` and always clears the global activation
+  /// guard for any real person click or key in any Shaar window.
+  func recordPersonInput(in window: NSWindow?) {
+    #if !SHAAR_APPSTORE
+      guard let window else { return }
+      AgentTabUse.shared.recordPersonInput(in: visibleTabIDs(in: window))
+    #endif
   }
 
   /// The host that gets the keys. The method of the application's class is replaced only once.

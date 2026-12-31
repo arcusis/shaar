@@ -126,6 +126,11 @@ class Desktop:
     def session(self) -> dict:
         return self.call("session")
 
+    def pointer(self) -> tuple[float, float]:
+        """Where the real macOS pointer is right now, in screen points."""
+        place = self.call("pointer")
+        return place["x"], place["y"]
+
     def reduces_motion(self) -> bool:
         """Whether macOS tells apps that start now to reduce motion."""
         return self.call("reduce-motion")["on"]

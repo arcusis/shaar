@@ -115,25 +115,22 @@
       let engine = try #require(fixture.store.engine)
       let tab = UUID()
       var checks = 0
-      let (ticks, tickSignal) = AsyncStream<Int>.makeStream()
       let task = Task {
-        try await AgentPatience.wait(.seconds(10), on: engine) {
+        try await AgentPatience.wait(.seconds(30), on: engine, pollInterval: .seconds(60)) {
           checks += 1
-          tickSignal.yield(checks)
           return engine.failedTabs.contains(tab)
         }
       }
-      defer {
-        tickSignal.finish()
-        task.cancel()
-      }
-      // Wait until the backoff timer has fired at the 150ms ceiling (20 + 40 + 80 + 150ms),
-      // so the next scheduled timer tick is a full ~150ms away.
-      for await count in ticks where count >= 5 { break }
-      let checksBeforeInsert = checks
+      defer { task.cancel() }
+      // Wait until the initial check ran and the waiter is registered. Because pollInterval (60s)
+      // exceeds the 30s deadline, the fallback timer cannot end this wait; only failedTabs.didSet can.
+      try #require(
+        await eventually {
+          checks == 1 && AgentEngineWaiters.activeObservationCount(for: engine) == 1
+        })
       engine.failedTabs.insert(tab)
       #expect(try await task.value)
-      #expect(checks == checksBeforeInsert + 1)
+      #expect(checks == 2)
       #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 0)
     }
     @Test func closingTheWindowDuringASlowLoadEndsTheWait() async throws {

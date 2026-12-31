@@ -1310,6 +1310,9 @@ func run(_ arguments: [String]) throws {
     let odd: [Double] = [.infinity, -.infinity, .nan, 1.5]
     try printJSON(["list": odd, "nested": [["frame": rectangle(.infinite), "flag": true]]])
   case ("session", 1): try printJSON(sessionState())
+  case ("pointer", 1):
+    let location = CGEvent(source: nil)?.location ?? .zero
+    try printJSON(["x": location.x, "y": location.y])
   case ("modifiers", 1): try printJSON(modifierState())
   case ("reduce-motion", 1):
     try printJSON(["on": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion])

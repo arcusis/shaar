@@ -90,12 +90,14 @@ BOOL ShaarHiddenBrowserCannotBecomeKeyOrMain(id self, SEL _cmd) {
   return NO;
 }
 
+static ARCActivationGuard *gShaarActivationGuard = nil;
+
 void KeepShaarBehindOtherApps(Class hiddenBrowserClass) {
-  static ARCActivationGuard *guard = nil;
-  guard = [[ARCActivationGuard alloc] init];
-  [guard watchApplicationWithCenter:NSNotificationCenter.defaultCenter];
-  [guard guardWindowClass:hiddenBrowserClass];
-  [guard watchNotificationDelegateClass:NSClassFromString(@"AlertUNNotificationCenterDelegate")];
+  gShaarActivationGuard = [[ARCActivationGuard alloc] init];
+  [gShaarActivationGuard watchApplicationWithCenter:NSNotificationCenter.defaultCenter];
+  [gShaarActivationGuard guardWindowClass:hiddenBrowserClass];
+  [gShaarActivationGuard
+      watchNotificationDelegateClass:NSClassFromString(@"AlertUNNotificationCenterDelegate")];
 }
 
 void InstallHiddenBrowserWindowSuppressionGuard(void) {
@@ -3686,4 +3688,8 @@ BOOL ARCShaarShouldSuppressStatusSurfaceFocus(NSWindow *window) {
   if (!window || window.parentWindow != nil) return NO;
   return window.styleMask == NSWindowStyleMaskBorderless &&
          window.level == NSStatusWindowLevel;
+}
+
+extern "C" ARCActivationGuard *ARCShaarActivationGuard(void) {
+  return gShaarActivationGuard;
 }

@@ -41,6 +41,12 @@
     private(set) var stopped: Set<UUID> = []
     /// Tabs that an agent closes right now.
     @ObservationIgnored private(set) var closing: Set<UUID> = []
+    /// Deadlines until which a tab's last input is attributed to an agent (6s after input ends).
+    @ObservationIgnored private var agentInputUntil: [UUID: ContinuousClock.Instant] = [:]
+    /// In-flight real input operations per tab.
+    @ObservationIgnored private var activeAgentInputs: [UUID: Int] = [:]
+    @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
+    @ObservationIgnored var agentInputWindow: Duration = .seconds(6)
 
     private struct Dialog {
       let request: JavaScriptDialogRequest
@@ -160,6 +166,48 @@
       if stopped.contains(tab) { throw Self.takenBack }
     }
 
+    func recordAgentInput(in tab: UUID) {
+      agentInputUntil[tab] = now().advanced(by: agentInputWindow)
+      ARCShaarActivationGuard()?.recordAgentInput()
+    }
+
+    func withAgentInput<Value>(
+      in tab: UUID, _ body: () async throws -> Value
+    ) async rethrows -> Value {
+      activeAgentInputs[tab, default: 0] += 1
+      recordAgentInput(in: tab)
+      defer {
+        let remaining = (activeAgentInputs[tab] ?? 1) - 1
+        if remaining > 0 {
+          activeAgentInputs[tab] = remaining
+        } else {
+          activeAgentInputs[tab] = nil
+        }
+        if agentInputUntil[tab] != nil { recordAgentInput(in: tab) }
+      }
+      return try await body()
+    }
+
+    func recordPersonInput(in tabs: Set<UUID>) {
+      for tab in tabs {
+        agentInputUntil[tab] = nil
+        activeAgentInputs[tab] = nil
+      }
+      ARCShaarActivationGuard()?.clearAgentInput()
+    }
+
+    func recordPersonInput(in tab: UUID?) {
+      recordPersonInput(in: tab.map { [$0] } ?? [])
+    }
+
+    func isLastInputByAgent(_ tab: UUID) -> Bool {
+      if (activeAgentInputs[tab] ?? 0) > 0 { return true }
+      guard let deadline = agentInputUntil[tab] else { return false }
+      if now() < deadline { return true }
+      agentInputUntil[tab] = nil
+      return false
+    }
+
     func mark(_ tab: UUID, by agent: String?) {
       let name = agent.map { String($0.prefix(40)) } ?? names[tab] ?? ""
       if names[tab] != name { names[tab] = name }
@@ -203,6 +251,8 @@
 
     func stop(_ tab: UUID) {
       stopped.insert(tab)
+      agentInputUntil[tab] = nil
+      activeAgentInputs[tab] = nil
       end(tab, for: Self.takenBack)
       forget(tab)
       onTakenBack?(tab)
@@ -221,6 +271,9 @@
         forget(tab)
       }
       stopped = []
+      agentInputUntil = [:]
+      activeAgentInputs = [:]
+      ARCShaarActivationGuard()?.clearAgentInput()
     }
   }
 
@@ -272,6 +325,20 @@
     private func answer(_ dialog: Dialog, _ isAccepted: Bool, _ input: String?) {
       dialogs[dialog.request.tabID] = nil
       dialog.answer(isAccepted, input)
+    }
+  }
+  extension AgentRequest {
+    /// Whether this command sends input or executes script in the page (as opposed to read-only
+    /// commands like snapshot, text, screenshot, wait, console, or network).
+    var isPageInput: Bool {
+      switch method {
+      case .click, .fill, .type, .press, .choose, .drag, .hover, .scroll, .upload, .eval, .dialog:
+        return true
+      case .text:
+        return text("webmcp") == "call"
+      default:
+        return false
+      }
     }
   }
 #endif

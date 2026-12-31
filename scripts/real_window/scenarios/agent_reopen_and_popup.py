@@ -108,12 +108,19 @@ def login_popup_when_user_sees_agent_page(case: Case) -> None:
     tool = AgentTool(case.browser, "popup-agent")
     tab = tool.tab("visible-login-host")
     popup_url = f"{case.site.origin}/agent.html?name=login-popup-page"
-    button_html = (
-        f'<p><button id="open-login" type="button" style="font-size:24px;padding:12px 24px;" '
-        f"onclick=\"window.open({json.dumps(popup_url)}, 'login-popup', 'width=520,height=420')\">"
-        "Sign in popup</button></p>"
+    install_js = (
+        "(() => {"
+        " const btn = document.createElement('button');"
+        " btn.id = 'open-login';"
+        " btn.type = 'button';"
+        " btn.textContent = 'Sign in popup';"
+        " btn.style.cssText = 'font-size:24px;padding:12px 24px;';"
+        f" btn.addEventListener('click', () => window.open({json.dumps(popup_url)}, 'login-popup', 'width=640,height=520'));"
+        " document.body.appendChild(btn);"
+        " return true;"
+        "})()"
     )
-    tool.value(tab, f"document.body.insertAdjacentHTML('beforeend', {json.dumps(button_html)})")
+    tool.value(tab, install_js)
 
     before_ids = {win["id"] for win in case.browser.large_windows()}
     case.browser.click_page("visible-login-host", "open-login")

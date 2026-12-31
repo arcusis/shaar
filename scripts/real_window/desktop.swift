@@ -670,10 +670,15 @@ func timeWindowClose(_ id: CGWindowID, key: CGKeyCode, flags: CGEventFlags) thro
   var started = 0.0
   var gone: Double?
   var lastSeen = 0.0
+  var maxGapMs = 0.0
   func sample() throws {
     guard gone == nil else { return }
     let requested = clock.systemUptime
-    if try onScreen() { lastSeen = requested } else { gone = clock.systemUptime }
+    let visible = try onScreen()
+    // Match the bounds used by lastSeen and gone, including the final WindowServer query.
+    let observed = visible ? requested : clock.systemUptime
+    if lastSeen > 0 { maxGapMs = max(maxGapMs, (observed - lastSeen) * 1000) }
+    if visible { lastSeen = observed } else { gone = observed }
   }
   // Observe during key release too. Waiting for pressKey to return imposes a 120 ms floor.
   var failure: Error?
@@ -694,6 +699,7 @@ func timeWindowClose(_ id: CGWindowID, key: CGKeyCode, flags: CGEventFlags) thro
     if gone == nil { usleep(2_000) }
   }
   var result: [String: Any] = ["started": started, "window": NSNull()]
+  result["maxGapMs"] = maxGapMs
   if let gone {
     result["gone"] = gone
     result["window"] = (gone - started) * 1000

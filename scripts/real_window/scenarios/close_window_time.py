@@ -112,9 +112,9 @@ def closing_time(case: Case) -> dict:
     ends = [round((when - started) * 1000) for when in case.site.latest("pagehide", since=started).values()]
     result = {"window": closed, "pages": len(ends), "first page": min(ends, default=None),
               "last page": max(ends, default=None)}
+    result["probe"] = timing
     if "gone" in timing:
         result["phases ms"] = measure_phases(case.browser.pid, window, timing)
-        result["probe"] = timing
         print(f"Window close {case.name} {result}", flush=True)
     return result
 

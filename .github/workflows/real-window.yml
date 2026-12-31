@@ -37,9 +37,9 @@ on:
         options: [both, baseline, candidate]
         default: both
       runner:
-        description: macOS runner label for the test shards
+        description: macOS runner label (both is for signed runs)
         type: choice
-        options: [macos-26, xcode-27]
+        options: [macos-26, xcode-27, both]
         default: macos-26
       release:
         description: Test for a release - every scenario, both builds, nothing excused for an older engine
@@ -50,7 +50,7 @@ on:
         type: string
         default: ''
       draft_tag:
-        description: Test only the signed files of this draft release, for example v1.2.3
+        description: Draft tag or published-v0.3.7 for a rehearsal
         type: string
         default: ''
       dmg_sha256:
@@ -88,7 +88,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.draft_tag && github.run_id || inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}
 
 jobs:
   select:
@@ -225,20 +225,36 @@ jobs:
           path: build/real-window-result.json
           if-no-files-found: error
           retention-days: 30
-  # The files that a release will ship, before it is published. The other jobs do not run then.
-  signed:
-    name: Signed release (${{ matrix.name }})
+  signed_selection:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.draft_tag }}
-    runs-on: ${{ matrix.name == 'first_start_macos_27' && 'xcode-27' || 'macos-26' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          RUNNER: ${{ inputs.runner }}
+          SCENARIOS: ${{ inputs.scenarios }}
+        run: python3 scripts/real_window/signed_selection.py
+
+  signed:
+    needs: signed_selection
+    name: Signed release (${{ matrix.runner }} ${{ matrix.name }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.draft_tag }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     # GitHub shows a draft only to a token that may write. Only the step that reads the draft gets the token.
     permissions:
       contents: write
     strategy:
       fail-fast: false
-      matrix:
-        name: [large_upgrade, upgrade_retention, signed_update, notifications, first_start, first_start_macos_27]
+      matrix: ${{ fromJSON(needs.signed_selection.outputs.matrix) }}
     env:
+      SIGNED_TAG: ${{ inputs.draft_tag }}
       SIGNED_RELEASE: ${{ github.workspace }}/build/signed-release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,7 +285,7 @@ jobs:
         env:
           SCENARIO: ${{ matrix.name }}
           UPDATE_FROM: ${{ inputs.update_from }}
-        run: python3 scripts/real_window/run.py --build candidate --scenarios "$SCENARIO" --release true --runner "${{ matrix.name == 'first_start_macos_27' && 'xcode-27' || 'macos-26' }}"
+        run: python3 scripts/real_window/run.py --build candidate --scenarios "$SCENARIO" --release true --runner "${{ matrix.runner }}"
       - name: Withhold raw memory dumps
         id: withhold
         if: always()
@@ -280,7 +296,7 @@ jobs:
         if: always() && steps.withhold.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: signed-release-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: signed-release-${{ matrix.runner }}-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/real-window/
           if-no-files-found: error
           retention-days: 30

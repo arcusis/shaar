@@ -12,6 +12,7 @@ stops when a file is not the expected one. `install` puts the app into Applicati
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,26 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 APPLICATIONS = Path("/Applications")
 
 
+def signed_config() -> ReleaseConfig:
+    """The check branch can precede the release version bump."""
+    config = load_config()
+    tag = os.environ.get("SIGNED_TAG", config.tag)
+    if tag == "published-v0.3.7":
+        return replace(config, bundle_version="0.3.7", build_version=14)
+    if tag == "v0.3.8" and config.tag == "v0.3.7":
+        return replace(config, bundle_version="0.3.8")
+    return config
+
+
+def published_baseline(repository: str, tag: str) -> dict:
+    if tag != "v0.3.7":
+        raise SystemExit("Only v0.3.7 is available for rehearsal")
+    release = json.loads(gh("api", f"repos/{repository}/releases/tags/{tag}"))
+    if release["tag_name"] != tag or release["draft"] or release.get("prerelease"):
+        raise SystemExit("Expected the published v0.3.7 release")
+    return release
+
+
 def find_draft(repository: str, tag: str) -> dict:
     pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repository}/releases?per_page=100"))
     drafts = [release for page in pages for release in page if release["draft"] and release["tag_name"] == tag]
@@ -43,11 +64,13 @@ def download_asset(repository: str, asset: int, file: Path) -> None:
                         f"repos/{repository}/releases/assets/{asset}"], check=True, stdout=output)
 
 
-def read(repository: str, tag: str, digests: dict[str, str], directory: Path) -> None:
+def read(repository: str, tag: str, digests: dict[str, str], directory: Path,
+         *, rehearsal: bool = False) -> None:
     """Every file has to be there with its digest, and no other one."""
     if wrong := [name for name, digest in digests.items() if not DIGEST.fullmatch(digest)]:
         raise SystemExit(f"No SHA-256 for {', '.join(wrong)}")
-    assets = {asset["name"]: asset["id"] for asset in find_draft(repository, tag)["assets"]}
+    lookup = published_baseline if rehearsal else find_draft
+    assets = {asset["name"]: asset["id"] for asset in lookup(repository, tag)["assets"]}
     if set(assets) != set(digests):
         raise SystemExit(f"The draft has {sorted(assets)}, expected {sorted(digests)}")
     directory.mkdir(parents=True)
@@ -61,7 +84,7 @@ def install_from(directory: Path, config: ReleaseConfig, meta: Path) -> None:
     image = directory / config.dmg_name
     installed = install(image, APPLICATIONS)
     require_recorded_requirement(installed)
-    source = f"draft release {config.tag}"
+    source = f"signed release {config.tag}"
     write_install_meta(meta, {"build": "candidate", "source": source, "release": config.tag, "sha256": sha256(image)})
     print(f"Installed {installed} from {source}")
 
@@ -76,11 +99,12 @@ def main() -> None:
     options = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true":
         parser.error("this installs into Applications; it runs on GitHub Actions only")
-    config = load_config()
+    config = signed_config()
     if options.action == "install":
         install_from(options.directory, config, DEFAULT_META)
         return
-    if options.tag != config.tag:
+    rehearsal = options.tag == "published-v0.3.7"
+    if not rehearsal and options.tag != config.tag:
         parser.error(f"this source is {config.tag}")
     read(os.environ["GITHUB_REPOSITORY"], config.tag,
          {config.dmg_name: options.dmg, config.zip_name: options.zip, config.appcast_name: options.appcast},

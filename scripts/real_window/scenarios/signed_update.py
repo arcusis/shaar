@@ -25,7 +25,8 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from browser import Browser, BrowserError
 from evidence import Evidence
-from release_feed import AppcastItem, load_config, parse_appcast
+from release_feed import AppcastItem, parse_appcast
+from signed_release import signed_config
 from releases import SignedArchive, archive_before_the_update, install_release
 from scenarios import update
 from scenarios.session import press
@@ -84,7 +85,7 @@ def update_with_an_unsaved_page(steps: UpdateSteps) -> None:
 
 def signed_archive(release: Path, directory: Path) -> SignedArchive:
     """A copy of the archive in the draft, and its signature in the appcast of the draft."""
-    config = load_config()
+    config = signed_config()
     archive = directory / config.zip_name
     archive.write_bytes((release / config.zip_name).read_bytes())
     item = parse_appcast((release / config.appcast_name).read_text(encoding="utf-8"))
@@ -99,7 +100,7 @@ def update_new_build(browser: Browser, evidence: Evidence, directory: Path, rele
 
 
 def update_old_version(browser: Browser, evidence: Evidence, directory: Path, release: Path) -> None:
-    config = load_config()
+    config = signed_config()
     archive, appcast = release / config.zip_name, (release / config.appcast_name).read_text(encoding="utf-8")
     item, old = parse_appcast(appcast), archive_before_the_update(directory)
     places = [directory / name for name in ("signed", "changed")]

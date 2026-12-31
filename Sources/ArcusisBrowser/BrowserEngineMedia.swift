@@ -49,6 +49,12 @@ extension BrowserEngine {
     }
   }
 
+  func setMediaDuckingMultiplier(_ multiplier: Double, for tabID: UUID) -> Bool {
+    if webKitTabs.page(tabID) != nil || nativeFileTabs.page(tabID) != nil { return false }
+    guard let identity = ownedLiveTab(tabID.uuidString)?.uuidString else { return false }
+    return runtime.setMediaDuckingMultiplier(multiplier, tabID: identity)
+  }
+
   private func setMuted(_ muted: Bool, page: WebKitPage) -> Bool {
     let id = page.tabID
     guard webKitTabs.canMute else { return false }

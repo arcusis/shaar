@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserCore
+  import ChromiumBridge
   import Darwin
   import Foundation
   import Testing
@@ -69,7 +71,9 @@
       }
     }
     func zermDictationEnd(connectionID: Int) throws { ducker.stop(connectionID: connectionID) }
-    func zermDictationDisconnect(connectionID: Int) { ducker.disconnect(connectionID: connectionID) }
+    func zermDictationDisconnect(connectionID: Int) {
+      ducker.disconnect(connectionID: connectionID)
+    }
   }
 
   @Suite("Zerm Audio Ducking (#4632)")
@@ -418,7 +422,7 @@
       let socketPath = dir.appending(path: "zerm-link.sock").path
 
       let musicTab = UUID()
-      let (engine, ducker, control) = await MainActor.run {
+      let (engine, ducker, host, control) = await MainActor.run {
         let engine = FakeAudioDuckingEngine()
         engine.setSnapshot(
           DuckableTabSnapshot(
@@ -429,8 +433,9 @@
         let control = ZermLinkControl(
           path: socketPath, verifier: ZermPeerVerifier(debugCheck: { _ in .allowed }))
         control.start(host: host, ducker: ducker)
-        return (engine, ducker, control)
+        return (engine, ducker, host, control)
       }
+      _ = host
       defer { Task { @MainActor in control.stop() } }
 
       let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -475,6 +480,211 @@
 
       #expect(await MainActor.run { !ducker.isDuckingActive })
       #expect(await MainActor.run { engine.currentMultipliers[musicTab] } == 1.0)
+    }
+
+    @Test @MainActor func nativeHostEngineRoutesExactMultipliersToChromiumBridge() async throws {
+      let runtime = DuckingBridgeProbeRuntime()
+      let regularTab = BrowserTab(url: try #require(URL(string: "https://music.example/")))
+      let regularProfile = BrowserProfile(name: "Test")
+      let regularSpace = BrowserSpace(
+        profileID: regularProfile.id, name: "Main", symbol: "globe", tint: .ocean,
+        tabs: [regularTab], selectedTabID: regularTab.id)
+      let regularStore = BrowserStore(
+        session: try BrowserSession(
+          profiles: [regularProfile], spaces: [regularSpace], selectedSpaceID: regularSpace.id))
+      let browserEngine = try BrowserEngine(
+        events: BrowserRuntimeEvents(runtime: runtime), windowID: "duck-win", store: regularStore,
+        presentsNativePanels: false)
+      defer {
+        browserEngine.suspensionTask?.cancel()
+        browserEngine.memoryPressureSource?.cancel()
+        browserEngine.memoryPressureSource = nil
+      }
+      regularStore.library.onLoad = nil
+      browserEngine.reconcile()
+      try await waitUntil { browserEngine.liveTabs.contains(regularTab.id) }
+
+      let privateTab = BrowserTab(url: try #require(URL(string: "https://private.example/")))
+      let privateProfile = BrowserProfile(name: "Private")
+      let privateSpace = BrowserSpace(
+        profileID: privateProfile.id, name: "Private", symbol: "eye.slash", tint: .ocean,
+        tabs: [privateTab], selectedTabID: privateTab.id)
+      let privateStore = BrowserStore(
+        session: try BrowserSession(
+          profiles: [privateProfile], spaces: [privateSpace], selectedSpaceID: privateSpace.id))
+      let privateSession = PrivatePageSession(
+        runtime: runtime, contextID: "priv-ctx", windowID: "priv-win",
+        firstTabID: privateTab.id, store: privateStore)
+      defer {
+        privateSession.suspensionTask?.cancel()
+        privateSession.memoryPressureSource?.cancel()
+        privateSession.memoryPressureSource = nil
+      }
+
+      regularStore.media.update(
+        regularTab.id,
+        state: MediaSessionState(playbackState: .playing, muted: false, silent: false))
+      privateStore.media.update(
+        privateTab.id,
+        state: MediaSessionState(playbackState: .playing, muted: false, silent: false))
+
+      let adapter = NativeBrowserHostAudioDuckingEngine(
+        regularEngines: { [browserEngine] },
+        privateSessions: { [privateSession] })
+
+      // Verify baseline 1.0 reaches the bridge directly for both regular and private tabs.
+      #expect(adapter.setMediaDuckingMultiplier(1.0, for: regularTab.id))
+      #expect(adapter.setMediaDuckingMultiplier(1.0, for: privateTab.id))
+      #expect(
+        runtime.duckingCalls == [
+          .init(tabID: regularTab.id.uuidString, multiplier: 1.0),
+          .init(tabID: privateTab.id.uuidString, multiplier: 1.0),
+        ])
+
+      // Verify ZermAudioDucker lowers both tabs to exact 0.10 and restores both to exact 1.0.
+      runtime.duckingCalls.removeAll()
+      let ducker = ZermAudioDucker(engine: adapter)
+      #expect(ducker.start(connectionID: 1))
+      let startMultipliers = Dictionary(
+        uniqueKeysWithValues: runtime.duckingCalls.map { ($0.tabID, $0.multiplier) })
+      #expect(
+        startMultipliers == [
+          regularTab.id.uuidString: 0.10,
+          privateTab.id.uuidString: 0.10,
+        ])
+
+      runtime.duckingCalls.removeAll()
+      ducker.stop(connectionID: 1)
+      let stopMultipliers = Dictionary(
+        uniqueKeysWithValues: runtime.duckingCalls.map { ($0.tabID, $0.multiplier) })
+      #expect(
+        stopMultipliers == [
+          regularTab.id.uuidString: 1.0,
+          privateTab.id.uuidString: 1.0,
+        ])
+    }
+
+    @Test @MainActor func nativeHostEngineRollsBackOnBridgeFailureAndRejectsAudioContext()
+      async throws
+    {
+      let runtime = DuckingBridgeProbeRuntime()
+      let mediaTab = BrowserTab(url: try #require(URL(string: "https://media.example/")))
+      let audioContextTab = BrowserTab(url: try #require(URL(string: "https://synth.example/")))
+      let profile = BrowserProfile(name: "Test")
+      let space = BrowserSpace(
+        profileID: profile.id, name: "Main", symbol: "globe", tint: .ocean,
+        tabs: [mediaTab, audioContextTab], selectedTabID: mediaTab.id)
+      let store = BrowserStore(
+        session: try BrowserSession(
+          profiles: [profile], spaces: [space], selectedSpaceID: space.id))
+      let browserEngine = try BrowserEngine(
+        events: BrowserRuntimeEvents(runtime: runtime), windowID: "duck-fail-win", store: store,
+        presentsNativePanels: false)
+      defer {
+        browserEngine.suspensionTask?.cancel()
+        browserEngine.memoryPressureSource?.cancel()
+        browserEngine.memoryPressureSource = nil
+      }
+      store.library.onLoad = nil
+      browserEngine.reconcile()
+      try await waitUntil {
+        browserEngine.liveTabs.contains(mediaTab.id)
+          && browserEngine.liveTabs.contains(audioContextTab.id)
+      }
+
+      let adapter = NativeBrowserHostAudioDuckingEngine(
+        regularEngines: { [browserEngine] },
+        privateSessions: { [] })
+      let ducker = ZermAudioDucker(engine: adapter)
+
+      // 1. Unknown tab returns false without hitting the bridge.
+      #expect(!adapter.setMediaDuckingMultiplier(0.10, for: UUID()))
+      #expect(runtime.duckingCalls.isEmpty)
+
+      // 2. Pure Web Audio `AudioContext` (audible without media session) stays unavailable for
+      // 0.3.8: never sent to bridge, and rolls back any lowered sibling tab to 1.0.
+      store.media.update(
+        mediaTab.id, state: MediaSessionState(playbackState: .playing, muted: false, silent: false))
+      browserEngine.sleepingTabs.noteSignal(audioContextTab.id, audible: true, capturing: false)
+      #expect(!ducker.start(connectionID: 1))
+      #expect(!ducker.isDuckingActive)
+      #expect(!runtime.duckingCalls.contains { $0.tabID == audioContextTab.id.uuidString })
+      let mediaCalls = runtime.duckingCalls.filter { $0.tabID == mediaTab.id.uuidString }
+      if !mediaCalls.isEmpty {
+        #expect(mediaCalls.map(\.multiplier) == [0.10, 1.0])
+      }
+
+      // 3. Bridge returning false on a media tab fails cleanly without activating ducking.
+      browserEngine.sleepingTabs.noteSignal(audioContextTab.id, audible: false, capturing: false)
+      runtime.duckingCalls.removeAll()
+      runtime.failTabIDs = [mediaTab.id.uuidString]
+      #expect(!ducker.start(connectionID: 2))
+      #expect(!ducker.isDuckingActive)
+      #expect(
+        runtime.duckingCalls == [
+          .init(tabID: mediaTab.id.uuidString, multiplier: 0.10)
+        ])
+    }
+  }
+
+  private final class DuckingBridgeProbeRuntime: ARCChromiumRuntime, @unchecked Sendable {
+    struct Call: Equatable {
+      let tabID: String
+      let multiplier: Double
+    }
+
+    nonisolated(unsafe) var tabOwners: [String: (windowID: String, profileID: String)] = [:]
+    nonisolated(unsafe) var duckingCalls: [Call] = []
+    nonisolated(unsafe) var failTabIDs: Set<String> = []
+
+    override func isWindowOpenID(_ windowID: String) -> Bool { true }
+
+    override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+      completion(nil)
+    }
+
+    override func openTabID(
+      _ tabID: String, profileID: String, windowID: String, url: String
+    ) throws {
+      tabOwners[tabID] = (windowID, profileID)
+    }
+
+    override func windowID(forTabID tabID: String) -> String? { tabOwners[tabID]?.windowID }
+
+    override func profileID(forTabID tabID: String) -> String? { tabOwners[tabID]?.profileID }
+
+    override func activateProfileID(_ profileID: String, windowID: String) {}
+
+    override func activateTabID(_ tabID: String) {}
+
+    override func extensions(forProfileID profileID: String) -> [[String: Any]] { [] }
+
+    override func placeTabIDs(
+      _ tabIDs: [String], pinnedIDs: [String], profileID: String, windowID: String
+    ) -> Bool {
+      true
+    }
+
+    override func refreshDownloads(forProfileID profileID: String) {}
+
+    override func setMediaDuckingMultiplier(_ multiplier: Double, tabID: String) -> Bool {
+      duckingCalls.append(Call(tabID: tabID, multiplier: multiplier))
+      return !failTabIDs.contains(tabID)
+    }
+  }
+
+  @MainActor
+  private func waitUntil(
+    timeout: Duration = .seconds(2),
+    condition: @MainActor () -> Bool
+  ) async throws {
+    let deadline = ContinuousClock.Instant.now + timeout
+    while !condition() {
+      if ContinuousClock.Instant.now >= deadline {
+        Issue.record("Timed out waiting for BrowserEngine liveTabs")
+        return
+      }
+      try await Task.sleep(for: .milliseconds(10))
     }
   }
 #endif

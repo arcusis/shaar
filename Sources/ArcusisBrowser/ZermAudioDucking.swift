@@ -329,7 +329,8 @@
         return
       }
       let now = ContinuousClock.Instant.now
-      let earliestExpiry = activeConnections.values
+      let earliestExpiry =
+        activeConnections.values
         .map { $0.advanced(by: failsafeTimeout) }
         .min() ?? now.advanced(by: failsafeTimeout)
       let delay = max(Duration.zero, now.duration(to: earliestExpiry))
@@ -364,32 +365,47 @@
 
   /// Live `AudioDuckingEngine` backed by `NativeBrowserHost` (regular, mini, and private windows).
   ///
-  /// Pre-Engine-82 stub: `setMediaDuckingMultiplier` returns `false` until Engine 82 lands
-  /// `ARCChromiumRuntime.setMediaDuckingMultiplier(_:tabID:)`, so any audible tab cleanly returns
-  /// `unavailable` and Zerm mutes system audio as today.
+  /// Routes `setMediaDuckingMultiplier` to Engine 82's
+  /// `ARCChromiumRuntime.setMediaDuckingMultiplier(_:tabID:)` for live Chromium tabs. WebKit,
+  /// native-file, closed, and pure Web Audio `AudioContext` tabs (filtered by `ZermAudioDucker`)
+  /// return `false` so Zerm falls back to system mute as `unavailable`.
   @MainActor
   final class NativeBrowserHostAudioDuckingEngine: AudioDuckingEngine {
-    private weak var host: NativeBrowserHost?
+    private let regularEngines: () -> [BrowserEngine]
+    private let privateSessions: () -> [PrivatePageSession]
 
-    init(host: NativeBrowserHost) {
-      self.host = host
+    convenience init(host: NativeBrowserHost) {
+      self.init(
+        regularEngines: { [weak host] in
+          guard let host else { return [] }
+          return host.contexts.values.map(\.engine) + host.miniWindows.values.map(\.engine)
+        },
+        privateSessions: { [weak host] in
+          guard let host else { return [] }
+          return host.privateWindowOwners.map(\.page)
+        })
+    }
+
+    init(
+      regularEngines: @escaping () -> [BrowserEngine],
+      privateSessions: @escaping () -> [PrivatePageSession]
+    ) {
+      self.regularEngines = regularEngines
+      self.privateSessions = privateSessions
     }
 
     func allLiveTabSnapshots() -> [DuckableTabSnapshot] {
-      guard let host else { return [] }
       var result: [DuckableTabSnapshot] = []
 
-      let regularEngines =
-        host.contexts.values.map(\.engine) + host.miniWindows.values.map(\.engine)
-      for engine in regularEngines where !engine.isClosed {
+      for engine in regularEngines() where !engine.isClosed {
         for tabID in engine.liveTabs {
           result.append(engine.duckableTabSnapshot(for: tabID))
         }
       }
 
-      for owner in host.privateWindowOwners where !owner.page.isClosed {
-        for tabID in owner.page.liveTabs {
-          result.append(owner.page.duckableTabSnapshot(for: tabID))
+      for session in privateSessions() where !session.isClosed {
+        for tabID in session.liveTabs {
+          result.append(session.duckableTabSnapshot(for: tabID))
         }
       }
 
@@ -397,11 +413,18 @@
     }
 
     func setMediaDuckingMultiplier(_ multiplier: Double, for tabID: UUID) -> Bool {
-      // TODO(Engine 82): wire to `runtime.setMediaDuckingMultiplier(multiplier, tabID: tabID.uuidString)`
-      // (backed by Chromium `SetEmbedderVolumeMultiplier`) across regular, mini, and private
-      // windows once Engine 82 lands in ChromiumBridge.h.
-      _ = multiplier
-      _ = tabID
+      for engine in regularEngines() where !engine.isClosed && engine.liveTabs.contains(tabID) {
+        if engine.setMediaDuckingMultiplier(multiplier, for: tabID) {
+          return true
+        }
+      }
+
+      for session in privateSessions() where !session.isClosed && session.liveTabs.contains(tabID) {
+        if session.setMediaDuckingMultiplier(multiplier, for: tabID) {
+          return true
+        }
+      }
+
       return false
     }
   }
@@ -428,6 +451,11 @@
         mediaSession: session,
         isUserMuted: session?.muted == true,
         mediaAccess: mediaAccess[tabID])
+    }
+
+    func setMediaDuckingMultiplier(_ multiplier: Double, for tabID: UUID) -> Bool {
+      guard !isClosed, liveTabs.contains(tabID) else { return false }
+      return runtime.setMediaDuckingMultiplier(multiplier, tabID: tabID.uuidString)
     }
   }
 #endif

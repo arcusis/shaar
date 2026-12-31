@@ -12,8 +12,15 @@ import Testing
 
 @Suite @MainActor
 struct WebShareConsentTests {
-  @Test func webShareSheetTitleIsVoiceOverHeading() {
-    #expect(WebShareSheetContent.headingTraits == .isHeader)
+  @Test func webShareSheetTitleIsVoiceOverHeading() throws {
+    let store = openedStore()
+    let share = try request(store)
+    let page = UnseenPage(
+      WebShareSheet(request: share, store: store),
+      size: NSSize(width: SharePanel.width, height: 360))
+    defer { page.close() }
+    let title = try #require(page.element("share-panel-title"))
+    #expect(title.text.contains("A page"))
   }
 
   private func openedStore() -> BrowserStore {
@@ -70,14 +77,14 @@ struct WebShareConsentTests {
     #expect(sheet.isConsent)
     #expect(sheet.tabID == share.tabID)
     #expect(sheet.matches(store.session))
-    _ = WebShareSheetContent(request: share, onCancel: {}, onShare: {}).body
+    _ = WebShareSheet(request: share, store: store).body
   }
 
   @Test func maximumLengthShareTextKeepsTheConsentSheetBounded() throws {
     let store = openedStore()
     let share = try request(store, title: "", text: String(repeating: "x", count: 4096), url: nil)
     let host = NSHostingView(
-      rootView: WebShareSheetContent(request: share, onCancel: {}, onShare: {}))
+      rootView: WebShareSheet(request: share, store: store))
     host.frame = NSRect(x: 0, y: 0, width: 488, height: 500)
     host.layoutSubtreeIfNeeded()
 

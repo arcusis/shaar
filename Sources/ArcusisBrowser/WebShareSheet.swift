@@ -8,23 +8,92 @@ import SwiftUI
 struct WebShareSheet: View {
   let request: WebShareRequest
   let store: BrowserStore
+  var pasteboard: NSPasteboard = .general
   @State private var anchor = WebShareAnchor()
 
+  private var model: SharePanelModel {
+    SharePanelModel(webShare: request, favicon: store.favicon(forPage: request.tabID))
+  }
+
   var body: some View {
-    WebShareSheetContent(
-      request: request,
-      onCancel: { store.resolveWebShare(request.id, outcome: .cancelled) },
-      onShare: { WebShareSheet.finish(request, store: store, anchor: anchor) }
+    let model = self.model
+    SharePanel(
+      model: model,
+      actions: SharePanelActions(
+        copyLink: {
+          Self.copy(request, model: model, store: store, pasteboard: pasteboard)
+        },
+        performTarget: { target in
+          Self.performTarget(target, request: request, model: model, store: store, anchor: anchor)
+        },
+        showMore: {
+          Self.finish(
+            request, store: store, anchor: anchor, items: model.sharingItems, subject: model.subject
+          )
+        },
+        close: {
+          store.resolveWebShare(request.id, outcome: .cancelled)
+        }
+      )
     )
-    .background {
-      WebShareAnchorView(anchor: anchor)
-    }
+    .background { WebShareAnchorView(anchor: anchor).allowsHitTesting(false) }
+    .background(Color(nsColor: .windowBackgroundColor))
     .onDisappear { anchor.cancel() }
+  }
+
+  @MainActor
+  static func copy(
+    _ request: WebShareRequest, model: SharePanelModel, store: BrowserStore,
+    pasteboard: NSPasteboard = .general
+  ) {
+    guard store.canPresentWebShare(request) else {
+      store.resolveWebShare(request.id, outcome: .cancelled)
+      return
+    }
+    let copied: Bool
+    if model.hasSharedURL {
+      copied = store.copyURL(model.rawURL, to: pasteboard)
+    } else {
+      pasteboard.clearContents()
+      copied = pasteboard.setString(model.copyText, forType: .string)
+    }
+    store.resolveWebShare(request.id, outcome: copied ? .shared : .cancelled)
+  }
+
+  @MainActor
+  static func performTarget(
+    _ target: ShareQuickTarget,
+    request: WebShareRequest,
+    model: SharePanelModel,
+    store: BrowserStore,
+    anchor: WebShareAnchor,
+    resolver: @MainActor (ShareQuickTarget, [Any]) -> NSSharingService? = SharePanel.resolveService
+  ) {
+    guard anchor.presentationGate.begin() else { return }
+    guard store.canPresentWebShare(request),
+      let service = resolver(target, model.sharingItems)
+    else {
+      anchor.presentationGate.finish()
+      store.resolveWebShare(request.id, outcome: .cancelled)
+      return
+    }
+    let runner = WebShareServiceRunner(service: service, subject: model.subject)
+    runner.outcome.onFinish = { [weak anchor] shared in
+      anchor?.serviceRunner = nil
+      anchor?.presentationGate.finish()
+      let outcome: WebShareOutcome = shared ? .shared : .cancelled
+      store.resolveWebShare(request.id, outcome: outcome)
+    }
+    anchor.serviceRunner = runner
+    runner.perform(withItems: model.sharingItems)
   }
 
   /// Shows the system picker only for a visible window. A hidden window cancels.
   @MainActor
-  static func finish(_ request: WebShareRequest, store: BrowserStore, anchor: WebShareAnchor) {
+  static func finish(
+    _ request: WebShareRequest, store: BrowserStore, anchor: WebShareAnchor,
+    items: [Any]? = nil, subject: String? = nil
+  ) {
     guard anchor.presentationGate.begin() else { return }
     guard store.canPresentWebShare(request) else {
       anchor.presentationGate.finish()
@@ -36,7 +105,7 @@ struct WebShareSheet: View {
       store.resolveWebShare(request.id, outcome: .cancelled)
       return
     }
-    let picker = WebShareSystemPicker(items: request.sharingItems)
+    let picker = WebShareSystemPicker(items: items ?? request.sharingItems, subject: subject)
     picker.outcome.onFinish = { shared in
       anchor.presentationGate.finish()
       let outcome: WebShareOutcome = shared ? .shared : .cancelled
@@ -47,72 +116,62 @@ struct WebShareSheet: View {
   }
 }
 
-struct WebShareSheetContent: View {
-  static let headingTraits: AccessibilityTraits = .isHeader
-  let request: WebShareRequest
-  let onCancel: () -> Void
-  let onShare: () -> Void
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text(PanelsL10n.string("Share"))
-        .font(.title2.weight(.semibold))
-        .accessibilityAddTraits(Self.headingTraits)
-      ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-          Text(request.originLabel)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
-            .environment(\.layoutDirection, .leftToRight)
-          if !request.title.isEmpty {
-            Text(request.title)
-              .font(.headline)
-              .textSelection(.enabled)
-          }
-          if !request.text.isEmpty {
-            Text(request.text)
-              .font(.body)
-              .textSelection(.enabled)
-          }
-          if let url = request.url {
-            Text(url.absoluteString)
-              .font(.callout)
-              .foregroundStyle(.secondary)
-              .textSelection(.enabled)
-              .lineLimit(2)
-              .environment(\.layoutDirection, .leftToRight)
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-      }
-      .frame(minHeight: 80, maxHeight: 220)
-      HStack {
-        Spacer()
-        Button(PanelsL10n.string("Cancel"), role: .cancel, action: onCancel)
-          .keyboardShortcut(.cancelAction)
-        Button(PanelsL10n.string("Share"), action: onShare)
-          .keyboardShortcut(.defaultAction)
-          .buttonStyle(.borderedProminent)
-      }
-    }
-    .padding(24)
-    .frame(width: 440)
-    .background(Color(nsColor: .windowBackgroundColor))
-  }
-}
-
 @MainActor
 final class WebShareAnchor {
   weak var view: NSView?
   var picker: WebShareSystemPicker?
+  var serviceRunner: WebShareServiceRunner?
   var openPanel: (() -> Void)?
   let presentationGate = WebSharePresentationGate()
 
   func cancel() {
     picker?.close()
     picker = nil
+    serviceRunner?.cancel()
+    serviceRunner = nil
     presentationGate.finish()
+  }
+}
+
+@MainActor
+final class WebShareServiceRunner: NSObject, @MainActor NSSharingServiceDelegate,
+  @MainActor NSCloudSharingServiceDelegate
+{
+  let service: NSSharingService
+  private let subject: String?
+  let outcome = WebShareOutcomeGate()
+
+  init(service: NSSharingService, subject: String? = nil) {
+    self.service = service
+    self.subject = subject
+    super.init()
+  }
+
+  func perform(withItems items: [Any]) {
+    if let subject { service.subject = subject }
+    service.delegate = self
+    service.perform(withItems: items)
+  }
+
+  func cancel() {
+    service.delegate = nil
+    outcome.finish(false)
+  }
+
+  func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
+    outcome.finish(true)
+  }
+
+  func sharingService(
+    _ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error
+  ) {
+    outcome.finish(false)
+  }
+
+  func sharingService(
+    _ sharingService: NSSharingService, didCompleteForItems items: [Any], error: Error?
+  ) {
+    outcome.finish(error == nil)
   }
 }
 

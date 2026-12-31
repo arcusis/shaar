@@ -171,7 +171,10 @@ struct HistoryTopRow: View {
     .background(isSearchFocused.wrappedValue ? colors.card : colors.control, in: Capsule())
     .overlay {
       if isSearchFocused.wrappedValue {
-        Capsule().inset(by: -1.25).stroke(colors.tint.opacity(0.6), lineWidth: 2.5)
+        Capsule()
+          .inset(by: -1.25)
+          .stroke(colors.tint.opacity(0.6), lineWidth: 2.5)
+          .allowsHitTesting(false)
       }
     }
   }

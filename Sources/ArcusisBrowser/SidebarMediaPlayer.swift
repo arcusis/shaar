@@ -93,7 +93,11 @@ struct SidebarMediaPlayer: View {
     .padding(.vertical, 6)
     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     .background(cardFill, in: RoundedRectangle(cornerRadius: 10))
-    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06)))
+    .overlay(
+      RoundedRectangle(cornerRadius: 10)
+        .strokeBorder(Color.primary.opacity(0.06))
+        .allowsHitTesting(false)
+    )
     .accessibilityElement(children: .contain)
     .accessibilityLabel(PanelsL10n.format("Now playing: %@", .string(title)))
     .accessibilityIdentifier("sidebar-media-player")

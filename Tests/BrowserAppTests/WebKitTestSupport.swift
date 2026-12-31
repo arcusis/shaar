@@ -294,44 +294,106 @@ extension WebKitTabFixture {
   ) async throws {
     let link = "<a href='\(address.absoluteString)' style='position:fixed;inset:0'>Link</a>"
     let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    // Allocate the backing window device (`defer: false`) so `windowNumber` is valid for
+    // synthetic NSEvents, while never ordering the window onto the screen.
     let window = NSWindow(
-      contentRect: frame, styleMask: .borderless, backing: .buffered, defer: true)
+      contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     page.view.frame = frame
     window.contentView = page.view
     window.layoutIfNeeded()
+    page.view.layoutSubtreeIfNeeded()
     clickWindow = window
-    try await show("<title>Links</title>\(link)", at: "https://player.example/links", in: page)
+    let linksURL = "https://player.example/links"
+    try await show("<title>Links</title>\(link)", at: linksURL, in: page)
+    let clickEvent = middle ? "auxclick" : "click"
     // The page has to be laid out before it can find the link under the pointer.
-    _ = try await page.view.callAsyncJavaScript(
-      """
-      \(script);
-      await new Promise(done => {
-        let tries = 0;
-        const ready = () => {
-          if (document.elementFromPoint(200, 150)?.closest('a') || ++tries >= 50) return done();
-          setTimeout(ready, 20);
-        };
-        setTimeout(ready, 100);
-      });
-      return document.body.offsetHeight
-      """,
-      contentWorld: .page)
+    let ready =
+      try await page.view.callAsyncJavaScript(
+        """
+        \(script);
+        window.__shaarLinkClicks = 0;
+        const link = document.querySelector('a');
+        if (link) {
+          link.addEventListener('\(clickEvent)', () => { window.__shaarLinkClicks += 1; });
+        }
+        const deadline = performance.now() + 15000;
+        while (performance.now() < deadline) {
+          if (document.elementFromPoint(200, 150)?.closest('a')) return true;
+          await new Promise(done => setTimeout(done, 20));
+        }
+        return Boolean(document.elementFromPoint(200, 150)?.closest('a'));
+        """,
+        contentWorld: .page) as? Bool
+    try #require(ready == true, "The link never became hit-testable at (200, 150)")
+    // Synchronize the UIProcess/WebContent compositing pipeline before dispatching mouse events.
+    let snapshotConfig = WKSnapshotConfiguration()
+    snapshotConfig.rect = frame
+    _ = try? await page.view.takeSnapshot(configuration: snapshotConfig)
+
+    let initialWebKitTabCount = engine.webKitTabs.ids.count
+    let initialChromiumTabCount = runtime.opened.count
     let point = NSPoint(x: 200, y: 150)
-    if middle {
-      page.view.otherMouseDown(with: try Self.middleButton(.otherMouseDown, at: point, flags))
-      page.view.otherMouseUp(with: try Self.middleButton(.otherMouseUp, at: point, flags))
-    } else {
-      for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-        let event = try #require(
-          NSEvent.mouseEvent(
-            with: type, location: point, modifierFlags: flags,
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-            context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-        type == .leftMouseDown
-          ? page.view.mouseDown(with: event) : page.view.mouseUp(with: event)
-      }
+    for attempt in 1...3 {
+      try await sendSyntheticClick(
+        in: page.view, windowNumber: window.windowNumber, at: point, flags: flags, middle: middle,
+        eventNumberBase: attempt * 2)
+      let delivered = await waitForClickReaction(
+        in: page, linksURL: linksURL, initialWebKitTabCount: initialWebKitTabCount,
+        initialChromiumTabCount: initialChromiumTabCount, timeout: .seconds(2))
+      if delivered { return }
     }
+  }
+
+  private func sendSyntheticClick(
+    in view: WKWebView, windowNumber: Int, at point: NSPoint,
+    flags: NSEvent.ModifierFlags, middle: Bool, eventNumberBase: Int
+  ) async throws {
+    if middle {
+      view.otherMouseDown(with: try Self.middleButton(.otherMouseDown, at: point, flags))
+      try await Task.sleep(for: .milliseconds(20))
+      view.otherMouseUp(with: try Self.middleButton(.otherMouseUp, at: point, flags))
+      return
+    }
+    let down = try #require(
+      NSEvent.mouseEvent(
+        with: .leftMouseDown, location: point, modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber,
+        context: nil, eventNumber: eventNumberBase, clickCount: 1, pressure: 1))
+    view.mouseDown(with: down)
+    try await Task.sleep(for: .milliseconds(20))
+    let up = try #require(
+      NSEvent.mouseEvent(
+        with: .leftMouseUp, location: point, modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber,
+        context: nil, eventNumber: eventNumberBase + 1, clickCount: 1, pressure: 1))
+    view.mouseUp(with: up)
+  }
+
+  /// Waits briefly for WebKit to acknowledge the synthetic click via DOM click delivery,
+  /// in-page navigation, or opening a new tab. Returns `false` only when zero reaction occurred.
+  private func waitForClickReaction(
+    in page: WebKitPage, linksURL: String, initialWebKitTabCount: Int,
+    initialChromiumTabCount: Int, timeout: Duration
+  ) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while ContinuousClock.now < deadline && !Task.isCancelled {
+      if engine.webKitTabs.ids.count != initialWebKitTabCount
+        || runtime.opened.count != initialChromiumTabCount
+        || page.view.url?.absoluteString != linksURL
+        || page.address.absoluteString != linksURL
+        || engine.pages[page.tabID]?.loading == true
+      {
+        return true
+      }
+      if let clicks = try? await page.view.evaluateJavaScript("window.__shaarLinkClicks || 0")
+        as? Int, clicks > 0
+      {
+        return true
+      }
+      try? await Task.sleep(for: .milliseconds(25))
+    }
+    return false
   }
 
   /// Only a system event knows its button. Without a window it counts from the top of the screen.

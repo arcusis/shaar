@@ -63,7 +63,11 @@
         throw ZermLinkServiceError.unavailable
       }
     }
-    func zermDictationPing(connectionID: Int) throws { ducker.ping(connectionID: connectionID) }
+    func zermDictationPing(connectionID: Int) throws {
+      guard ducker.ping(connectionID: connectionID) else {
+        throw ZermLinkServiceError.unavailable
+      }
+    }
     func zermDictationEnd(connectionID: Int) throws { ducker.stop(connectionID: connectionID) }
     func zermDictationDisconnect(connectionID: Int) { ducker.disconnect(connectionID: connectionID) }
   }
@@ -177,25 +181,39 @@
       }
     }
 
-    @Test @MainActor func engineAudibleAudioContextTabWithoutMediaSessionIsLowered() {
+    @Test @MainActor func pureAudioContextTabWithoutMediaSessionRollsBackAndReturnsUnavailable() {
       let engine = FakeAudioDuckingEngine()
+      let musicTab = UUID()
       let audioContextTab = UUID()
-      let snap = DuckableTabSnapshot.make(
+
+      engine.setSnapshot(
+        DuckableTabSnapshot(
+          tabID: musicTab, isPrivate: false, isAudible: true, hasMediaSessionPlayer: true,
+          isUserMuted: false, isCapturingCall: false))
+      let acSnap = DuckableTabSnapshot.make(
         tabID: audioContextTab,
         isPrivate: false,
         engineAudible: true,
         mediaSession: nil,
         isUserMuted: false,
         mediaAccess: nil)
-      #expect(snap.isAudible)
-      engine.setSnapshot(snap)
+      #expect(acSnap.isAudible)
+      #expect(!acSnap.hasMediaSessionPlayer)
+      engine.setSnapshot(acSnap)
 
       let ducker = ZermAudioDucker(engine: engine)
-      #expect(ducker.start(connectionID: 1))
-      #expect(engine.currentMultipliers[audioContextTab] == 0.10)
+      let host = DuckingTestHost(ducker: ducker)
+      let service = ZermLinkService(host: host)
 
-      ducker.stop(connectionID: 1)
-      #expect(engine.currentMultipliers[audioContextTab] == 1.0)
+      let response = service.handle(
+        ZermLinkRequest(id: .integer(1), op: "dictation_start"), connectionID: 1)
+      #expect(!response.ok)
+      #expect(response.error?.code == .unavailable)
+      #expect(!ducker.isDuckingActive)
+      if let mult = engine.currentMultipliers[musicTab] {
+        #expect(mult == 1.0)
+      }
+      #expect(engine.currentMultipliers[audioContextTab] == nil)
     }
 
     @Test @MainActor func preservesUserMutedTabsAndExplicitUserVolumeChangesOnly() {
@@ -234,7 +252,7 @@
       #expect(engine.currentMultipliers[preMutedTab] == nil)
     }
 
-    @Test @MainActor func lateDictationPingAfterEndIsStrictNoOp() {
+    @Test @MainActor func lateOrUnknownDictationPingReturnsUnavailableAndDoesNotReDuck() {
       let engine = FakeAudioDuckingEngine()
       let musicTab = UUID()
       engine.setSnapshot(
@@ -243,17 +261,62 @@
           isCapturingCall: false))
 
       let ducker = ZermAudioDucker(engine: engine)
+      let host = DuckingTestHost(ducker: ducker)
+      let service = ZermLinkService(host: host)
+
+      // Ping for unknown connection -> unavailable.
+      let unknownResp = service.handle(
+        ZermLinkRequest(id: .integer(1), op: "dictation_ping"), connectionID: 99)
+      #expect(!unknownResp.ok)
+      #expect(unknownResp.error?.code == .unavailable)
+
       #expect(ducker.start(connectionID: 1))
       ducker.stop(connectionID: 1)
       #expect(!ducker.isDuckingActive)
       #expect(engine.currentMultipliers[musicTab] == 1.0)
 
       let callsAfterStop = engine.multiplierCalls.count
-      // Late dictation_ping arrives after dictation_end -> MUST NOT re-lower or activate ducking.
-      ducker.ping(connectionID: 1)
+      // Late dictation_ping after dictation_end -> unavailable, does NOT re-lower tabs.
+      let lateResp = service.handle(
+        ZermLinkRequest(id: .integer(2), op: "dictation_ping"), connectionID: 1)
+      #expect(!lateResp.ok)
+      #expect(lateResp.error?.code == .unavailable)
       #expect(!ducker.isDuckingActive)
       #expect(engine.currentMultipliers[musicTab] == 1.0)
       #expect(engine.multiplierCalls.count == callsAfterStop)
+    }
+
+    @Test @MainActor func pingRollsBackAndReturnsUnavailableWhenMidDictationTabCannotBeLowered() {
+      let engine = FakeAudioDuckingEngine()
+      let musicTab = UUID()
+      let audioContextTab = UUID()
+
+      engine.setSnapshot(
+        DuckableTabSnapshot(
+          tabID: musicTab, isPrivate: false, isAudible: true, hasMediaSessionPlayer: true,
+          isUserMuted: false, isCapturingCall: false))
+
+      let ducker = ZermAudioDucker(engine: engine)
+      let host = DuckingTestHost(ducker: ducker)
+      let service = ZermLinkService(host: host)
+
+      let startResp = service.handle(
+        ZermLinkRequest(id: .integer(1), op: "dictation_start"), connectionID: 1)
+      #expect(startResp.ok)
+      #expect(engine.currentMultipliers[musicTab] == 0.10)
+
+      // A pure AudioContext tab starts playing mid-dictation -> ping rolls back & returns unavailable.
+      engine.setSnapshot(
+        DuckableTabSnapshot.make(
+          tabID: audioContextTab, isPrivate: false, engineAudible: true, mediaSession: nil,
+          isUserMuted: false, mediaAccess: nil))
+
+      let pingResp = service.handle(
+        ZermLinkRequest(id: .integer(2), op: "dictation_ping"), connectionID: 1)
+      #expect(!pingResp.ok)
+      #expect(pingResp.error?.code == .unavailable)
+      #expect(!ducker.isDuckingActive)
+      #expect(engine.currentMultipliers[musicTab] == 1.0)
     }
 
     @Test @MainActor func protectsActiveCameraAndMicrophoneCalls() {

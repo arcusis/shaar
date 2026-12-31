@@ -16,9 +16,28 @@
     /// True when the engine reports the tab is audible (including Web Audio `AudioContext`)
     /// or its media session is actively playing unmuted.
     let isAudible: Bool
+    /// True when the tab has an active media session player that `SetEmbedderVolumeMultiplier`
+    /// can lower. False for pure Web Audio `AudioContext` tabs without a media session player.
+    let hasMediaSessionPlayer: Bool
     let isUserMuted: Bool
     /// True when the tab is using the camera or microphone (e.g. an active voice/video call).
     let isCapturingCall: Bool
+
+    init(
+      tabID: UUID,
+      isPrivate: Bool,
+      isAudible: Bool,
+      hasMediaSessionPlayer: Bool = true,
+      isUserMuted: Bool,
+      isCapturingCall: Bool
+    ) {
+      self.tabID = tabID
+      self.isPrivate = isPrivate
+      self.isAudible = isAudible
+      self.hasMediaSessionPlayer = hasMediaSessionPlayer
+      self.isUserMuted = isUserMuted
+      self.isCapturingCall = isCapturingCall
+    }
 
     var isEligibleForDucking: Bool {
       isAudible && !isUserMuted && !isCapturingCall
@@ -33,12 +52,14 @@
       isUserMuted: Bool,
       mediaAccess: MediaAccessState?
     ) -> DuckableTabSnapshot {
-      let isAudible = engineAudible || (mediaSession?.isPlayingUnmuted == true)
+      let hasMediaPlayer = mediaSession?.isPlayingUnmuted == true
+      let isAudible = engineAudible || hasMediaPlayer
       let isCapturingCall = (mediaAccess?.camera == true) || (mediaAccess?.microphone == true)
       return DuckableTabSnapshot(
         tabID: tabID,
         isPrivate: isPrivate,
         isAudible: isAudible,
+        hasMediaSessionPlayer: hasMediaPlayer,
         isUserMuted: isUserMuted,
         isCapturingCall: isCapturingCall)
     }
@@ -49,6 +70,7 @@
         tabID: tabID,
         isPrivate: isPrivate || other.isPrivate,
         isAudible: isAudible || other.isAudible,
+        hasMediaSessionPlayer: hasMediaSessionPlayer || other.hasMediaSessionPlayer,
         isUserMuted: isUserMuted || other.isUserMuted,
         isCapturingCall: isCapturingCall || other.isCapturingCall)
     }
@@ -132,45 +154,37 @@
     @discardableResult
     func start(connectionID: Int) -> Bool {
       let wasAlreadyActive = !activeConnections.isEmpty
-      let snapshots = deduplicatedSnapshots()
-      var newlyLowered: [UUID] = []
-
-      for snapshot in snapshots.values {
-        guard !userOverriddenTabs.contains(snapshot.tabID) else { continue }
-        guard snapshot.isEligibleForDucking else { continue }
-        if currentlyDuckedTabs.contains(snapshot.tabID) { continue }
-
-        if engine.setMediaDuckingMultiplier(duckGain, for: snapshot.tabID) {
-          currentlyDuckedTabs.insert(snapshot.tabID)
-          loweredTabsThisSession.insert(snapshot.tabID)
-          newlyLowered.append(snapshot.tabID)
-        } else {
-          // Roll back any tabs lowered in this call; if no other connection was active,
-          // restore everything and refuse ducking so Zerm falls back to system mute.
-          for tabID in newlyLowered {
-            _ = engine.setMediaDuckingMultiplier(1.0, for: tabID)
-            currentlyDuckedTabs.remove(tabID)
-            loweredTabsThisSession.remove(tabID)
-          }
-          if !wasAlreadyActive {
-            restoreAll()
-          }
-          return false
-        }
+      guard tryDuckAllEligibleTabs(rollbackAllOnFailure: !wasAlreadyActive) else {
+        return false
       }
-
       activeConnections[connectionID] = .now
       rescheduleFailsafeTimer()
       return true
     }
 
     /// Refreshes the failsafe timer for an ALREADY-ACTIVE dictation connection.
-    /// A late `dictation_ping` after `dictation_end` is a no-op and never re-lowers tabs.
-    func ping(connectionID: Int) {
-      guard activeConnections[connectionID] != nil else { return }
+    /// Returns `false` (`unavailable`) for an unknown/inactive connection (e.g. a late ping
+    /// after `dictation_end`) OR if a newly audible tab cannot be lowered (in which case any
+    /// lowered tabs are rolled back so Zerm falls back to system mute).
+    @discardableResult
+    func ping(connectionID: Int) -> Bool {
+      guard activeConnections[connectionID] != nil else { return false }
+      let snapshots = deduplicatedSnapshots()
+      for snapshot in snapshots.values where currentlyDuckedTabs.contains(snapshot.tabID) {
+        noteTabAudioStateChanged(snapshot)
+      }
+      guard tryDuckAllEligibleTabs(rollbackAllOnFailure: false) else {
+        activeConnections.removeValue(forKey: connectionID)
+        if activeConnections.isEmpty {
+          restoreAll()
+        } else {
+          rescheduleFailsafeTimer()
+        }
+        return false
+      }
       activeConnections[connectionID] = .now
-      sweepAndDuckEligibleTabs()
       rescheduleFailsafeTimer()
+      return true
     }
 
     func stop(connectionID: Int) {
@@ -219,7 +233,9 @@
         return
       }
 
-      guard !userOverriddenTabs.contains(tabID), snapshot.isEligibleForDucking else { return }
+      guard !userOverriddenTabs.contains(tabID), snapshot.isEligibleForDucking,
+        snapshot.hasMediaSessionPlayer
+      else { return }
       if engine.setMediaDuckingMultiplier(duckGain, for: tabID) {
         currentlyDuckedTabs.insert(tabID)
         loweredTabsThisSession.insert(tabID)
@@ -258,11 +274,36 @@
         uniquingKeysWith: { first, second in first.merged(with: second) })
     }
 
-    private func sweepAndDuckEligibleTabs() {
+    private func tryDuckAllEligibleTabs(rollbackAllOnFailure: Bool) -> Bool {
       let snapshots = deduplicatedSnapshots()
+      var newlyLowered: [UUID] = []
+
       for snapshot in snapshots.values {
-        noteTabAudioStateChanged(snapshot)
+        guard !userOverriddenTabs.contains(snapshot.tabID) else { continue }
+        guard snapshot.isEligibleForDucking else { continue }
+        if currentlyDuckedTabs.contains(snapshot.tabID) { continue }
+
+        // Pure Web Audio `AudioContext` without a media session player cannot be lowered.
+        let lowered =
+          snapshot.hasMediaSessionPlayer
+          && engine.setMediaDuckingMultiplier(duckGain, for: snapshot.tabID)
+        if lowered {
+          currentlyDuckedTabs.insert(snapshot.tabID)
+          loweredTabsThisSession.insert(snapshot.tabID)
+          newlyLowered.append(snapshot.tabID)
+        } else {
+          for tabID in newlyLowered {
+            _ = engine.setMediaDuckingMultiplier(1.0, for: tabID)
+            currentlyDuckedTabs.remove(tabID)
+            loweredTabsThisSession.remove(tabID)
+          }
+          if rollbackAllOnFailure {
+            restoreAll()
+          }
+          return false
+        }
       }
+      return true
     }
 
     private func restoreAll() {

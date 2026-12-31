@@ -91,6 +91,45 @@ concurrency:
   group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}
 
 jobs:
+  network-start:
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.draft_tag && inputs.reason == 'network start trace' && inputs.runner == 'xcode-27' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, upgrade, release, previous]
+        repeat: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          mode: engine-probe
+      - name: Install the selected app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ matrix.mode == 'release' && 'baseline' || 'candidate' }}
+          RUN_ID: ${{ matrix.mode == 'previous' && '52631568841' || '53034530304' }}
+        run: python3 scripts/real_window/install_build.py --build "$BUILD" --run "$RUN_ID"
+      - name: Measure startup
+        env:
+          MODE: ${{ matrix.mode }}
+          UPDATE_FROM: v0.3.7
+        run: |
+          sw_vers
+          python3 scripts/real_window/network_start.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: network-start-${{ matrix.mode }}-${{ matrix.repeat }}
+          path: build/network-start.csv
+          if-no-files-found: error
+          retention-days: 3
   select:
     name: Scenario matrix
     if: ${{ !inputs.draft_tag }}
@@ -126,6 +165,7 @@ jobs:
           --release "$RELEASE"
           --candidate-run "$CANDIDATE_RUN"
   test:
+    if: ${{ inputs.reason != 'network start trace' }}
     name: Real window (${{ matrix.build }} / ${{ matrix.shard.name }})
     needs: select
     runs-on: ${{ needs.select.outputs.runner }}
@@ -177,7 +217,7 @@ jobs:
   verify:
     name: Results gate
     needs: [select, test]
-    if: ${{ !cancelled() && needs.select.result == 'success' }}
+    if: ${{ !cancelled() && needs.select.result == 'success' && inputs.reason != 'network start trace' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

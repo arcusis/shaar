@@ -262,6 +262,12 @@ static NSDictionary *MediaPosition(id sample) {
 }
 
 static NSString *CallActionName(id command) {
+#if SHAAR_ENGINE_ABI_MINOR < 37
+  // Decode newer state with older headers. Older builds never send these commands.
+  constexpr int SHAAR_MEDIA_TOGGLE_MICROPHONE = 15;
+  constexpr int SHAAR_MEDIA_TOGGLE_CAMERA = 16;
+  constexpr int SHAAR_MEDIA_HANG_UP = 17;
+#endif
   if (!MediaNumber(command, SHAAR_MEDIA_HANG_UP) ||
       [command doubleValue] != [command intValue]) return nil;
   switch ([command intValue]) {

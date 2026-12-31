@@ -100,7 +100,7 @@ final class PictureInPictureControls {
   /// Attaches to the tab's window once Chromium shows it; Chromium reports the window as it
   /// opens it.
   func attach(
-    tabID: UUID, finding find: @escaping () -> NSWindow?,
+    tabID: UUID, siteURL: URL? = nil, finding find: @escaping () -> NSWindow?,
     video: @escaping () -> PictureInPictureVideo?
   ) {
     detach()
@@ -110,6 +110,7 @@ final class PictureInPictureControls {
         guard !Task.isCancelled else { return }
         if let window = find() {
           self?.attach(to: window, tabID: tabID, video: video())
+          self?.view.setBackToTabSite(siteURL)
           return
         }
         try? await Task.sleep(for: .milliseconds(100))
@@ -154,6 +155,7 @@ final class PictureInPictureControls {
     untuckedFrame = nil
     gesture = nil
     enlargement = nil
+    view.setBackToTabSite(nil)
     view.resetInteraction()
     view.presentation = .init()
   }

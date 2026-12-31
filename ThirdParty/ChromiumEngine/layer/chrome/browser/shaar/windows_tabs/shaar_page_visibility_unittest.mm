@@ -29,14 +29,6 @@
 #include "third_party/blink/public/mojom/page/page.mojom.h"
 #include "url/gurl.h"
 
-@interface ShaarDeferringVisibilityProbeWindow : ShaarVisibilityProbeWindow
-@property(nonatomic) BOOL shaarDeferVisibilityUpdates;
-@end
-
-@implementation ShaarDeferringVisibilityProbeWindow
-@synthesize shaarDeferVisibilityUpdates = _shaarDeferVisibilityUpdates;
-@end
-
 namespace shaar::windows_tabs {
 namespace {
 
@@ -689,40 +681,6 @@ TEST_P(PageVisibilityTest, DockedDeveloperToolsFollowTheWindowUntilUndocked) {
       [ShaarVisibilityProbeWindow probeWindow];
   [undocked.contentView addSubview:ViewOf(tools.get())];
   EXPECT_EQ(tools->GetVisibility(), Visibility::VISIBLE);
-}
-
-TEST_P(PageVisibilityTest, DeferVisibilityUpdatesSkipsRefreshDuringOrderOut) {
-  ShaarDeferringVisibilityProbeWindow* probe =
-      [[ShaarDeferringVisibilityProbeWindow alloc]
-          initWithContentRect:kFrame
-                    styleMask:NSWindowStyleMaskTitled
-                      backing:NSBackingStoreBuffered
-                        defer:YES];
-  probe.releasedWhenClosed = NO;
-  PageViewHost host(kFrame, probe);
-  ShowOnScreen(host, probe, web_contents());
-  ASSERT_EQ(visibility(), Visibility::VISIBLE);
-
-  Changes changes(web_contents());
-  probe.shaarDeferVisibilityUpdates = YES;
-  [probe probeOrderOut];
-  [NSNotificationCenter.defaultCenter
-      postNotificationName:NSWindowDidResignKeyNotification
-                    object:probe];
-  [NSNotificationCenter.defaultCenter
-      postNotificationName:NSWindowDidResignMainNotification
-                    object:probe];
-  [NSNotificationCenter.defaultCenter
-      postNotificationName:NSWindowDidChangeOcclusionStateNotification
-                    object:probe];
-  EXPECT_THAT(changes.seen, IsEmpty());
-  EXPECT_EQ(visibility(), Visibility::VISIBLE);
-
-  probe.shaarDeferVisibilityUpdates = NO;
-  [NSNotificationCenter.defaultCenter
-      postNotificationName:kPageHostWindowOrderedNotification
-                    object:probe];
-  EXPECT_EQ(visibility(), Visibility::HIDDEN);
 }
 
 }  // namespace

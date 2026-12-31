@@ -14,11 +14,6 @@
 #include "content/public/browser/web_contents.h"
 #include "url/gurl.h"
 
-@protocol ShaarVisibilityDeferringWindow <NSObject>
-@optional
-@property(nonatomic) BOOL shaarDeferVisibilityUpdates;
-@end
-
 namespace shaar::windows_tabs {
 
 NSNotificationName const kPageHostWindowOrderedNotification =
@@ -40,12 +35,6 @@ std::unordered_set<PageVisibility*>& Pages() {
 bool IsChromeWebStoreOrigin(const GURL& url) {
   return url.SchemeIs("https") && url.host() == "chromewebstore.google.com" &&
          url.EffectiveIntPort() == 443;
-}
-
-bool IsDeferringVisibilityUpdates(NSWindow* window) {
-  return [window respondsToSelector:@selector(shaarDeferVisibilityUpdates)] &&
-         [static_cast<id<ShaarVisibilityDeferringWindow>>(window)
-             shaarDeferVisibilityUpdates];
 }
 
 bool ReportedVisible(NSWindow* window) {
@@ -173,16 +162,12 @@ void WindowVisibility::ExpectToBeShown() {
 }
 
 void WindowVisibility::Refresh() {
-  if (IsDeferringVisibilityUpdates(window_))
-    return;
   ReadWindow();
   UpdateCovers(nil);
   PageVisibility::UpdatePages();
 }
 
 void WindowVisibility::OnWindowChanged() {
-  if (IsDeferringVisibilityUpdates(window_))
-    return;
   ReadWindow();
   UpdateCovers(window_);
   PageVisibility::UpdatePages();

@@ -13,9 +13,6 @@
 #include "chrome/browser/media/prefs/pref_names.h"
 #include "chrome/browser/shaar/media/shaar_media_device_choice.h"
 #include "components/prefs/testing_pref_service.h"
-#include "content/public/browser/media_session.h"
-#include "content/public/browser/web_contents.h"
-#include "content/public/test/test_renderer_host.h"
 #include "services/media_session/public/mojom/media_session.mojom.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
@@ -213,65 +210,4 @@ TEST_F(ShaarMediaDeviceChoiceTest, IgnoresDevicesChromiumDoesNotEnumerate) {
     EXPECT_EQ(Granted(prefs_, cameras_, {"cam-0", "cam-1"}, true), "cam-0");
   }
   EXPECT_FALSE(prefs_.HasPrefPath(kVideoInputUserPreferenceRanking));
-}
-
-class ShaarMediaTrackerTest : public content::RenderViewHostTestHarness {};
-
-TEST_F(ShaarMediaTrackerTest, EmptyTabDoesNotCreateASession) {
-  ASSERT_FALSE(content::MediaSession::GetIfExists(web_contents()));
-  auto tracker = shaar::media::CreateMediaTracker(
-      nullptr, web_contents(), "profile", "session", "window", "tab");
-  EXPECT_FALSE(content::MediaSession::GetIfExists(web_contents()));
-}
-
-TEST_F(ShaarMediaTrackerTest, ObservesLateSessionWithoutPlayback) {
-  auto tracker = shaar::media::CreateMediaTracker(
-      nullptr, web_contents(), "profile", "session", "window", "tab");
-  EXPECT_FALSE(shaar::media::ObservesSessionForTesting(tracker.get()));
-  // Registering the first call action creates a session without a player.
-  ASSERT_TRUE(content::MediaSession::Get(web_contents()));
-  EXPECT_TRUE(shaar::media::ObservesSessionForTesting(tracker.get()));
-  auto replacement = CreateTestWebContents();
-  shaar::media::RetargetMediaTracker(tracker.get(), replacement.get());
-  EXPECT_FALSE(shaar::media::ObservesSessionForTesting(tracker.get()));
-}
-
-TEST_F(ShaarMediaTrackerTest, RejectsUnregisteredCallActions) {
-  auto* session = content::MediaSession::Get(web_contents());
-  using Action = media_session::mojom::MediaSessionAction;
-  for (auto action : {Action::kToggleMicrophone, Action::kToggleCamera,
-                      Action::kHangUp}) {
-    EXPECT_FALSE(shaar::media::PerformCallAction(session, action));
-  }
-}
-
-TEST(ShaarMediaTest, FloatingVideoCommandsRequireTheirOwnArguments) {
-  using Action = media_session::mojom::MediaSessionAction;
-  for (const auto& [command, expected] : {
-           std::pair{SHAAR_MEDIA_TOGGLE_MICROPHONE, Action::kToggleMicrophone},
-           std::pair{SHAAR_MEDIA_TOGGLE_CAMERA, Action::kToggleCamera},
-           std::pair{SHAAR_MEDIA_HANG_UP, Action::kHangUp}}) {
-    Action actual;
-    ASSERT_TRUE(shaar::media::MapSessionAction(command, &actual));
-    EXPECT_EQ(actual, expected);
-    EXPECT_TRUE(shaar::media::IsValidControl(command, 0, false));
-    EXPECT_FALSE(shaar::media::IsValidControl(command, 0, true));
-  }
-  constexpr auto seek = SHAAR_MEDIA_PIP_SEEK_TO;
-  EXPECT_TRUE(shaar::media::IsValidControl(seek, 0, true));
-  EXPECT_FALSE(shaar::media::IsValidControl(seek, 0, false));
-  EXPECT_FALSE(shaar::media::IsValidControl(seek, -1, true));
-  EXPECT_FALSE(shaar::media::IsValidControl(seek, std::nan(""), true));
-  const auto script = shaar::media::ElementActionScriptForTesting(seek, 5);
-  EXPECT_NE(script.find(u"command===18) && !pip"), std::u16string::npos);
-}
-
-TEST(ShaarMediaTest, ValidatesPositionBeforePublishing) {
-  using shaar::media::ValidPosition;
-  EXPECT_TRUE(ValidPosition(20, 30, 1.5, 10));
-  EXPECT_TRUE(ValidPosition(20, std::nullopt, 0, 0));
-  EXPECT_FALSE(ValidPosition(31, 30, 1, 10));
-  EXPECT_FALSE(ValidPosition(-1, 30, 1, 10));
-  EXPECT_FALSE(ValidPosition(20, 30, std::nan(""), 10));
-  EXPECT_FALSE(ValidPosition(20, 30, 1, -1));
 }

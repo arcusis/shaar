@@ -13,10 +13,28 @@
 <script src="/report.js"></script>
 <script>
   const clip = document.querySelector('video');
+  if (pageName === 'live') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = canvas.getContext('2d');
+    setInterval(() => {
+      ctx.fillStyle = '#18596e';
+      ctx.fillRect(0, 0, 640, 360);
+      ctx.fillStyle = 'white';
+      ctx.font = '32px system-ui';
+      ctx.fillText('Live ' + Math.floor(performance.now() / 1000), 240, 160);
+    }, 80);
+    clip.srcObject = canvas.captureStream(12);
+  }
   clip.onclick = () => clip.play();
   document.getElementById('float').onclick = () => clip.requestPictureInPicture();
   // Register after load, before any playback. No capture device is opened.
   addEventListener('load', () => {
+    if (pageName === 'live') {
+      report('registered', {actions: []});
+      return;
+    }
     const session = navigator.mediaSession;
     const call = pageName === 'call';
     const actions = call ? ['togglemicrophone', 'togglecamera', 'hangup'] : ['previoustrack', 'nexttrack'];

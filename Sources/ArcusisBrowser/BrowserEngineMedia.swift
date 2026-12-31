@@ -269,7 +269,7 @@ extension BrowserEngine {
       store?.presentFloatingVideo(video, for: id) { [weak self] in
         guard let self, autoPictureInPicture.openPages.contains(id) else { return }
         pictureInPictureControls.attach(
-          tabID: id,
+          tabID: id, siteURL: store?.session.page(forTabID: id)?.tab.url,
           finding: { [weak self] in self?.runtime.pictureInPictureVideoWindow(forTabID: identity) },
           video: { [weak self] in self?.store?.media.sessions[id]?.pictureInPicture })
       }

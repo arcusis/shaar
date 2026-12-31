@@ -54,7 +54,6 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
-#include "mojo/public/cpp/bindings/receiver.h"
 #include "services/media_session/public/mojom/media_session.mojom.h"
 #include "third_party/blink/public/mojom/frame/user_activation_notification_type.mojom.h"
 #include "url/gurl.h"
@@ -71,7 +70,6 @@ struct ElementSample {
   content::WeakDocumentPtr owner;
   int element_id;
   bool video_only;
-  base::TimeTicks sampled_at = base::TimeTicks::Now();
 };
 
 using ElementStateMap = std::unordered_map<content::WebContents*, ElementSample>;
@@ -129,42 +127,13 @@ shaar_bytes Bytes(const std::string& value) {
   return {value.data(), value.size()};
 }
 
-base::Value PositionValue(double position, std::optional<double> duration,
-                          double rate, double age_ms) {
-  if (!shaar::media::ValidPosition(position, duration, rate, age_ms))
-    return base::Value();
-  base::DictValue value;
-  value.Set("position", position);
-  value.Set("duration", duration ? base::Value(*duration) : base::Value());
-  value.Set("rate", rate);
-  value.Set("ageMs", age_ms);
-  return base::Value(std::move(value));
-}
-
-base::Value VideoPosition(const ElementSample* sample) {
-  if (!sample)
-    return base::Value();
-  const auto* clock = sample->state.FindDict("position");
-  if (!clock)
-    return base::Value();
-  const double age = (base::TimeTicks::Now() - sample->sampled_at).InMillisecondsF();
-  return PositionValue(clock->FindDouble("position").value_or(-1),
-                       clock->FindDouble("duration"),
-                       clock->FindDouble("rate").value_or(-1),
-                       age + clock->FindDouble("ageMs").value_or(0));
-}
-
 base::DictValue OverlayElementState(content::WebContents* contents,
                                     base::DictValue state) {
   const ElementSample* sample = SelectedElement(contents);
   if (sample) {
-    for (auto item : sample->state) {
-      if (item.first != "position")
-        state.Set(item.first, item.second.Clone());
-    }
+    for (auto item : sample->state)
+      state.Set(item.first, item.second.Clone());
   }
-  if (contents->HasPictureInPictureVideo())
-    state.Set("position", VideoPosition(sample));
   shaar::media::ApplyPictureInPictureState(
       state, contents->HasPictureInPictureVideo());
   if (!sample)
@@ -280,9 +249,6 @@ std::optional<uint32_t> AbiAction(
     media_session::mojom::MediaSessionAction action) {
   using media_session::mojom::MediaSessionAction;
   switch (action) {
-    case MediaSessionAction::kToggleMicrophone: return SHAAR_MEDIA_TOGGLE_MICROPHONE;
-    case MediaSessionAction::kToggleCamera: return SHAAR_MEDIA_TOGGLE_CAMERA;
-    case MediaSessionAction::kHangUp: return SHAAR_MEDIA_HANG_UP;
     case MediaSessionAction::kPlay: return SHAAR_MEDIA_PLAY;
     case MediaSessionAction::kPause: return SHAAR_MEDIA_PAUSE;
     case MediaSessionAction::kPreviousTrack: return SHAAR_MEDIA_PREVIOUS_TRACK;
@@ -300,9 +266,6 @@ base::DictValue EmptyStateFor(content::WebContents* contents) {
   base::DictValue state;
   state.Set("schemaVersion", 1);
   state.Set("playbackState", "none");
-  state.Set("position", base::Value());
-  state.Set("microphone", base::Value());
-  state.Set("camera", base::Value());
   state.Set("title", "");
   state.Set("artist", "");
   state.Set("album", "");
@@ -327,40 +290,13 @@ base::DictValue StateFor(content::WebContents* contents) {
     return OverlayElementState(contents, std::move(state));
 
   const auto info = session->GetMediaSessionInfoSync();
-  const bool inactive = info &&
-      info->state == media_session::mojom::MediaSessionInfo::SessionState::kInactive &&
-      info->playback_state == media_session::mojom::MediaPlaybackState::kPaused;
-  const auto actions = session->GetMediaSessionActionsSync();
-  using Action = media_session::mojom::MediaSessionAction;
-  const bool call = std::any_of(actions.begin(), actions.end(), [](Action action) {
-    return action == Action::kToggleMicrophone || action == Action::kToggleCamera ||
-           action == Action::kHangUp;
-  });
-  if (const auto position = session->GetMediaSessionPosition()) {
-    const auto updated = position->last_updated_time();
-    std::optional<double> duration;
-    if (!position->duration().is_max())
-      duration = position->duration().InSecondsF();
-    state.Set("position", PositionValue(
-        position->GetPositionAtTime(updated).InSecondsF(), duration,
-        position->playback_rate(),
-        (base::TimeTicks::Now() - updated).InMillisecondsF()));
-  }
   if (info) {
-    using media_session::mojom::MicrophoneState;
-    using media_session::mojom::CameraState;
-    if (info->microphone_state == MicrophoneState::kMuted)
-      state.Set("microphone", "muted");
-    if (info->microphone_state == MicrophoneState::kUnmuted)
-      state.Set("microphone", "on");
-    if (info->camera_state == CameraState::kTurnedOn)
-      state.Set("camera", "on");
-    if (info->camera_state == CameraState::kTurnedOff)
-      state.Set("camera", "off");
     // A silent canvas stream may never acquire system audio focus. Its
     // document can still publish metadata and transport handlers.
-    if (inactive && !call && !contents->HasPictureInPictureVideo() &&
-        !SelectedElement(contents)) {
+    if (info->state ==
+            media_session::mojom::MediaSessionInfo::SessionState::kInactive &&
+        info->playback_state == media_session::mojom::MediaPlaybackState::kPaused &&
+        !contents->HasPictureInPictureVideo() && !SelectedElement(contents)) {
       return state;
     }
     state.Set("playbackState", PlaybackStateName(info->playback_state));
@@ -377,6 +313,7 @@ base::DictValue StateFor(content::WebContents* contents) {
   state.Set("title", base::UTF16ToUTF8(metadata.title));
   state.Set("artist", base::UTF16ToUTF8(metadata.artist));
   state.Set("album", base::UTF16ToUTF8(metadata.album));
+  const auto actions = session->GetMediaSessionActionsSync();
   base::ListValue supported_actions;
   for (auto action : actions) {
     if (const auto abi_action = AbiAction(action))
@@ -622,7 +559,7 @@ std::u16string ElementActionScript(int command, double value,
     const pip=document.pictureInPictureElement;
     if(command===13) return pip ? observe(document.exitPictureInPicture()) : 0;
     if(command===12 && (pip || !document.pictureInPictureEnabled)) return 0;
-    if((command===9 || command===10 || command===11 || command===18) && !pip) return 0;
+    if((command===9 || command===10 || command===11) && !pip) return 0;
     // IDs belong to this isolated document. A command for an older sample
     // must never fall through to a different player in the same frame.
     const previous=globalThis.__shaarMediaOwner;
@@ -687,28 +624,7 @@ std::u16string ElementActionScript(int command, double value,
         }
       } catch (_) {}
       const video=decoded(best), canSeek=seekable(best);
-      // Keep one anchor per video between changes. Reading the existing
-      // sample again must not publish a new position on every refresh.
-      let timing = {};
-      if(pip) {
-        const anchors = globalThis.__shaarVideoClocks ??= new WeakMap();
-        if(!anchors.has(best)) {
-          const reset = () => anchors.set(best, null);
-          for(const event of ['seeking','playing','waiting','pause','ratechange','durationchange'])
-            best.addEventListener(event, reset);
-          reset();
-        }
-        const now = performance.now();
-        const rate = playing && !best.seeking && best.readyState >= 3 ? best.playbackRate : 0;
-        const duration = canSeek ? best.duration : null;
-        let anchor = anchors.get(best);
-        if(!anchor || anchor.rate !== rate || anchor.duration !== duration) {
-          anchor = {position:best.currentTime, duration, rate, time:now};
-          anchors.set(best, anchor);
-        }
-        timing.position = {position:anchor.position, duration, rate, ageMs:now-anchor.time};
-      }
-      return {...timing,elementPlayable:true,playbackState:playing?'playing':'paused',
+      return {elementPlayable:true,playbackState:playing?'playing':'paused',
         pageVolume:best.volume,silent:silent(best),hasVideo:video,canSeek,
         videoOnlyClip:videoOnly && video && !best.srcObject && Number.isFinite(best.duration),
         pipVideoState:pip?'inPictureInPicture':'none',
@@ -718,10 +634,9 @@ std::u16string ElementActionScript(int command, double value,
     }
     if(command===0 || command===9) return observe(best.play());
     if(command===1 || command===10){best.pause();return 1;}
-    if(command===4 || command===5 || command===6 || command===11 || command===18){
+    if(command===4 || command===5 || command===6 || command===11){
       if(!seekable(best)) return 0;
-      if(command===18 && value>best.duration) return 0;
-      const destination=(command===6 || command===18)?value:best.currentTime+(command===4?-value:value);
+      const destination=command===6?value:best.currentTime+(command===4?-value:value);
       best.currentTime=Math.max(0,Math.min(best.duration,destination));
       return 1;
     }
@@ -833,8 +748,7 @@ void ApplyPictureInPictureState(base::DictValue& state, bool active) {
   state.Set("pipVideoState", active ? "inPictureInPicture" : "none");
 }
 
-class MediaTracker final : public content::WebContentsObserver,
-                           public media_session::mojom::MediaSessionObserver {
+class MediaTracker final : public content::WebContentsObserver {
  public:
   MediaTracker(shaar_engine* engine, content::WebContents* contents,
                std::string profile_id, std::string session_id,
@@ -847,29 +761,6 @@ class MediaTracker final : public content::WebContentsObserver,
   ~MediaTracker() override {
     timer_.Stop();
     ElementStates().erase(contents_);
-  }
-
-  void MediaSessionInfoChanged(media_session::mojom::MediaSessionInfoPtr) override {
-    EmitChangedState();
-  }
-
-  void MediaSessionActionsChanged(
-      const std::vector<media_session::mojom::MediaSessionAction>&) override {
-    EmitChangedState();
-  }
-
-  void MediaSessionMetadataChanged(
-      const std::optional<media_session::MediaMetadata>&) override {}
-  void MediaSessionImagesChanged(
-      const base::flat_map<media_session::mojom::MediaSessionImageType,
-                           std::vector<media_session::MediaImage>>&) override {}
-
-  void MediaSessionPositionChanged(
-      const std::optional<media_session::MediaPosition>&) override {
-    if (contents_ && contents_->HasPictureInPictureVideo())
-      Refresh();
-    else
-      EmitChangedState();
   }
 
   void MediaStartedPlaying(const MediaPlayerInfo& info,
@@ -935,32 +826,7 @@ class MediaTracker final : public content::WebContentsObserver,
     contents_ = nullptr;
   }
 
-  void OnFrameIsCapturingMediaStreamChanged(content::RenderFrameHost*,
-                                             bool capturing) override {
-    if (capturing)
-      ObserveSession();
-  }
-
-  void MediaSessionCreated(content::MediaSession*) override {
-    ObserveSession();
-  }
-
-  bool ObservesSessionForTesting() const {
-    return session_receiver_.has_value();
-  }
-
  private:
-  // Creating a session just to observe an empty tab also publishes its empty
-  // metadata and position. Wait for media and reuse Chromium's own session.
-  void ObserveSession() {
-    if (!contents_ || session_receiver_)
-      return;
-    if (auto* session = content::MediaSession::GetIfExists(contents_)) {
-      session_receiver_.emplace(this);
-      session->AddObserver(session_receiver_->BindNewPipeAndPassRemote());
-    }
-  }
-
   // Player IDs aren't DOM element IDs. Infer a missing soundtrack only if
   // every playing video in this frame has no audio track.
   bool VideosHaveNoAudio(content::RenderFrameHost* frame) const {
@@ -976,7 +842,6 @@ class MediaTracker final : public content::WebContentsObserver,
   }
 
   void ResetSample() {
-    session_receiver_.reset();
     // A callback for the previous document must never replace a new sample.
     weak_factory_.InvalidateWeakPtrs();
     sample_deadline_.Stop();
@@ -992,8 +857,6 @@ class MediaTracker final : public content::WebContentsObserver,
   void Refresh() {
     if (!contents_)
       return;
-    if (!players_.empty() || contents_->HasPictureInPictureVideo())
-      ObserveSession();
     if (pending_) {
       refresh_queued_ = true;
       return;
@@ -1137,10 +1000,7 @@ class MediaTracker final : public content::WebContentsObserver,
 
   void EmitState(base::DictValue state) {
     std::string state_json;
-    auto comparable = state.Clone();
-    if (auto* position = comparable.FindDict("position"))
-      position->Remove("ageMs");
-    base::JSONWriter::Write(base::Value(std::move(comparable)), &state_json);
+    base::JSONWriter::Write(base::Value(state.Clone()), &state_json);
     if (state_json == previous_state_)
       return;
     const std::string* pip = state.FindString("pipVideoState");
@@ -1187,8 +1047,6 @@ class MediaTracker final : public content::WebContentsObserver,
   base::DictValue best_state_;
   content::WeakDocumentPtr best_owner_;
   std::string previous_state_, previous_pip_ = "none";
-  std::optional<mojo::Receiver<media_session::mojom::MediaSessionObserver>>
-      session_receiver_;
   base::WeakPtrFactory<MediaTracker> weak_factory_{this};
 };
 
@@ -1203,10 +1061,6 @@ MediaTrackerPtr CreateMediaTracker(shaar_engine* engine,
                        std::move(session_id), std::move(window_id),
                        std::move(tab_id)),
       [](MediaTracker* tracker) { delete tracker; });
-}
-
-bool ObservesSessionForTesting(const MediaTracker* tracker) {
-  return tracker->ObservesSessionForTesting();
 }
 
 void RetargetMediaTracker(MediaTracker* tracker,
@@ -1361,23 +1215,14 @@ void CarryMuteOver(content::WebContents* old_contents,
   SetTabAudioMuted(new_contents, true, mute->reason, mute->extension_id);
 }
 
-bool ValidPosition(double position, std::optional<double> duration,
-                   double rate, double age_ms) {
-  return std::isfinite(position) && position >= 0 &&
-         (!duration || (std::isfinite(*duration) && *duration > 0 &&
-                        position <= *duration)) &&
-         std::isfinite(rate) && rate >= 0 && rate <= 16 &&
-         std::isfinite(age_ms) && age_ms >= 0;
-}
-
 bool IsValidControl(uint32_t command, double value, bool has_value) {
-  if (command > SHAAR_MEDIA_PIP_SEEK_TO)
+  if (command > SHAAR_MEDIA_SET_DUCKING)
     return false;
   if (command == SHAAR_MEDIA_SET_TAB_MUTED)
     return has_value && (value == 0 || value == 1);
   if (command == SHAAR_MEDIA_SET_ELEMENT_VOLUME ||
       command == SHAAR_MEDIA_SET_DUCKING ||
-      command == SHAAR_MEDIA_PIP_SEEK_TO || command == SHAAR_MEDIA_SEEK_TO) {
+      command == SHAAR_MEDIA_SEEK_TO) {
     return has_value && std::isfinite(value) && value >= 0 && value <= 86400 &&
            ((command != SHAAR_MEDIA_SET_ELEMENT_VOLUME &&
              command != SHAAR_MEDIA_SET_DUCKING) || value <= 1);
@@ -1391,35 +1236,12 @@ bool IsValidControl(uint32_t command, double value, bool has_value) {
   return !has_value;
 }
 
-bool PerformCallAction(content::MediaSession* session,
-                       media_session::mojom::MediaSessionAction action) {
-  if (!session || !HasAction(session, action))
-    return false;
-  using Action = media_session::mojom::MediaSessionAction;
-  switch (action) {
-    case Action::kToggleMicrophone:
-      session->ToggleMicrophone();
-      return true;
-    case Action::kToggleCamera:
-      session->ToggleCamera();
-      return true;
-    case Action::kHangUp:
-      session->HangUp();
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool MapSessionAction(uint32_t command,
                       media_session::mojom::MediaSessionAction* action) {
   if (!action)
     return false;
   using media_session::mojom::MediaSessionAction;
   switch (command) {
-    case SHAAR_MEDIA_TOGGLE_MICROPHONE: *action = MediaSessionAction::kToggleMicrophone; return true;
-    case SHAAR_MEDIA_TOGGLE_CAMERA: *action = MediaSessionAction::kToggleCamera; return true;
-    case SHAAR_MEDIA_HANG_UP: *action = MediaSessionAction::kHangUp; return true;
     case SHAAR_MEDIA_PLAY: *action = MediaSessionAction::kPlay; return true;
     case SHAAR_MEDIA_PAUSE: *action = MediaSessionAction::kPause; return true;
     case SHAAR_MEDIA_PREVIOUS_TRACK: *action = MediaSessionAction::kPreviousTrack; return true;
@@ -1578,14 +1400,6 @@ shaar_error_code HandleMediaOperation(
     media_session::mojom::MediaSessionAction action;
     const bool action_mapped =
         shaar::media::MapSessionAction(*command, &action);
-    if (*command == SHAAR_MEDIA_TOGGLE_MICROPHONE ||
-        *command == SHAAR_MEDIA_TOGGLE_CAMERA || *command == SHAAR_MEDIA_HANG_UP) {
-      if (!action_mapped || !shaar::media::PerformCallAction(session, action))
-        return Fail(immediate_error, SHAAR_UNSUPPORTED_CAPABILITY,
-                    "media session does not advertise this action");
-      Reply(request, base::DictValue().Set("schemaVersion", 1));
-      return SHAAR_OK;
-    }
     const bool relative_seek = *command == SHAAR_MEDIA_SEEK_BACKWARD ||
                                *command == SHAAR_MEDIA_SEEK_FORWARD;
     if (relative_seek && !has_value)
@@ -1625,8 +1439,7 @@ shaar_error_code HandleMediaOperation(
       Reply(request, base::DictValue().Set("schemaVersion", 1));
       return SHAAR_OK;
     }
-    if (*command == SHAAR_MEDIA_PIP_SEEK_TO ||
-        *command == SHAAR_MEDIA_PIP_SKIP ||
+    if (*command == SHAAR_MEDIA_PIP_SKIP ||
         *command == SHAAR_MEDIA_SEEK_BACKWARD ||
         *command == SHAAR_MEDIA_SEEK_FORWARD ||
         *command == SHAAR_MEDIA_SEEK_TO ||

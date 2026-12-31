@@ -197,6 +197,13 @@ final class PictureInPictureControlsView: NSView {
     onGesture?(.ended)
   }
 
+  func setBackToTabSite(_ url: URL?) {
+    let (symbol, action) = Self.symbol(for: .backToTab)
+    let host = url?.host()
+    let label = [action, host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    setSymbol(.backToTab, symbol, label: label)
+  }
+
   private func applyPresentation() {
     let tucked = presentation.isTucked
     if tucked {

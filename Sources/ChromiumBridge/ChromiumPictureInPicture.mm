@@ -146,6 +146,13 @@ static NSWindow *ARCObservePictureInPictureWindow(NSWindow *window) {
   shaar_media_command native = SHAAR_MEDIA_PIP_PLAY;
   NSString *required = nil;
   switch (command) {
+#if SHAAR_ENGINE_ABI_MINOR < 37
+    case ARCPictureInPictureCommandSeek:
+    case ARCPictureInPictureCommandMicrophone:
+    case ARCPictureInPictureCommandCamera:
+    case ARCPictureInPictureCommandHangUp:
+      return NO;
+#else
     case ARCPictureInPictureCommandSeek: native = SHAAR_MEDIA_PIP_SEEK_TO; break;
     case ARCPictureInPictureCommandMicrophone:
       native = SHAAR_MEDIA_TOGGLE_MICROPHONE;
@@ -159,6 +166,7 @@ static NSWindow *ARCObservePictureInPictureWindow(NSWindow *window) {
       native = SHAAR_MEDIA_HANG_UP;
       required = @"hangup";
       break;
+#endif
     case ARCPictureInPictureCommandPlay: native = SHAAR_MEDIA_PIP_PLAY; break;
     case ARCPictureInPictureCommandPause: native = SHAAR_MEDIA_PIP_PAUSE; break;
     case ARCPictureInPictureCommandSkip: native = SHAAR_MEDIA_PIP_SKIP; break;

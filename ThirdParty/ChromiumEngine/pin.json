@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceKind": "shaar",
-  "releaseTag": "engine-159.0.8154.113-shaar.86",
-  "asset": "ShaarEngine-159.0.8154.113-shaar.86.tar.xz",
-  "sha256": "96d8690334606c3f067f67d572b4f5656e5164c88e24f295f37e61423a2f63de"
+  "releaseTag": "engine-159.0.8154.113-shaar.84",
+  "asset": "ShaarEngine-159.0.8154.113-shaar.84.tar.xz",
+  "sha256": "9a8ce0f01f5ace10ab0ddc987090c86cec051fff25280dd07087d7bbe2c4d20c"
 }

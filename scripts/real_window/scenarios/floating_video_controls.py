@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until
@@ -19,6 +20,21 @@ def floating(case: Case) -> dict | None:
     frames = distinct_frames([item for item in case.browser.floating_windows()
                               if item["frame"]["width"] >= 150 and item["frame"]["height"] >= 90])
     return frames[0] if len(frames) == 1 else None
+
+
+def check_overlay(case: Case, name: str, frame: dict, image: Path) -> None:
+    # The fixture has a dark, empty strip between Back to Tab and the window buttons.
+    strip = [(frame["x"] + x, frame["y"] + y)
+             for x in range(40, 117, 2) for y in range(12, 24, 2)]
+    x, y = center(frame)
+    pixels = case.desktop.pixels(image, [*strip, (x - 15, y - 15)])
+    white = sum(min(pixel) > 190 for pixel in pixels[:-1])
+    case.check(f"{name} has no second title beside Back to Tab", white < 5, white)
+    if name == "enlarged":
+        # The paused clip is orange. A blue play circle belongs to Chromium.
+        red, green, blue = pixels[-1]
+        case.check("no second play button over the enlarged video",
+                   red > green > blue, pixels[-1])
 
 
 def start(case: Case, page: str) -> dict:
@@ -36,7 +52,9 @@ def start(case: Case, page: str) -> dict:
     case.desktop.move(*center(frame))
     case.browser.control("pip-close")
     time.sleep(0.4)
-    case.look(page)
+    image = case.look(page)
+    if page in ("tracks", "call", "live"):
+        check_overlay(case, page, frame, image)
     return frame
 
 
@@ -71,7 +89,9 @@ def seek(case: Case) -> None:
     after = event and event["state"]["video"]
     case.check("dragging seeks to the selected time",
                after and abs(after["time"] / after["duration"] - target) < 0.08, after)
-    case.look("seek")
+    image = case.look("seek")
+    if current := floating(case):
+        check_overlay(case, "after drag", current, image)
 
 
 @with_new_profile
@@ -89,7 +109,7 @@ def tracks(case: Case) -> None:
     case.check("the window grows", larger, floating(case))
     if larger:
         case.desktop.move(*center(larger))
-        case.look("enlarged")
+        check_overlay(case, "enlarged", larger, case.look("enlarged"))
         case.browser.click_control("pip-enlarge")
         restored = wait_until(lambda: (frame := floating(case)) and same_frame(frame, original), 5)
         case.check("the earlier size and location return", restored, [original, floating(case)])
@@ -137,9 +157,18 @@ def call(case: Case) -> None:
     close(case, "call")
 
 
+@with_new_profile
+def live(case: Case) -> None:
+    start(case, "live")
+    hidden = ("Playback position", "pip-skip-forward", "pip-skip-back")
+    case.check("no timeline or skips for live video", not any(case.browser.element(n) for n in hidden))
+    close(case, "live")
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "Floating player": tracks,
         "Floating call": call,
+        "Live video": live,
         "Keep typing after pause": keep_typing,
     })

@@ -10,6 +10,19 @@ import XCTest
 
 @MainActor
 final class PictureInPictureBarTests: XCTestCase {
+  func testBackToTabNamesOnlyTheSiteAndClearsItOnDetach() throws {
+    let controls = PictureInPictureControls()
+    let button = try XCTUnwrap(controls.view.button(.backToTab))
+    let base = try XCTUnwrap(button.toolTip)
+    let url = try XCTUnwrap(URL(string: "https://example.com/path?query=private"))
+    controls.view.setBackToTabSite(url)
+    XCTAssertEqual(button.toolTip, "\(base), example.com")
+    XCTAssertEqual(button.accessibilityLabel(), button.toolTip)
+    controls.detach()
+    XCTAssertEqual(button.toolTip, base)
+    XCTAssertEqual(button.accessibilityLabel(), base)
+  }
+
   func testClockRejectsInvalidSamplesAndStopsAtEnd() throws {
     var sample: [String: Any] = ["position": 3, "duration": 10, "rate": 2, "ageMs": 500]
     let clock = try XCTUnwrap(PictureInPictureClock(sample, now: 100))

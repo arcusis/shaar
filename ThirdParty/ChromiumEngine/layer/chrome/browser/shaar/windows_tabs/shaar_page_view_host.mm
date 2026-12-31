@@ -18,17 +18,11 @@
 
 @interface ShaarPageHostWindow : NSWindow
 @property(nonatomic, readonly) BOOL wasShown;
-// While YES, WindowVisibility defers Refresh() / OnWindowChanged() notifications
-// (ResignKey, ResignMain, ChangeOcclusionState, postOrdered) during a closing
-// orderOut so WindowServer removes the window before Chromium hides its page.
-@property(nonatomic) BOOL shaarDeferVisibilityUpdates;
 @end
 
 @implementation ShaarPageHostWindow {
   BOOL _wasShown;
 }
-
-@synthesize shaarDeferVisibilityUpdates = _shaarDeferVisibilityUpdates;
 - (BOOL)wasShown { return _wasShown; }
 - (void)orderWindow:(NSWindowOrderingMode)place relativeTo:(NSInteger)otherWin {
   if (place != NSWindowOut) _wasShown = YES;

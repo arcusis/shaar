@@ -7,14 +7,12 @@
 
 #include <string>
 #include <memory>
-#include <optional>
 
 #include "base/values.h"
 #include "chrome/browser/shaar/engine/shaar_module_registry.h"
 #include "services/media_session/public/mojom/media_session.mojom.h"
 
 namespace content {
-class MediaSession;
 class WebContents;
 }
 
@@ -27,7 +25,6 @@ MediaTrackerPtr CreateMediaTracker(
     shaar_engine* engine, content::WebContents* contents,
     std::string profile_id, std::string session_id,
     std::string window_id, std::string tab_id);
-bool ObservesSessionForTesting(const MediaTracker* tracker);
 void RetargetMediaTracker(MediaTracker* tracker,
                           content::WebContents* new_contents);
 
@@ -51,11 +48,7 @@ std::u16string ElementActionScriptForTesting(uint32_t command, double value);
 
 // Pure helpers used by the handler and its focused unit tests.
 void ApplyPictureInPictureState(base::DictValue& state, bool active);
-bool ValidPosition(double position, std::optional<double> duration,
-                   double rate, double age_ms);
 bool IsValidControl(uint32_t command, double value, bool has_value);
-bool PerformCallAction(content::MediaSession* session,
-                       media_session::mojom::MediaSessionAction action);
 bool MapSessionAction(uint32_t command,
                      media_session::mojom::MediaSessionAction* action);
 

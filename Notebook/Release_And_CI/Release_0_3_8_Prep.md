@@ -75,7 +75,7 @@ All scenarios below are wired into `scripts/real_window/select_runs.py` (`SHARDS
 | Localhost pill & popover (`#4597`) | `localhost_error_pill` | Present (`panel_input` shard) | Present |
 | Space departures (`#4659`) | `own_window_departures` | Present (`own_window_departures` shard; 3 rounds default) | Present (kept at 3 rounds, not 30-round soak) |
 | Extension errors, subframe Read Aloud, DevTools new tab | `engine84_features` | Not yet merged (on `test/engine-84-proofs`) | Added + sharded |
-| Agent focus isolation (`#4630`) + Dock / external link | `agent_focus_isolation`, `agent_start`, `last_window_tabs`, `open_from_other_apps` | Present (`agent_focus_isolation`, `agent_tools`, `last_window_tabs`, `opening` shards) | **Gap:** no combined `external_link` + Dock reopen *while an agent uses a tab* scenario exists yet |
+| Agent focus isolation (`#4630`) + Dock / external link + localhost popup (`#4677`) | `agent_reopen_and_popup`, `agent_focus_isolation`, `agent_start`, `last_window_tabs`, `open_from_other_apps` | `agent_reopen_and_popup` on `test/combined-swift-proofs-2`; others present | Added + `agent_reopen_and_popup` shard (foreground `Login popup` + Case 4 localhost `postMessage`/`window.close()`) |
 | 300-page window close | `close_window_time` | Present (`close_window_time` shard) | Present |
 | First floating video | `own_fullscreen_window` | Present (`own_fullscreen_window` shard) | Present |
 

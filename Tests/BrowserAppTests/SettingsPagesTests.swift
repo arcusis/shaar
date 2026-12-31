@@ -485,6 +485,92 @@ struct SettingsPagesTests {
     #expect(errorsButton.text == SettingsL10n.plural("%d Errors", count: 2))
   }
 
+  @Test func unpackedExtensionErrorsLocalizeNaturallyInEnglishAndHebrewAndRenderOffscreen() throws {
+    #expect(
+      BrowserLocalization.string("Manifest", table: "Settings", language: .english) == "Manifest")
+    #expect(
+      BrowserLocalization.string("Manifest", table: "Settings", language: .hebrew) == "מניפסט")
+    #expect(
+      BrowserLocalization.string("Runtime", table: "Settings", language: .english) == "Runtime")
+    #expect(
+      BrowserLocalization.string("Runtime", table: "Settings", language: .hebrew) == "זמן ריצה")
+    #expect(
+      BrowserLocalization.string("Internal", table: "Settings", language: .english) == "Internal")
+    #expect(BrowserLocalization.string("Internal", table: "Settings", language: .hebrew) == "פנימי")
+    #expect(
+      BrowserLocalization.plural("%d Errors", count: 1, table: "Settings", language: .english)
+        == "1 Error")
+    #expect(
+      BrowserLocalization.plural("%d Errors", count: 2, table: "Settings", language: .english)
+        == "2 Errors")
+    #expect(
+      BrowserLocalization.plural("%d Errors", count: 1, table: "Settings", language: .hebrew)
+        == "שגיאה אחת")
+    #expect(
+      BrowserLocalization.plural("%d Errors", count: 2, table: "Settings", language: .hebrew)
+        == "שתי שגיאות")
+    #expect(
+      BrowserLocalization.plural("%d Errors", count: 5, table: "Settings", language: .hebrew)
+        == "5 שגיאות")
+
+    let errors = [
+      ManagedExtensionError(
+        type: .manifest, severity: .warning,
+        message: "Unrecognized manifest key 'foo'.", source: "manifest.json", occurrences: 1),
+      ManagedExtensionError(
+        type: .runtime, severity: .error,
+        message: "Uncaught TypeError: Cannot read properties of undefined",
+        source: "background.js", occurrences: 3),
+      ManagedExtensionError(
+        type: .internal, severity: .error,
+        message: "Service worker registration failed.", source: "worker.js", occurrences: 1),
+    ]
+    let item = ManagedExtension(
+      id: String(repeating: "a", count: 32), name: "Acme Dev Helper", version: "1.2.0",
+      description: "", enabled: true, mayDisable: true, permissions: [], hostPermissions: [],
+      fromWebStore: false, errors: errors)
+    let model = ExtensionManagerModel(profileID: UUID(), extensions: [item])
+    model.setDeveloperMode(true)
+    let lang = BrowserLanguage.currentLaunchLanguage
+    let direction: LayoutDirection = lang.isRightToLeft ? .rightToLeft : .leftToRight
+    let composite = VStack(alignment: .leading, spacing: 16) {
+      Form {
+        UnpackedExtensionSettings(model: model, load: {})
+      }
+      .formStyle(.grouped)
+      .frame(height: 170)
+      UnpackedExtensionErrorsPopover(name: item.name, errors: errors)
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+          RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.15), lineWidth: 1)
+        )
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+    }
+    .frame(width: 560, height: 470, alignment: .top)
+    .background(Color(nsColor: .windowBackgroundColor))
+    .environment(\.layoutDirection, direction)
+
+    let outDir = ProcessInfo.processInfo.environment["SHAAR_CAPTURE_4619_DIR"]
+    let folder = outDir.map { URL(fileURLWithPath: $0, isDirectory: true) }
+    if let folder {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    for (suffix, appearance) in [
+      ("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua),
+    ] {
+      let target =
+        folder?.appending(path: "4619-\(lang.localeIdentifier)-\(suffix).png")
+        ?? FileManager.default.temporaryDirectory.appending(
+          path: "4619-\(lang.localeIdentifier)-\(suffix)-\(UUID().uuidString).png")
+      defer { if folder == nil { try? FileManager.default.removeItem(at: target) } }
+      let bitmap = try VisualCapture.renderOffscreen(
+        composite, size: NSSize(width: 560, height: 470), appearance: appearance, to: target)
+      #expect(bitmap.pixelsWide == 560)
+      #expect(bitmap.pixelsHigh == 470)
+    }
+  }
+
   @Test func theRulesOnThePageAreTheRulesOfTheBrowser() throws {
     for host in ["localhost", "shop.localhost", "shop.test", "127.0.0.1", "[::1]"] {
       let url = try #require(URL(string: "http://\(host)/"))

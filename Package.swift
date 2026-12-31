@@ -50,7 +50,8 @@ if appStoreDistribution {
 }
 
 let appDependencies: [Target.Dependency] =
-  ["BrowserCore", "ChromiumBridge", "InspectorScripts", "ShaarEngineABI"] + sparkleProducts
+  ["BrowserCore", "ChromiumBridge", "InspectorScripts", "ShaarEngineABI", "ShaarEngineC"]
+  + sparkleProducts
   + agentControlProducts
 
 let verificationBuild =

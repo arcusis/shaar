@@ -19,7 +19,7 @@ from browser import Browser, BrowserError
 from desktop import center, remove, wait_until, walk
 from evidence import Evidence
 from scenarios.dev_mode_popover import click_settings, scroll_settings_down, settings_node
-from scenarios.extensions_settings_pictures import accept_unpacked_consent
+from scenarios.extensions_settings_pictures import accept_unpacked_consent, bring_settings_front
 from scenarios.links_and_mini_windows import open_link
 from scenarios.open_from_other_apps import close_mini_windows, mini_windows
 from scenarios.private_settings import SECTION, open_settings as open_settings_window
@@ -127,6 +127,7 @@ def load_unpacked_extension_via_developer_settings(case: Case, ext_folder: Path)
     time.sleep(0.5)
     case.desktop.key("return")
     accept_unpacked_consent(case.browser)
+    bring_settings_front(case.browser)
     close_settings(case.browser)
 
 

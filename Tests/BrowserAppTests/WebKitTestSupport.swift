@@ -32,6 +32,7 @@ final class WebKitTabFixture {
   let profileID: UUID
   let tab: BrowserTab
   let other = BrowserTab(url: URL(string: "https://other.example/")!)
+  private var clickWindow: NSWindow?
 
   /// The sites that this fixture's profile opens in WebKit. The real list would load real pages.
   static let webKitSites = ["player.example", "localhost", "127.0.0.1"]
@@ -79,6 +80,9 @@ final class WebKitTabFixture {
   }
 
   isolated deinit {
+    clickWindow?.contentView = nil
+    clickWindow?.close()
+    clickWindow = nil
     engine.webKitTabs.closeAll()
     engine.suspensionTask?.cancel()
   }
@@ -198,16 +202,20 @@ final class LoopbackFileServer: Sendable {
   private let listener: NWListener
   /// The request for `/moved`, which waits for `redirect()`.
   private let moving = OSAllocatedUnfairLock<NWConnection?>(initialState: nil)
+  /// Requests for `/silent`, held open without an answer until the server stops.
+  private let silent = OSAllocatedUnfairLock<[NWConnection]>(initialState: [])
 
   init() throws {
     listener = try NWListener(using: .tcp, on: .any)
-    listener.newConnectionHandler = { [moving] connection in
+    listener.newConnectionHandler = { [moving, silent] connection in
       connection.start(queue: .global())
       connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
         // A slow site: the connection stays open without an answer.
         let path = String(decoding: data ?? Data(), as: UTF8.self).split(separator: " ").dropFirst()
           .first
-        guard path?.hasSuffix("/silent") != true else { return }
+        if path?.hasSuffix("/silent") == true {
+          return silent.withLock { $0.append(connection) }
+        }
         if path == "/moved" { return moving.withLock { $0 = connection } }
         Self.answer(String(decoding: data ?? Data(), as: UTF8.self), on: connection)
       }
@@ -215,7 +223,10 @@ final class LoopbackFileServer: Sendable {
     listener.start(queue: .global())
   }
 
-  deinit { listener.cancel() }
+  deinit {
+    listener.cancel()
+    for connection in silent.withLock({ $0 }) { connection.cancel() }
+  }
 
   @MainActor func url() async throws -> URL {
     try await waitUntil("The server starts") { listener.port?.rawValue ?? 0 != 0 }
@@ -286,11 +297,25 @@ extension WebKitTabFixture {
     let window = NSWindow(
       contentRect: frame, styleMask: .borderless, backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
+    page.view.frame = frame
     window.contentView = page.view
+    window.layoutIfNeeded()
+    clickWindow = window
     try await show("<title>Links</title>\(link)", at: "https://player.example/links", in: page)
     // The page has to be laid out before it can find the link under the pointer.
     _ = try await page.view.callAsyncJavaScript(
-      "\(script); await new Promise(done => setTimeout(done, 100)); return document.body.offsetHeight",
+      """
+      \(script);
+      await new Promise(done => {
+        let tries = 0;
+        const ready = () => {
+          if (document.elementFromPoint(200, 150)?.closest('a') || ++tries >= 50) return done();
+          setTimeout(ready, 20);
+        };
+        setTimeout(ready, 100);
+      });
+      return document.body.offsetHeight
+      """,
       contentWorld: .page)
     let point = NSPoint(x: 200, y: 150)
     if middle {

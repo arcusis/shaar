@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import SwiftUI
 import XCTest
 
@@ -29,7 +30,8 @@ final class HistoryPageVisualTests: XCTestCase {
   func testDrawsASearch() async throws {
     try await draw("search") { model, isHebrew in
       model.search(isHebrew ? "המזרחי" : "eastbridge")
-      try await self.waitUntil { model.found != nil }
+      let found = await eventually { model.found != nil }
+      XCTAssertTrue(found)
     }
   }
 
@@ -37,7 +39,8 @@ final class HistoryPageVisualTests: XCTestCase {
     for (name, daysAgo) in [("jump", 256), ("yesterday", 1)] {
       try await draw(name, themes: [.light]) { model, _ in
         model.show(day: HistorySourceFixture.day(ago: daysAgo))
-        try await self.waitUntil { model.shownDay == HistorySourceFixture.day(ago: daysAgo) }
+        let shown = await eventually { model.shownDay == HistorySourceFixture.day(ago: daysAgo) }
+        XCTAssertTrue(shown)
       }
     }
   }
@@ -90,9 +93,10 @@ final class HistoryPageVisualTests: XCTestCase {
       example.store.showsHistoryPage = true
       model.countBars(since: HistorySourceFixture.day(ago: 364))
       model.open()
-      try await waitUntil {
+      let loaded = await eventually {
         isEmpty ? model.hasAnswer : model.pagesOfDays.count == HistoryPageLayout.daysOfAYear
       }
+      XCTAssertTrue(loaded)
       try await prepare(model, language.isRightToLeft)
       let capture = TitledWindowCapture(
         BrowserWindow(store: example.store)
@@ -108,10 +112,5 @@ final class HistoryPageVisualTests: XCTestCase {
       XCTAssertFalse(capture.window.isVisible)
       XCTAssertEqual(bitmap.pixelsWide, Int(width) * 2)
     }
-  }
-
-  private func waitUntil(_ isTrue: () -> Bool) async throws {
-    for _ in 0..<500 where !isTrue() { try await Task.sleep(for: .milliseconds(10)) }
-    XCTAssertTrue(isTrue())
   }
 }

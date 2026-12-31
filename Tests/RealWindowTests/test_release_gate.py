@@ -642,7 +642,7 @@ class ResultFileTests(unittest.TestCase):
             self.assertIn(f"{key}: fail", result["builds"]["baseline"]["problems"])
             self.assertIn(f"baseline: {key}: fail", gate.result_problems(result, run, COMMIT))
 
-            baseline_with_intermittent = {**self.released, "intermittent_failures": {key: "#TBD"}}
+            baseline_with_intermittent = {**self.released, "intermittent_failures": {key: "v0.3.7"}}
             records.write_text(json.dumps({"baseline": baseline_with_intermittent, "candidate": self.record}))
             known, intermittent = evidence.expected_failures(baseline_with_intermittent, None, release=True)
             for check_status in (FAIL, PASS):

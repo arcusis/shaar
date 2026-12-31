@@ -454,26 +454,38 @@ class SelectionTests(unittest.TestCase):
                 (engine, runner_name),
             )
 
-    def test_candidate_has_no_always_known_failures_and_scopes_xcode_27(self):
+    def test_the_candidate_may_fail_nothing(self):
         record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
-        key = "second persistent alert / the second alert stays on screen until clicked"
-        for runner_name in (None, "macos-26", "xcode-27"):
-            for release in (False, True):
-                known, intermittent = evidence.expected_failures(record, None, release=release, runner=runner_name)
-                self.assertEqual(known, {}, (runner_name, release))
-                if runner_name == "xcode-27":
-                    self.assertEqual(intermittent.get(key), "#4627", (runner_name, release))
-                else:
-                    self.assertNotIn(key, intermittent, (runner_name, release))
-        for status in (evidence.FAIL, evidence.PASS):
-            checks = [evidence.Check(*key.split(" / ", 1), status)]
-            known, intermittent = evidence.expected_failures(record, None, release=True, runner="xcode-27")
-            self.assertEqual(evidence.problems(evidence.apply_known_failures(checks, known, intermittent), known), [])
-        failing = [evidence.Check(*key.split(" / ", 1), evidence.FAIL)]
-        for runner_name in (None, "macos-26"):
-            known, intermittent = evidence.expected_failures(record, None, release=True, runner=runner_name)
-            self.assertEqual(evidence.problems(evidence.apply_known_failures(failing, known, intermittent), known),
-                             [f"{key}: fail"])
+        self.assertNotIn("before_engine", record)
+        self.assertNotIn("only_on_runner", record)
+        for engine in (None, 82, 83):
+            for runner_name in (None, "macos-26", "xcode-27"):
+                for release in (False, True):
+                    self.assertEqual(
+                        evidence.expected_failures(record, engine, release=release, runner=runner_name),
+                        ({}, {}),
+                        (engine, runner_name, release),
+                    )
+
+    def test_builds_json_has_no_tbd_placeholders(self):
+        raw = verify_shards.BUILDS.read_text(encoding="utf-8")
+        self.assertNotIn("#TBD", raw)
+        records = json.loads(raw)
+
+        def collect_values(node):
+            values = []
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key in ("known_failures", "intermittent_failures") and isinstance(value, dict):
+                        values.extend(value.values())
+                    else:
+                        values.extend(collect_values(value))
+            return values
+
+        for value in collect_values(records):
+            self.assertIsInstance(value, str)
+            self.assertTrue(value.strip())
+            self.assertNotIn("TBD", value.upper())
 
     def test_every_builds_json_check_matches_real_scenario_definitions(self):
         from scenarios import close_window_time, departures, jumping_clip, notifications, own_fullscreen_window

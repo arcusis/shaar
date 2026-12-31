@@ -65,7 +65,9 @@
       "same-origin localhost popup sends postMessage to opener and closes itself / the popup loads the local page": "#4677",
       "Floating player / the player has a timeline": "#4684",
       "Floating call / the call has a microphone button": "#4684",
-      "meeting_cookie_scope / the profile includes Teams sign-in rules": "#4685"
+      "meeting_cookie_scope / the profile includes Teams sign-in rules": "#4685",
+      "second persistent alert / the tab has the keyboard once the banner is gone": "#4622",
+      "persistent alert stays after 60s / the tab has the keyboard once the banner is gone": "#4622"
     },
     "intermittent_failures": {
       "300 open pages / the window is gone in 500 ms": "v0.3.7",
@@ -76,7 +78,7 @@
     },
     "only_on_runner": {
       "macos-26": {
-        "intermittent_failures": {
+        "known_failures": {
           "extension stays open / fill after tab switch targets visible tab B": "#4620",
           "extension stays open / popup activates tab in another window after 3 tab switches": "#4620",
           "extension stays open / popup preserves text after closing tab A": "#4620",

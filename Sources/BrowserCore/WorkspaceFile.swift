@@ -396,13 +396,13 @@ public struct WorkspaceFile: Sendable {
           return backup
         }
       }
-    }
-    do { try removeUnfinishedBackups(in: protectedBackupsDirectoryURL) } catch { failure = error }
-    for backup in listBackups(in: protectedBackupsDirectoryURL) {
-      do {
-        _ = try changed(backup, in: protectedBackupsDirectoryURL, by: change)
-      } catch {
-        failure = error
+      do { try removeUnfinishedBackups(in: protectedBackupsDirectoryURL) } catch { failure = error }
+      for backup in listBackups(in: protectedBackupsDirectoryURL) {
+        do {
+          _ = try changed(backup, in: protectedBackupsDirectoryURL, by: change)
+        } catch {
+          failure = error
+        }
       }
     }
     if let failure { throw failure }

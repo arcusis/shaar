@@ -151,10 +151,10 @@ final class BrowserWorkspaceStore {
   }
 
   /// Capture the pre-close state before the next snapshot can replace it.
-  func capturePreCloseBackup() {
+  func capturePreCloseBackup(now: Date = Date()) {
     guard maySave, let file else { return }
     let snapshot = workspace
-    snapshotScheduler.enqueue { file.saveRollingBackupNow(snapshot) }
+    snapshotScheduler.enqueue { file.saveRollingBackupNow(snapshot, now: now) }
     scheduleRecoverableBackupRefresh()
   }
 

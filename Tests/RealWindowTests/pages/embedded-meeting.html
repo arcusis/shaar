@@ -33,12 +33,13 @@ async function storageState() {
     return result;
 }
 window.stored = storageState();
-if (parent !== window) window.stored.then(state => parent.postMessage(state, new URL(document.referrer).origin));
+if (parent === window) window.stored.then(state => report("seed", state));
+if (parent !== window) window.stored.then(state => parent.postMessage(state, "http://127.0.0.1:" + location.port));
 </script>
 <script>
 if (location.search === '?popup=1' && window.opener) {
     window.stored.then(state => {
-        window.opener.postMessage(state, new URL(document.referrer).origin);
+        window.opener.postMessage(state, "http://127.0.0.1:" + location.port);
         window.close();
     });
 }

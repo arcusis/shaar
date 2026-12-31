@@ -182,3 +182,38 @@ function popupProbe() {
     };
     return true;
 }
+
+async function runChecks() {
+    await report('effects', await effects());
+    await report('capabilities', await capabilities());
+    await report('renew', await embedded());
+    popupProbe();
+    document.querySelector('button').addEventListener('click', () => {
+        window.popupResult.then(value => report('popup', value));
+    });
+}
+
+function askForDevices(kind) {
+    const constraints = {video: kind !== 'microphone', audio: kind !== 'camera'};
+    document.querySelector('button').onclick = async () => {
+        const start = performance.now();
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia(constraints);
+            stream.getTracks().forEach(track => track.stop());
+            report('answer', {error: 'unexpected grant'});
+        } catch (error) {
+            report('answer', {answer: error.name, ms: performance.now() - start});
+        }
+    };
+}
+
+const mode = new URLSearchParams(location.search).get('mode');
+if (mode === 'checks') {
+    addEventListener('load', () => runChecks().catch(error => report('failed', {error: error.message})));
+} else if (mode === 'call') {
+    document.querySelector('button').addEventListener('click', () => {
+        window.result.then(value => report('result', value));
+    });
+} else if (mode) {
+    askForDevices(mode);
+}

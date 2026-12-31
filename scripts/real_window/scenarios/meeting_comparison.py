@@ -35,22 +35,61 @@ TASKS = """new Promise(resolve => {
 
 
 class Candidate:
-    def __init__(self, browser: Browser, url: str):
+    """Agent-controlled tabs deliberately have different networking. Drive ordinary pages by hand."""
+
+    def __init__(self, browser: Browser):
         self.browser = browser
-        self.tool = AgentTool(browser)
-        self.tab = self.tool.ask("tab", "open", url)["id"]
-        self.tool.ask("tab", "select", self.tab)
+        self.started = 0.0
+        self.page = ""
 
     def go(self, url: str) -> None:
         self.browser.bring_to_front()
-        self.tool.ask("goto", "--tab", self.tab, url)
+        self.started = time.monotonic()
+        self.page = "probe" + str(time.monotonic_ns())
+        separator = "&" if "?" in url else "?"
+        self.browser.enter_address(url + separator + "name=" + self.page, "l")
+        self.read("load")
 
-    def value(self, expression: str):
-        return self.tool.value(self.tab, expression)
+    def read(self, event: str) -> dict:
+        row = self.browser.site.wait(self.page, event, self.started, timeout=22)
+        if not row:
+            raise TimeoutError("Missing page event " + event)
+        return row["data"]
 
     def click(self) -> None:
         self.browser.bring_to_front()
-        self.tool.ask("click", "--tab", self.tab, "--point", "20,20")
+        self.browser.click_page(self.page, "join")
+
+    def result(self) -> dict:
+        return self.read("result")
+
+    def popup(self) -> dict:
+        self.click()
+        return self.read("popup")
+
+
+def ordinary_probe(client: Candidate, browser: Browser, evidence: Evidence) -> None:
+    client.go(browser.site.other_origin + "/embedded-meeting.html")
+    measure(evidence, "Shaar-seed", lambda: client.read("seed"))
+    client.go(browser.site.origin + "/meeting.html?mode=checks")
+    for event in ("effects", "capabilities", "renew"):
+        measure(evidence, "Shaar-" + event, lambda: client.read(event))
+    measure(evidence, "Shaar-popup", client.popup)
+
+
+class PublicPage:
+    """Read buffered entries only after the site has loaded in an ordinary tab."""
+
+    def __init__(self, browser: Browser):
+        browser.bring_to_front()
+        browser.enter_address(PUBLIC)
+        time.sleep(12)
+        self.tool = AgentTool(browser)
+        tab = next(row for row in self.tool.ask("tab", "list") if row["isSelected"])
+        self.tab = tab["id"]
+
+    def value(self, expression: str):
+        return self.tool.value(self.tab, expression)
 
     def logs(self) -> tuple[list, list]:
         messages = self.tool.ask("console", "--tab", self.tab)["messages"]
@@ -59,9 +98,10 @@ class Candidate:
 
 
 def public_page(client) -> dict:
-    client.logs()
-    client.go(PUBLIC)
-    time.sleep(10)
+    if not isinstance(client, PublicPage):
+        client.logs()
+        client.go(PUBLIC)
+        time.sleep(12)
     timing = client.value(TASKS)
     messages, requests = client.logs()
     failures = []
@@ -88,7 +128,7 @@ def measure(evidence: Evidence, label: str, action) -> None:
 def call(client, url: str) -> dict:
     client.go(url)
     client.click()
-    result = client.value("window.result")
+    result = client.result()
     if not isinstance(result, dict) or "error" in result:
         return result or {"error": "no result"}
     route = result.get("pair", {})
@@ -121,7 +161,7 @@ def rounds(browser: Browser, evidence: Evidence, pair: list) -> None:
         for number in range(1, 6):
             for name, client in pair:
                 with CallServers() as servers:
-                    url = f"{browser.site.origin}/meeting.html?port={servers.port}"
+                    url = f"{browser.site.origin}/meeting.html?mode=call&port={servers.port}"
                     if route != "direct":
                         url += "&relay=" + route
                     label = f"{name}-{route}-{number}"
@@ -132,11 +172,12 @@ def rounds(browser: Browser, evidence: Evidence, pair: list) -> None:
 
 
 def compare(browser: Browser, evidence: Evidence, directory: Path) -> None:
-    candidate = Candidate(browser, browser.site.origin + "/meeting.html")
-    probe(candidate, browser, evidence, "Shaar")
+    candidate = Candidate(browser)
+    ordinary_probe(candidate, browser, evidence)
     with standard_browser(directory) as control:
         probe(control, browser, evidence, "Chrome")
         rounds(browser, evidence, [("Shaar", candidate), ("Chrome", control)])
+    measure(evidence, "Shaar-public", lambda: public_page(PublicPage(browser)))
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

@@ -15,7 +15,7 @@ from browser import Browser
 from desktop import wait_until
 from evidence import Evidence
 from scenarios.dialogs import PromptCase
-from scenarios.local_program import ProgramHandler
+from scenarios.local_program import (ProgramHandler, _find_text_with, _submit_console, open_console, open_public_page)
 from scenarios.meeting_comparison import Candidate, measure, rounds
 from site_server import Site
 
@@ -36,75 +36,68 @@ def policy(browser: Browser, value: str) -> Candidate:
     if not changed:
         raise RuntimeError("No test profile available")
     browser.launch()
-    return Candidate(browser, browser.site.origin + "/meeting.html")
+    return Candidate(browser)
 
 
-def prompt(client: Candidate, evidence: Evidence, origin: str, button: str) -> dict:
+def prompt(client: Candidate, evidence: Evidence, origin: str) -> dict:
     case = PromptCase(client.browser, evidence, "meeting_routes")
-    client.go("https://example.com/")
+    open_public_page(case, "https://example.com")
+    mode = open_console(case)
     script = """(() => {
         const start = performance.now();
-        window.reply = fetch('%s/greeting').then(r => r.ok, () => false)
-            .then(ok => ({ok, ms: performance.now() - start}));
-        return true;
+        fetch('%s/greeting').then(r => r.ok, () => false).then(ok => {
+            document.body.innerText = 'MEET'+'TIME:'+JSON.stringify({ok, ms: performance.now() - start});
+        });
     })()""" % origin
-    start = time.monotonic()
-    client.value(script)
+
+    def answer() -> dict:
+        text = wait_until(lambda: _find_text_with(case, "MEETTIME:"), 12)
+        return json.loads(text.split("MEETTIME:", 1)[1]) if text else {"error": "no reply"}
+
+    start = _submit_console(case, mode, script)
     if not wait_until(case.sheet, 12):
         return {"error": "no sheet after twelve seconds"}
     shown = time.monotonic()
     case.shoot("question")
     time.sleep(0.6)
-    clicked = case.press(button)
-    result = client.value("window.reply")
+    clicked = case.press("Allow")
+    result = answer()
     result.update(sheetObservedMs=(shown - start) * 1000, clickMs=(clicked - start) * 1000)
-    client.value(script)
-    result["repeat"] = client.value("window.reply")
+    _submit_console(case, mode, script.replace("MEET", "NEXT"))
+    text = wait_until(lambda: _find_text_with(case, "NEXTTIME:"), 12)
+    result["repeat"] = json.loads(text.split("NEXTTIME:", 1)[1]) if text else {"error": "no reply"}
     return result
 
 
-def run(browser: Browser, evidence: Evidence) -> None:
-    if os.environ.get("GITHUB_ACTIONS") != "true":
-        raise RuntimeError("Only run on a disposable desktop")
-    browser.hidden_settings = (SETTING,)
-    browser.start_clean()
-    client = Candidate(browser, browser.site.origin + "/meeting.html")
-    for label, constraints in [("combined", "{video:true,audio:true}"), ("camera", "{video:true}"),
-                               ("microphone", "{audio:true}")]:
-        measure(evidence, label, lambda: device_question(client, evidence, label, constraints))
-    with Site(handler=ProgramHandler) as program:
-        try:
-            measure(evidence, "program", lambda: prompt(client, evidence, program.origin, "Allow"))
-        finally:
-            program.shutdown()
-    browser.start_clean()
-    for name, value in [("Standard", "default"), ("Public", "default_public_interface_only")]:
-        client = policy(browser, value)
-        rounds(browser, evidence, [(name, client)])
-
-
-def device_question(client: Candidate, evidence: Evidence, label: str, constraint: str) -> dict:
+def device_question(client: Candidate, evidence: Evidence, label: str) -> dict:
     case = PromptCase(client.browser, evidence, "meeting_routes")
-    client.go(client.browser.site.origin + "/meeting.html")
-    client.value("""document.querySelector('button').onclick = () => {
-        const start = performance.now();
-        window.reply = navigator.mediaDevices.getUserMedia(%s)
-            .then(stream => {
-                stream.getTracks().forEach(track => track.stop());
-                return {unexpectedGrant: true};
-            }, error => ({answer: error.name, ms: performance.now() - start}));
-    }; true""" % constraint)
-    start = time.monotonic()
+    client.go(client.browser.site.origin + "/meeting.html?mode=" + label)
     client.click()
-    sheet = wait_until(case.sheet, 8)
+    start = time.monotonic()
+    sheet = wait_until(case.sheet, 5)
     elapsed = (time.monotonic() - start) * 1000
     if sheet:
         case.shoot("media-" + label)
         time.sleep(0.65)
         case.press("Not now")
         case.gone()
-    result = client.value("window.reply")
-    if result.get("unexpectedGrant"):
-        result["error"] = "unexpected permission grant"
+    result = client.read("answer")
     result.update(shown=bool(sheet), observationMs=elapsed)
     return result
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("Only run on a disposable desktop")
+    client = Candidate(browser)
+    for label in ("combined", "camera", "microphone"):
+        measure(evidence, label, lambda: device_question(client, evidence, label))
+    with Site(handler=ProgramHandler) as program:
+        try:
+            measure(evidence, "program", lambda: prompt(client, evidence, program.origin))
+        finally:
+            program.shutdown()
+    browser.start_clean()
+    for name, value in [("Standard", "default"), ("Public", "default_public_interface_only")]:
+        client = policy(browser, value)
+        rounds(browser, evidence, [(name, client)])

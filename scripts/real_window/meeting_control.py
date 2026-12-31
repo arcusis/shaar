@@ -44,6 +44,9 @@ class Control:
     def value(self, expression: str):
         return request(self.endpoint + "/execute/sync", {"script": "return " + expression, "args": []})
 
+    def result(self) -> dict:
+        return self.value("window.result")
+
     def click(self) -> None:
         request(self.endpoint + "/window", {"handle": request(self.endpoint + "/window")})
         button = request(self.endpoint + "/element", {"using": "css selector", "value": "button"})

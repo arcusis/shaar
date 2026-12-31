@@ -422,7 +422,7 @@ private struct UnpackedExtensionRow: View {
   }
 }
 
-private struct UnpackedExtensionErrorsPopover: View {
+struct UnpackedExtensionErrorsPopover: View {
   let name: String
   let errors: [ManagedExtensionError]
 

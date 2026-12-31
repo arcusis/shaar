@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!-- Invented fixture: autofocus input + link to tall scrollable page. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Autofocus target</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 48px; background: rgb(240, 246, 236); font: 20px system-ui; }
+  input { font: inherit; padding: 10px 12px; width: 300px; display: block; margin-bottom: 24px; }
+  a { display: inline-block; padding: 14px 20px; background: #0f766e; color: #fff; text-decoration: none; border-radius: 6px; }
+</style>
+<input id="auto" type="text" autofocus autocomplete="off" aria-label="Auto input">
+<a id="go-scroll" href="/autofocus-scroll.html?name=scroll-target">Open scrollable page</a>
+<script src="/report.js"></script>
+<script>
+  document.getElementById("auto").addEventListener("input", event => {
+    report("typed", { value: event.target.value });
+  });
+</script>
+</html>

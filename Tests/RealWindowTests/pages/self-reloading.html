@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- Invented fixture: reloads itself once after 400ms to test address bar focus retention. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Self reloading</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 48px; background: rgb(246, 240, 230); font: 20px system-ui; }</style>
+<p id="status">Reloading fixture</p>
+<script src="/report.js"></script>
+<script>
+  const count = Number(sessionStorage.getItem("reloadCount") || "0") + 1;
+  sessionStorage.setItem("reloadCount", String(count));
+  report("reloaded", { count });
+  if (count < 3) {
+    setTimeout(() => location.reload(), 500);
+  }
+</script>
+</html>

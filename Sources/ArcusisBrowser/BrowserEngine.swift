@@ -130,6 +130,10 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored var mayTakeKeyboard: () -> Bool = {
     NSApp?.isActive == true && NSApp.keyWindow == nil
   }
+  /// Whether another Shaar window currently holds the keyboard (false in headless tests).
+  @ObservationIgnored var anotherWindowIsKey: () -> Bool = {
+    NSApp?.keyWindow != nil
+  }
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
   @ObservationIgnored var windowClosePatience: Duration = .seconds(3)
@@ -539,6 +543,19 @@ final class BrowserEngine: PageKeyboard {
         return
       }
       if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
+        if self.lastActivatedTabID == tab {
+          let pageHadKeyboard = TextInputSessionGuard.shared.endSessionForDepartingPage(
+            self.pageView(for: tab),
+            in: self.runtime.window(forID: self.windowID),
+            reason: "document-committed",
+            onlyIfSecureInputEnabled: true)
+          if pageHadKeyboard {
+            DispatchQueue.main.async { [weak self] in
+              guard let self, self.lastActivatedTabID == tab else { return }
+              self.takeFreeKeyboard(for: tab)
+            }
+          }
+        }
         if self.notificationNoticeTab == tab { self.notificationNoticeTab = nil }
         self.pages[tab]?.documentID = UUID()
         self.localhostErrorPills[tab]?.reset()
@@ -947,7 +964,7 @@ final class BrowserEngine: PageKeyboard {
       self?.performPictureInPicture(command, tabID: tab)
     }
     callbacks.onTabActivationRequest = { [weak self] identity, _ in
-      self?.showRequestedTab(identity)
+      self?.handleTabActivationRequest(identity)
     }
     store.onAutomaticPictureInPictureChanged = { [weak self] site, profile in
       self?.applyAutomaticPictureInPicture(site: site, profileID: profile)
@@ -1075,6 +1092,12 @@ final class BrowserEngine: PageKeyboard {
         let id = UUID(uuidString: identity)
       else { return }
       if self.fileViewerPane.handleTabClosed(tabID: id) { return }
+      if self.lastActivatedTabID == id {
+        TextInputSessionGuard.shared.endSessionForDepartingPage(
+          self.pageView(for: id),
+          in: self.runtime.window(forID: self.windowID),
+          reason: "tab-closed")
+      }
       self.tabsClosingChromiumNewTab.remove(id)
       self.store?.dismissHTTPAuth(forTabID: id)
       if self.tabsAwaitingProfileReassignment.remove(id) != nil {
@@ -1171,7 +1194,10 @@ final class BrowserEngine: PageKeyboard {
       let openerID = opener.flatMap(UUID.init(uuidString:))
       let openedFromPreview = self.fileViewerPane.isPreviewOpener(openerID)
       let effectiveOpenerID = openedFromPreview ? nil : openerID
-      let isKeptBehind = foreground && effectiveOpenerID.map(self.isUsedBehind) == true
+      let openedByAgent = effectiveOpenerID.map(self.isLastInputByAgent) == true
+      let isKeptBehind =
+        foreground && (openedByAgent || effectiveOpenerID.map(self.isUsedBehind) == true)
+      if openedByAgent { self.recordAgentInput(in: id) }
       if isKeptBehind { self.tabsKeptBehind.insert(id) }
       if let opener = effectiveOpenerID.flatMap({ self.tabEngines[$0] }) {
         self.tabEngines[id, default: .init()].visit.opens(from: opener.visit)
@@ -1614,6 +1640,12 @@ final class BrowserEngine: PageKeyboard {
   }
 
   func endPage(_ id: UUID) {
+    if lastActivatedTabID == id {
+      TextInputSessionGuard.shared.endSessionForDepartingPage(
+        pageView(for: id),
+        in: runtime.window(forID: windowID),
+        reason: "tab-close")
+    }
     closesInFlight.insert(id)
     runtime.closeTabID(id.uuidString)
     closesInFlight.remove(id)
@@ -1999,6 +2031,10 @@ final class BrowserEngine: PageKeyboard {
         // Its release reconciles again. The page of this window's last tab stays until then.
         lastActivatedTabID = nil
       } else if !isLive || lastActivatedTabID != shown {
+        if let departing = lastActivatedTabID, departing != shown {
+          TextInputSessionGuard.shared.deactivateForTabSwitch(
+            departingPageView: pageView(for: departing))
+        }
         tabAwaitingActivation = shown
         wakeIfSleeping(shown)
         runtime.activateTabID(shown.uuidString)

@@ -92,6 +92,33 @@ struct ActivationGuardTests {
     activationGuard.watchNotificationDelegateClass(NSObject.self)
     #expect(!NSObject().responds(to: NSSelectorFromString("activationIndependence")))
   }
+
+  @Test func agentInputStaysBehindForSixSecondsAndClearsImmediatelyOnPersonInput() {
+    leaveShaar()
+    person.time += 10
+    #expect(!activationGuard.keepsShaarBehind)
+    activationGuard.recordAgentInput()
+    #expect(activationGuard.keepsShaarBehind)
+    person.time += 5.9
+    #expect(activationGuard.keepsShaarBehind)
+    person.time += 0.1
+    #expect(!activationGuard.keepsShaarBehind)
+
+    activationGuard.recordAgentInput()
+    #expect(activationGuard.keepsShaarBehind)
+    activationGuard.clearAgentInput()
+    #expect(!activationGuard.keepsShaarBehind)
+  }
+
+  @Test func notificationClickStillComesForwardDuringAgentInput() {
+    leaveShaar()
+    person.time += 10
+    activationGuard.recordAgentInput()
+    #expect(activationGuard.keepsShaarBehind)
+    useNotification()
+    #expect(activationGuard.hasRecentNotificationClick)
+    #expect(!activationGuard.keepsShaarBehind)
+  }
 }
 
 private class EngineWindow: NSObject {

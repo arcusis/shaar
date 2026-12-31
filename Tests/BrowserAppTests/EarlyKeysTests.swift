@@ -14,6 +14,25 @@ import Testing
 /// Keys typed right after Command-T, before the field has the keyboard, go to the field.
 @Suite(.serialized, .keyboardTurn, .timeLimit(.minutes(1))) @MainActor
 struct EarlyKeysTests {
+  @Test func typingAfterASecondLossReachesTheCommandField() async throws {
+    let fixture = try EarlyKeysFixture()
+    defer { fixture.cleanUp() }
+    try fixture.press("t", .command)
+    _ = try await fixture.field(CommandPanel.searchPrompt)
+    try await Task.sleep(for: .milliseconds(100))
+    let window = try #require(fixture.window as? EarlyKeysWindow)
+    window.dropNextRestore = true
+    _ = window.makeFirstResponder(nil)
+    for _ in 0..<100 where window.dropNextRestore {
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(!window.dropNextRestore)
+    try await Task.sleep(for: .milliseconds(4))
+    try fixture.type("x")
+    #expect(await fixture.eventually { fixture.store.commandQuery == "x" })
+    #expect(fixture.page.keys.isEmpty)
+  }
+
   @Test func commandLauncherFilterSwitchesKeepKeysWaitingForTheField() async throws {
     let fixture = try EarlyKeysFixture()
     defer { fixture.cleanUp() }
@@ -751,6 +770,17 @@ private final class EarlyKeysPage: NSView {
 }
 
 private final class EarlyKeysWindow: NSWindow {
+  var dropNextRestore = false
+
+  override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    let accepted = super.makeFirstResponder(responder)
+    if accepted, responder is NSTextField, dropNextRestore {
+      dropNextRestore = false
+      _ = super.makeFirstResponder(nil)
+    }
+    return accepted
+  }
+
   /// Only one window at a time: the fields of two would take the keyboard from each other for ever.
   var hasKeyboard = true
   override var isKeyWindow: Bool { hasKeyboard }

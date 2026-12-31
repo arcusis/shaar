@@ -676,10 +676,6 @@
       "sha256": "204b9bf10111182d8f1f810d84f2a454722be605c4f379b74cf25e9d8818aaa8"
     },
     {
-      "file": "ThirdParty/ChromiumEngine/patches/0237-shaar-floating-video-keeps-its-frames.patch",
-      "sha256": "9901ff9c0aa37211eff06bb0433b998b00c58f7ef1758de7baad9cb4558fe8ad"
-    },
-    {
       "file": "ThirdParty/ChromiumEngine/patches/0238-shaar-plain-box-while-a-video-floats.patch",
       "sha256": "e5d1e33fbebee0a4a3317f21ba7b1e4666a3cff0af8ddf62363afb046e7336a3"
     }

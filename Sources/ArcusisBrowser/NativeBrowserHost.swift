@@ -192,6 +192,10 @@ final class NativeBrowserHost:
   private let presentation: Presentation
   private let usesPrimaryWindow: Bool
   let keyWindow: () -> NSWindow?
+  var isAppActive: () -> Bool = { NSApp?.isActive == true }
+  private var appIsActive: Bool {
+    isAppActive() || contexts.values.contains { $0.window.isKeyWindow }
+  }
   private var fullscreenEnd: FullscreenEndObserver?
   private let floatingPages = FloatingPageWindows()
   private let locationQuestion = LocationQuestion()
@@ -2246,6 +2250,13 @@ final class NativeBrowserHost:
       guard let context = contexts[id] else { throw WorkspaceError.invalidState }
       context.mayTakeKeyboard = userGesture
       if userGesture && type == "popup" { context.engine.popupKeyboard = .requested }
+      #if !SHAAR_APPSTORE
+        if !appIsActive && AgentTabUse.shared.hasActiveAgentTabs {
+          context.staysBehind = true
+          context.mayTakeKeyboard = false
+          context.engine.popupKeyboard = nil
+        }
+      #endif
       context.openedOver = previousFocus
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
@@ -2341,15 +2352,28 @@ final class NativeBrowserHost:
     destination.store.perform(.space(spaceID))
   }
 
+  static func shouldKeepPageWindowBehind(
+    isLastInputByAgent: Bool, isUsedByAgent: Bool, isUsedBehind: Bool,
+    isInWindowInUse: Bool, isAppActive: Bool, sourceWindowIsKey: Bool
+  ) -> Bool {
+    isLastInputByAgent
+      || (isUsedByAgent
+        && (!isInWindowInUse || isUsedBehind || !isAppActive || !sourceWindowIsKey))
+  }
+
   /// The user does not look at the page that opened the window, only an agent works there.
   private func keepBehind(
     _ context: NativeBrowserContext, openedBy tab: UUID, in source: NativeBrowserContext
   ) {
     let isInWindowInUse = source.id == context.openedOver
     guard
-      source.engine.isLastInputByAgent(tab)
-        || (source.engine.isUsedByAgent(tab)
-          && (!isInWindowInUse || source.engine.isUsedBehind(tab)))
+      Self.shouldKeepPageWindowBehind(
+        isLastInputByAgent: source.engine.isLastInputByAgent(tab),
+        isUsedByAgent: source.engine.isUsedByAgent(tab),
+        isUsedBehind: source.engine.isUsedBehind(tab),
+        isInWindowInUse: isInWindowInUse,
+        isAppActive: appIsActive,
+        sourceWindowIsKey: source.window.isKeyWindow)
     else { return }
     context.staysBehind = true
     context.mayTakeKeyboard = false
@@ -2387,6 +2411,7 @@ final class NativeBrowserHost:
             if let selected = context.store.session.selectedPage?.tab.id {
               context.engine.showHiddenDialog(in: selected)
             }
+            context.engine.settleHiddenMediaRequests()
           #endif
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
         }
@@ -2529,8 +2554,18 @@ final class NativeBrowserHost:
     }
   }
 
+  static func shouldKeepRecoveredWindowBehind(
+    isAgentOpened: Bool, staysBehind: Bool, isAppActive: Bool
+  ) -> Bool {
+    isAgentOpened || staysBehind || !isAppActive
+  }
+
   private func recoverLostWindow(_ id: UUID) {
     guard let context = contexts[id], !events.runtime.isQuitting else { return }
+    let keepBehind = Self.shouldKeepRecoveredWindowBehind(
+      isAgentOpened: agentOpenedWindows.contains(id),
+      staysBehind: context.staysBehind,
+      isAppActive: isAppActive())
     let frame = context.htmlFullscreen.restoreFrame ?? context.window.frame
     context.engine.onClosed = nil
     stopObserving(context)
@@ -2541,7 +2576,15 @@ final class NativeBrowserHost:
     do {
       try attach(id, source: frame, nativeWindowID: UUID().uuidString)
       if let replacement = contexts[id] { retargetMiniWindows(from: context, to: replacement) }
-      if presentation == .visible { contexts[id]?.window.makeKeyAndOrderFront(nil) }
+      if presentation == .visible, let replacement = contexts[id] {
+        if keepBehind {
+          replacement.staysBehind = true
+          replacement.mayTakeKeyboard = false
+          placeBehind(replacement)
+        } else {
+          replacement.window.makeKeyAndOrderFront(nil)
+        }
+      }
     } catch {
       report(error)
       retargetMiniWindows(closing: context)

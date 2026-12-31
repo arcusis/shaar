@@ -190,6 +190,10 @@ final class BrowserEngine: PageKeyboard {
   @ObservationIgnored var anotherWindowIsKey: () -> Bool = {
     NSApp?.keyWindow != nil
   }
+  /// Whether Shaar is currently the frontmost app (defaults to true in headless tests).
+  @ObservationIgnored var isAppActive: () -> Bool = {
+    NSApp?.isActive == true
+  }
   @ObservationIgnored var pageLeaves = PageLeaves()
   /// How long a closing window waits when no page ends and nobody is asked.
   @ObservationIgnored var windowClosePatience: Duration = .seconds(3)
@@ -430,6 +434,7 @@ final class BrowserEngine: PageKeyboard {
     })
     fileViewerPane = FileViewerPaneController()
     self.presentsNativePanels = presentsNativePanels
+    if !presentsNativePanels { isAppActive = { true } }
     allowedSavePromptKinds = savePromptKinds
     self.lazyPinnedTabs = lazyPinnedTabs
     setWindowNotice(runtime.startupNotice)
@@ -848,9 +853,16 @@ final class BrowserEngine: PageKeyboard {
     callbacks.onDesktopCaptureRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
       if self.fileViewerPane.handleDesktopCaptureRequest(payload) { return }
-      guard let request = DesktopCaptureRequest(payload: payload),
-        let store = self.store, store.requestDesktopCapture(request)
-      else {
+      guard let request = DesktopCaptureRequest(payload: payload) else {
+        self.events.resolveDesktopCapture(id, windowID: self.windowID, sourceID: nil)
+        return
+      }
+      if self.shouldHoldModalForAgent(request.tabID) {
+        self.reportAgentPageQuestion(in: request.tabID, asking: "screen sharing")
+        self.events.resolveDesktopCapture(id, windowID: self.windowID, sourceID: nil)
+        return
+      }
+      guard let store = self.store, store.requestDesktopCapture(request) else {
         self.events.resolveDesktopCapture(id, windowID: self.windowID, sourceID: nil)
         return
       }
@@ -862,6 +874,11 @@ final class BrowserEngine: PageKeyboard {
       guard let self, let id = payload["id"] as? String else { return }
       if self.fileViewerPane.handleWebShareRequest(payload) { return }
       guard let request = WebShareRequest(payload: payload), let store = self.store else {
+        self.events.resolveWebShare(id, windowID: self.windowID, outcome: .cancelled)
+        return
+      }
+      if self.shouldHoldModalForAgent(request.tabID) {
+        self.noteAgentPageQuestion(in: request.tabID, asking: "sharing")
         self.events.resolveWebShare(id, windowID: self.windowID, outcome: .cancelled)
         return
       }
@@ -877,6 +894,11 @@ final class BrowserEngine: PageKeyboard {
       guard let self, let id = payload["id"] as? String else { return }
       if self.fileViewerPane.handlePrintRequest(payload) { return }
       guard let request = PrintRequest(payload: payload), let store = self.store else {
+        self.events.resolvePrint(id, windowID: self.windowID, accepted: false)
+        return
+      }
+      if self.shouldHoldModalForAgent(request.tabID) {
+        self.reportAgentPageQuestion(in: request.tabID, asking: "printing")
         self.events.resolvePrint(id, windowID: self.windowID, accepted: false)
         return
       }
@@ -967,9 +989,22 @@ final class BrowserEngine: PageKeyboard {
     callbacks.onHTTPAuthRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
       if self.fileViewerPane.handleHTTPAuthRequest(payload) { return }
-      guard let request = HTTPAuthRequest(payload: payload),
-        let store = self.store, store.requestHTTPAuth(request)
-      else {
+      guard let request = HTTPAuthRequest(payload: payload) else {
+        if let tabID = payload["tabID"] as? String {
+          self.events.rejectHTTPAuth(
+            id, tabID: tabID,
+            windowID: payload["windowID"] as? String ?? "")
+        }
+        return
+      }
+      if self.shouldHoldModalForAgent(request.tabID) {
+        self.reportAgentPageQuestion(in: request.tabID, asking: "HTTP sign-in")
+        self.events.rejectHTTPAuth(
+          id, tabID: request.tabID.uuidString,
+          windowID: payload["windowID"] as? String ?? self.windowID)
+        return
+      }
+      guard let store = self.store, store.requestHTTPAuth(request) else {
         if let tabID = payload["tabID"] as? String {
           self.events.rejectHTTPAuth(
             id, tabID: tabID,
@@ -1259,8 +1294,9 @@ final class BrowserEngine: PageKeyboard {
       let effectiveOpenerID = openedFromPreview ? nil : openerID
       let openedByAgent = effectiveOpenerID.map(self.isLastInputByAgent) == true
       let isKeptBehind =
-        foreground && (openedByAgent || effectiveOpenerID.map(self.isUsedBehind) == true)
-      if openedByAgent { self.recordAgentInput(in: id) }
+        foreground
+        && (openedByAgent || effectiveOpenerID.map(self.shouldSuppressFocusForAgent) == true)
+      if openedByAgent || isKeptBehind { self.recordAgentInput(in: id) }
       if isKeptBehind { self.tabsKeptBehind.insert(id) }
       if let opener = effectiveOpenerID.flatMap({ self.tabEngines[$0] }) {
         self.tabEngines[id, default: .init()].visit.opens(from: opener.visit)
@@ -2259,6 +2295,13 @@ final class BrowserEngine: PageKeyboard {
     guard !isClosed, let id = UUID(uuidString: identity),
       runtime.windowID(forTabID: identity) == windowID
     else { return }
+    if active && shouldSuppressFocusForAgent(id) {
+      if let profile = store?.session.profileID(forTabID: id) {
+        _ = runtime.exitFullscreen(
+          forTabID: identity, windowID: windowID, profileID: profile.uuidString)
+      }
+      return
+    }
     store?.receiveHTMLFullscreen(id, active: active)
   }
 
@@ -2448,6 +2491,11 @@ final class BrowserEngine: PageKeyboard {
       events.dropInstall(payload, reason: "invalid request details")
       return
     }
+    if shouldHoldModalForAgent(request.tabID) {
+      reportAgentPageQuestion(in: request.tabID, asking: "installing an extension")
+      events.dropInstall(payload, reason: "tab is used by an agent")
+      return
+    }
     if isRequestFromHiddenExtensionPopup(request) {
       events.dropInstall(payload, reason: "extension popup is hidden")
       return
@@ -2502,9 +2550,15 @@ final class BrowserEngine: PageKeyboard {
       events.resolveSavePrompt(id, windowID: windowID, decision: ignored)
       return
     }
-    guard let store, let request = SavePromptRequest(payload: payload),
-      store.requestSavePrompt(request)
-    else {
+    guard let store, let request = SavePromptRequest(payload: payload) else {
+      events.resolveSavePrompt(id, windowID: windowID, decision: ignored)
+      return
+    }
+    if shouldHoldModalForAgent(request.tabID) {
+      events.resolveSavePrompt(id, windowID: windowID, decision: ignored)
+      return
+    }
+    guard store.requestSavePrompt(request) else {
       events.resolveSavePrompt(id, windowID: windowID, decision: ignored)
       return
     }
@@ -2550,17 +2604,30 @@ final class BrowserEngine: PageKeyboard {
     decideWebsitePermission(request, in: store)
   }
 
-  /// True when the request has to wait until its tab is in front.
+  /// True when the request has to wait until its tab is in front of the user.
   private func keepsHidden(_ request: WebsitePermissionRequest, in store: BrowserStore) -> Bool {
-    guard request.stays(in: store.session), !request.matches(store.session) else { return false }
-    hiddenMediaRequests.append(request)
-    return true
+    guard request.stays(in: store.session) else { return false }
+    if !request.matches(store.session) {
+      if isUsedByAgent(request.tabID) {
+        noteAgentPageQuestion(in: request.tabID, asking: "site permissions")
+      }
+      hiddenMediaRequests.append(request)
+      return true
+    }
+    if shouldHoldModalForAgent(request.tabID) {
+      noteAgentPageQuestion(in: request.tabID, asking: "site permissions")
+      hiddenMediaRequests.append(request)
+      return true
+    }
+    return false
   }
 
   /// Decides what waited for the tab in front, and ends what waits for a tab that left.
-  private func settleHiddenMediaRequests() {
+  func settleHiddenMediaRequests() {
     guard let store else { return }
-    let shown = hiddenMediaRequests.filter { $0.matches(store.session) }
+    let shown = hiddenMediaRequests.filter {
+      $0.matches(store.session) && !shouldHoldModalForAgent($0.tabID)
+    }
     let left = hiddenMediaRequests.filter { !$0.stays(in: store.session) }
     let settled = Set((shown + left).map(\.id))
     hiddenMediaRequests.removeAll { settled.contains($0.id) }
@@ -2842,8 +2909,17 @@ final class BrowserEngine: PageKeyboard {
   private func requestExternalApp(_ payload: [String: Any]) {
     guard let id = payload["id"] as? String else { return }
     guard let request = Self.externalAppRequest(from: payload, windowID: windowID),
-      let store, request.matches(store.session)
+      let store
     else {
+      events.resolveExternalApp(id, windowID: windowID, accepted: false)
+      return
+    }
+    if shouldHoldModalForAgent(request.tabID) {
+      noteAgentPageQuestion(in: request.tabID, asking: "opening an external app")
+      events.resolveExternalApp(id, windowID: windowID, accepted: false)
+      return
+    }
+    guard request.matches(store.session) else {
       events.resolveExternalApp(id, windowID: windowID, accepted: false)
       return
     }

@@ -37,6 +37,7 @@
     /// The name of the agent for every tab that one uses or used a short while ago. Empty if the
     /// agent did not say its name.
     private(set) var names: [UUID: String] = [:]
+    var hasActiveAgentTabs: Bool { !names.isEmpty }
     /// Tabs the user took back.
     private(set) var stopped: Set<UUID> = []
     /// Tabs that an agent closes right now.
@@ -86,6 +87,8 @@
 
     /// What the page of each tab opened since the last answer about it.
     @ObservationIgnored private var opened: [UUID: [UUID]] = [:]
+    /// Non-blocking page questions held out of the user's way, attached as notes on the next reply.
+    @ObservationIgnored private var notes: [UUID: [String]] = [:]
     @ObservationIgnored private var dialogs: [UUID: Dialog] = [:]
     @ObservationIgnored private var work: [UUID: [UUID: Work]] = [:]
     @ObservationIgnored private let turns = AgentTurns<UUID>()
@@ -211,6 +214,7 @@
     func mark(_ tab: UUID, by agent: String?) {
       let name = agent.map { String($0.prefix(40)) } ?? names[tab] ?? ""
       if names[tab] != name { names[tab] = name }
+      ARCShaarActivationGuard()?.setHasActiveAgentTabs(!names.isEmpty)
       ends[tab]?.cancel()
       ends[tab] = Task { [weak self, lasting] in
         do { try await Task.sleep(for: lasting) } catch { return }
@@ -222,7 +226,9 @@
     private func forget(_ tab: UUID) {
       ends.removeValue(forKey: tab)?.cancel()
       names[tab] = nil
+      ARCShaarActivationGuard()?.setHasActiveAgentTabs(!names.isEmpty)
       opened[tab] = nil
+      notes[tab] = nil
       sessions[tab] = nil
       onForgotten?(tab)
       // Nobody sees this dialog and nobody will answer it. The page would wait for ever.
@@ -235,6 +241,28 @@
 
     /// Gives them once.
     func takeOpened(by tab: UUID) -> [UUID] { opened.removeValue(forKey: tab) ?? [] }
+
+    /// Tells the agent in `tab` why a blocking page question stopped its turn.
+    func reportPageQuestion(in tab: UUID, asking what: String) {
+      end(
+        tab,
+        for: AgentError(
+          .dialogOpen, "The page asks for \(what). The user has to answer in Shaar."))
+    }
+
+    /// Records a non-blocking page question as a note on the agent's reply without aborting it.
+    func notePageQuestion(in tab: UUID, asking what: String) {
+      guard names[tab] != nil else { return }
+      let message = "The page asks for \(what). The user has to answer in Shaar."
+      if notes[tab]?.contains(message) != true {
+        notes[tab, default: []].append(message)
+      }
+    }
+
+    /// Gives and clears pending non-blocking notes for `tab`.
+    func takeNotes(in tab: UUID) -> [String] {
+      notes.removeValue(forKey: tab) ?? []
+    }
 
     private func end(_ tab: UUID, for reason: AgentError) {
       for id in (work[tab] ?? [:]).keys {
@@ -271,9 +299,11 @@
         forget(tab)
       }
       stopped = []
+      notes = [:]
       agentInputUntil = [:]
       activeAgentInputs = [:]
       ARCShaarActivationGuard()?.clearAgentInput()
+      ARCShaarActivationGuard()?.setHasActiveAgentTabs(false)
     }
   }
 

@@ -392,6 +392,25 @@ class FloatingVideoTests(unittest.TestCase):
                 departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
             return ev.checks[0].status
 
+    def test_only_the_037_baseline_samples_below_the_moving_square(self):
+        for baseline, expected in ((None, (0.28, 0.34)), ("0.3.7", (0.68, 0.95)), ("0.3.8", (0.28, 0.34))):
+            with self.subTest(baseline=baseline):
+                ev = evidence.Evidence(Path("."), baseline_version=baseline)
+                player = departures.Departure(mock.Mock(), ev, "x", departures.VIDEO, False)
+                self.assertEqual(player.clip_rows, expected)
+
+    def test_setup_checks_the_selected_space_even_when_no_click_is_needed(self):
+        from scenarios import last_window_tabs as windows
+        for initial in ("Personal", "Work"):
+            steps = mock.Mock()
+            with patch.object(windows, "header", return_value=initial), patch.object(windows, "switch_space") as switch:
+                windows.select_for_setup(steps, "Work")
+                if initial == "Work":
+                    switch.assert_not_called()
+                    steps.check.assert_called_once_with("Work is selected for setup", True, "Work")
+                else:
+                    switch.assert_called_once_with(steps, "Work", check_name="Work is selected for setup")
+
     def test_playback_bar_does_not_hide_the_sampled_video(self):
         with tempfile.TemporaryDirectory() as directory:
             ev = evidence.Evidence(Path(directory))
@@ -614,6 +633,26 @@ class LatePromptTests(unittest.TestCase):
 
 
 class ScenarioHelperTests(unittest.TestCase):
+    def test_public_page_text_is_measured_only_inside_the_screen(self):
+        from scenarios import webkit_failed_pages as pages
+        screen = dict(x=0, y=0, width=1024, height=768)
+        frame = dict(x=20, y=740, width=90, height=270)
+        self.assertEqual(pages.visible_sample(frame, screen), dict(x=20, y=740, width=90, height=28))
+        self.assertIsNone(pages.visible_sample({**frame, "y": 987}, screen))
+
+    def test_case_and_scenario_completion_are_explicit(self):
+        import steps
+        app = mock.Mock(desktop=fake_desktop(), ignored_clicks=[])
+        app.desktop.windows.return_value = []
+        app.running.return_value = False
+        with tempfile.TemporaryDirectory() as directory:
+            ev = evidence.Evidence(Path(directory))
+            steps.run_cases(app, ev, {"sample": lambda case: case.check("ready", True)})
+            with patch.object(runner.importlib, "import_module", return_value=mock.Mock()):
+                runner.run_scenario("sample", app, ev)
+            self.assertIn("the case runs to its end", [c.name for c in ev.checks if c.status == evidence.PASS])
+            self.assertIn("the scenario runs to its end", [c.name for c in ev.checks if c.status == evidence.PASS])
+
     def test_clear_site_data_handler_keeps_a_cookie_and_numbers_its_file(self):
         site = site_server.Site()
         self.addCleanup(site.server_close)

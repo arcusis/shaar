@@ -37,7 +37,7 @@ def rules(data: dict) -> dict:
     return data.get("profile", {}).get("content_settings", {}).get("exceptions", {}).get("cookies", {})
 
 
-def installed(browser: Browser, evidence: Evidence) -> Path:
+def installed(browser: Browser, evidence: Evidence) -> Path | None:
     for path in browser.data_directories()[0].rglob("Preferences"):
         if not path.is_file() or path.is_symlink():
             continue
@@ -53,7 +53,7 @@ def installed(browser: Browser, evidence: Evidence) -> Path:
         evidence.check(NAME, "Sign-in frames are allowed only under the three HTTPS Teams origins",
                        tops == {"https://" + host for host in TOPS} and len(pairs) == 3, sorted(tops))
         return path
-    raise RuntimeError("Fresh profile has no Teams sign-in cookie rules")
+    return None
 
 
 def local_pair(browser: Browser, path: Path, enable: bool) -> None:
@@ -81,6 +81,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
     probe(browser, evidence, "Unlisted frame blocked at startup", "a.localhost", False)
     stop(browser)
     path = installed(browser, evidence)
+    if not evidence.check(NAME, "the profile includes Teams sign-in rules", path is not None):
+        return
     local_pair(browser, path, True)
     browser.launch()
     probe(browser, evidence, "First-party seed with local rule", "127.0.0.1", True)

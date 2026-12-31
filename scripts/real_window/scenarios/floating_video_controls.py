@@ -97,6 +97,8 @@ def seek(case: Case) -> None:
 @with_new_profile
 def tracks(case: Case) -> None:
     original = start(case, "tracks")
+    if not case.check("the player has a timeline", wait_until(lambda: case.browser.element("Playback position"), 5)):
+        return
     seek(case)
     action(case, "tracks", "previous", "previoustrack")
     action(case, "tracks", "next", "nexttrack")
@@ -148,6 +150,8 @@ def keep_typing(case: Case) -> None:
 @with_new_profile
 def call(case: Case) -> None:
     start(case, "call")
+    if not case.check("the call has a microphone button", wait_until(lambda: case.browser.element("pip-microphone"), 5)):
+        return
     action(case, "call", "microphone", "togglemicrophone")
     action(case, "call", "camera", "togglecamera")
     for label in ("Microphone muted. Unmute microphone", "Camera off. Turn on camera"):

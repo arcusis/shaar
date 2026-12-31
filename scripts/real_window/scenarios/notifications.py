@@ -464,7 +464,7 @@ def from_page(case: PromptCase, page: str = "page-sender") -> None:
     notify(case, page, "from-page", "Real window page note", "note-show", (page, "note-click"))
 
 
-def second_persistent_alert(case: PromptCase, prior_outcome: str | None) -> None:
+def second_persistent_alert(case: PromptCase) -> None:
     """Sends a second persistent alert after Allow to verify whether macOS presents it as an alert or banner."""
     page = "second-alert"
     case.browser.open(f"/notifications.html?name={page}", page)
@@ -480,27 +480,23 @@ def second_persistent_alert(case: PromptCase, prior_outcome: str | None) -> None
     shown = wait_until(wait_banner, 20, 0.3)
     case.shoot("banner")
     subrole = shown.get("subrole") if shown else None
-    immediate_fallback = prior_outcome == OUTCOME_HELPER_FALLBACK
-    if immediate_fallback and shown:
-        case.desktop.click(*center(shown["frame"]))
-        case.check("the banner is on screen", shown, {"subrole": subrole, "texts": texts(shown)})
-    else:
-        case.check("the banner is on screen", shown,
-                   {"subrole": subrole, "texts": texts(shown)} if shown else "no banner")
-        if not shown:
-            system_log(case, "second-alert")
-            chromium_log(case, "second-alert")
-            raise BrowserError("There is no banner to click")
-        time.sleep(8)
-        still_shown = banner(case, ALERT_TITLE)
-        case.check("the second alert stays on screen until clicked", still_shown,
-                   {"subrole": still_shown.get("subrole") if still_shown else subrole})
-        if not still_shown:
-            check_shown_once(case, page, "note-show", started)
-            system_log(case, "second-alert")
-            chromium_log(case, "second-alert")
-            return
-        case.desktop.click(*center(still_shown["frame"]))
+    # A prior request cannot establish how this alert was delivered.
+    case.check("the banner is on screen", shown,
+               {"subrole": subrole, "texts": texts(shown)} if shown else "no banner")
+    if not shown:
+        system_log(case, "second-alert")
+        chromium_log(case, "second-alert")
+        raise BrowserError("There is no banner to click")
+    time.sleep(8)
+    still_shown = banner(case, ALERT_TITLE)
+    case.check("the second alert stays on screen until clicked", still_shown,
+               {"subrole": still_shown.get("subrole") if still_shown else subrole})
+    if not still_shown:
+        check_shown_once(case, page, "note-show", started)
+        system_log(case, "second-alert")
+        chromium_log(case, "second-alert")
+        return
+    case.desktop.click(*center(still_shown["frame"]))
     clicked = case.site.wait(page, "note-click", since=started, timeout=8)
     time.sleep(1.5)
     case.shoot("clicked")
@@ -517,14 +513,9 @@ def second_persistent_alert(case: PromptCase, prior_outcome: str | None) -> None
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    first_alert_outcome: list[str] = []
-
     def first_alert(case: PromptCase) -> None:
         notify(case, "first-alert", "alert", ALERT_TITLE, "note-show",
-               ("first-alert", "note-click"), alert_outcome=first_alert_outcome)
-
-    def second_alert(case: PromptCase) -> None:
-        second_persistent_alert(case, first_alert_outcome[-1] if first_alert_outcome else None)
+               ("first-alert", "note-click"))
 
     def from_worker(case: PromptCase) -> None:
         notify(case, "worker-sender", "from-worker", "Real window worker note", "worker-note-show",
@@ -535,7 +526,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "notification permission": allow,
         "notification from a page": from_page,
         "first persistent alert": first_alert,
-        "second persistent alert": second_alert,
+        "second persistent alert": second_persistent_alert,
         "notification from a worker": from_worker,
         "notification after Settings": after_settings,
         "notification after another site": after_another_site,

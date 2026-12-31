@@ -15,6 +15,26 @@ from scenarios import notifications_60s_proof as proof
 
 
 class AlertTimingTests(unittest.TestCase):
+    def test_only_correlated_os_rejection_and_app_delivery_on_ad_hoc_build_count(self):
+        lines = [
+            "usernoted[1:abc] Failed to find or validate client of identifier "
+            "com.arcusis.shaar.helper.aperitif.alerts with audit token <PID: 42;>",
+            "Shaar Helper (Aperitif Alerts)[42:abc] [com.arcusis.shaar.helper.aperitif.alerts] "
+            "Requested authorization [ didGrant: 0 hasError: 1 hasCompletionHandler: 1 ]",
+            'usernoted[1:abc] Added request <NotificationRecord app:"com.arcusis.browser" '
+            'ident:"ID" req:"r|Profile 4|n#http://127.0.0.1:1234#ABC">',
+        ]
+        origin = "http://127.0.0.1:1234"
+        self.assertTrue(proof.helper_rejected(lines, origin, "adhoc"))
+        for missing in range(len(lines)):
+            self.assertFalse(proof.helper_rejected(lines[:missing] + lines[missing + 1:], origin, "adhoc"))
+        for signature in ("unknown", "Developer ID Application"):
+            self.assertFalse(proof.helper_rejected(lines, origin, signature))
+        self.assertFalse(proof.helper_rejected(lines, origin + "5", "adhoc"))
+        for old, new in (("42:", "43:"), ("hasError: 1", "hasError: 0"), ("aperitif", "other")):
+            self.assertFalse(proof.helper_rejected([lines[0], lines[1].replace(old, new), lines[2]], origin, "adhoc"))
+        self.assertFalse(proof.helper_rejected(lines + [lines[-1]], origin, "adhoc"))
+
     def test_short_banner_during_tab_switch_fails_persistence_only(self):
         case = Mock()
         sent, observed = Event(), Event()
@@ -33,7 +53,7 @@ class AlertTimingTests(unittest.TestCase):
             return None
 
         case.browser.open.side_effect = open_tab
-        with patch.multiple(proof, banner=banner, dismiss_tips_banners=Mock(), system_log=Mock(),
+        with patch.multiple(proof, banner=banner, alert_evidence=Mock(return_value=False), dismiss_tips_banners=Mock(), system_log=Mock(),
                             check_shown_once=Mock(), PERSISTENT_WAIT_SECONDS=0):
             proof.persistent_alert_stays_60s(case)
         checks = {call.args[0]: bool(call.args[1]) for call in case.check.call_args_list}

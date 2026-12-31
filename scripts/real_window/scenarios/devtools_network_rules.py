@@ -247,7 +247,14 @@ def shared_folder_rules(case: Case) -> None:
         wanted_project = project_label(PROJECT_FOLDER)
 
         case.browser.open("/plain.html?name=site-a", "site-a")
-        control = open_network_rules_drawer(case)
+        try:
+            control = open_network_rules_drawer(case)
+        except BrowserError as error:
+            if str(error) != "DevTools Network rules drawer (Rules for) did not appear":
+                raise
+            case.check("Network rules offers a scope menu", False)
+            return
+        case.check("Network rules offers a scope menu", True)
         case.look("site-a-initial")
         case.check("control: site A starts on This site", scope_value(control) == THIS_SITE, scope_value(control))
 

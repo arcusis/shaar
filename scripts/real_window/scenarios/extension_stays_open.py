@@ -173,7 +173,15 @@ def load_unpacked_extensions(steps: Steps, extensions: list[tuple[Path, str]]) -
     open_settings(browser, "extensions")
     bring_settings_front(browser)
     enable_developer_mode(browser)
-    load_unpacked_folders(steps, [folder for folder, _ in extensions])
+    try:
+        load_unpacked_folders(steps, [folder for folder, _ in extensions])
+    except BrowserError as error:
+        if str(error) != "Add Extensions menu button not found":
+            raise
+        steps.check("Settings offers Add Extensions", False)
+        close_settings(browser)
+        return {}
+    steps.check("Settings offers Add Extensions", True)
     for _, name in extensions:
         wait_until(lambda n=name: find(browser, n, timeout=0) is not None, 15, 0.3)
     close_settings(browser)
@@ -350,7 +358,7 @@ def run_activetab_checks(steps: Steps) -> None:
     if inject:
         browser.desktop.click(*center(inject["frame"]))
     steps.check(
-        "activeTab grant from tab A does NOT leak to tab B",
+        "the extension reports the expected result on tab B",
         wait_until(lambda: "injected-denied" in area_text(popup_area(browser, ACTIVETAB_NAME)), 5),
     )
     close_btn = find(browser, f"Close {ACTIVETAB_NAME} extension", "AXButton", timeout=3)
@@ -375,6 +383,6 @@ def run(browser: Browser, evidence: Evidence) -> None:
         if loaded.get(VAULT_NAME):
             run_vault_checks(steps)
 
-        steps = Steps(browser, evidence, "activeTab non-leakage")
+        steps = Steps(browser, evidence, "activeTab popup after a tab switch")
         if loaded.get(ACTIVETAB_NAME):
             run_activetab_checks(steps)

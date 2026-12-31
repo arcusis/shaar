@@ -244,11 +244,18 @@ def localhost_popup_postmessage_and_close(case: Case) -> None:
     received = None
     if opened and child_tab:
         # Wait until the child loads its real localhost document (not a blocked error page).
-        wait_until(
-            lambda: bool(tool.value(child_tab, "document.getElementById('field') !== null")),
-            10,
-            0.2,
-        )
+        try:
+            loaded = wait_until(
+                lambda: bool(tool.value(child_tab, "document.getElementById('field') !== null")),
+                10,
+                0.2,
+            )
+        except BrowserError as error:
+            if not str(error).startswith("shaar eval: {'code': 'unsupported',"):
+                raise
+            loaded = False
+        if not case.check("the popup loads the local page", loaded):
+            return
         has_opener = bool(tool.value(child_tab, "Boolean(window.opener && !window.opener.closed)"))
         if has_opener:
             tool.value(child_tab, "window.opener.postMessage('signin-token-4677', '*'); setTimeout(() => window.close(), 50); true")

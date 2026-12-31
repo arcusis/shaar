@@ -128,7 +128,8 @@ extension BrowserEngine {
     }
     let comesNow = runtime.isQuitting || mayTakeKeyboard()
     returnToScreen(givingKeyboard: comesNow)
-    guard !comesNow else { return true }
+    // The window can become key during its return, before a waiting question exists.
+    if comesNow || hostWindow?.isKeyWindow == true { return true }
     offScreen.waits = id
     setTabNotice(
       ShellL10n.string("This page asks whether to leave it. Click its window to answer."), for: id)

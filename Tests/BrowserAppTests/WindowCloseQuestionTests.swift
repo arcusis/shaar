@@ -769,6 +769,48 @@ struct WindowCloseQuestionTests {
     #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
   }
 
+  @Test func returningWithoutTheKeyboardNeverPublishesTheSheetDuringLayout() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let asks = fixture.tabs[0]
+    fixture.context.engine.mayTakeKeyboard = { false }
+    await fixture.closeWithSlowPagesBehind([asks])
+    let store = fixture.context.store
+    var returns = 0
+    fixture.window.onOrderFront = {
+      returns += 1
+      #expect(store.sheet == nil)
+      store.presentNextConsent()
+      #expect(store.sheet == nil)
+    }
+    defer { fixture.window.onOrderFront = nil }
+    fixture.runtime.ask(asks.uuidString)
+    #expect(await fixture.reaches { fixture.context.engine.notice != nil })
+    #expect(returns == 1)
+    #expect(fixture.question == nil)
+    fixture.window.takeKeyboard()
+    #expect(fixture.question == asks)
+    #expect(store.leaveQuestions.count == 1)
+    fixture.answer(leave: false)
+    await fixture.settle()
+    #expect(fixture.question == nil && store.leaveQuestions.isEmpty)
+  }
+
+  @Test func takingTheKeyboardDuringTheReturnShowsTheQuestionOnce() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let asks = fixture.tabs[0]
+    fixture.context.engine.mayTakeKeyboard = { false }
+    await fixture.closeWithSlowPagesBehind([asks])
+    let window = fixture.window
+    window.onOrderFront = { [weak window] in window?.takeKeyboard() }
+    fixture.runtime.ask(asks.uuidString)
+    #expect(await fixture.reaches { window.isShown })
+    #expect(fixture.question == asks)
+    #expect(fixture.context.store.leaveQuestions.count == 1)
+    #expect(fixture.context.engine.notice == nil)
+  }
+
   @Test func closingAWindowAgainShowsTheQuestionThatWaits() async throws {
     let fixture = try await Fixture(pages: 2)
     defer { fixture.cleanUp() }
@@ -1707,7 +1749,11 @@ private final class UnseenWindow: NSWindow {
     isShown = true
     timesGivenKeyboard += 1
   }
-  override func orderFront(_ sender: Any?) { isShown = true }
+  var onOrderFront: (() -> Void)?
+  override func orderFront(_ sender: Any?) {
+    onOrderFront?()
+    isShown = true
+  }
   var onOut: (() -> Void)?
   override func orderOut(_ sender: Any?) {
     isShown = false

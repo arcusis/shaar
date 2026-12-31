@@ -72,6 +72,18 @@ ALERT_SERVICE_HELPERS = {
     "Shaar Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
     "Shaar Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
 }
+# Undocumented Apple Info.plist key read by usernoted for modern UNUserNotificationCenter
+# clients; applied ONLY to the two Alerts helpers so persistent web notifications stay on screen (#4627).
+ALERT_NOTIFICATION_CENTER_SETTINGS = {
+    "UNDefaultSettings": {
+        "UNSettingAlerts": True,
+        "UNSettingBadges": True,
+        "UNSettingSounds": True,
+        "UNSettingNotificationCenter": True,
+        "UNSettingLockScreen": True,
+        "UNSettingModalAlertStyle": True,
+    },
+}
 PLAIN_APERITIF_HELPERS = {
     "Chromium Helper (Aperitif).app",
     "Shaar Helper (Aperitif).app",
@@ -515,6 +527,11 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]], str
                 values.get("CFBundleIconFile")) != (
                 identifier, executable_name, display_name, display_name, icon_name):
             raise VerifyError("helper_identity_mismatch")
+        if alert_service:
+            if values.get("UNUserNotificationCenter") != ALERT_NOTIFICATION_CENTER_SETTINGS:
+                raise VerifyError("helper_identity_mismatch")
+        elif "UNUserNotificationCenter" in values:
+            raise VerifyError("helper_identity_mismatch")
         local_network = values.get("NSLocalNetworkUsageDescription")
         if plain_aperitif:
             if local_network != LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]:
@@ -656,6 +673,8 @@ def _signed_packaging(payload, framework: Path, version: str, nested: dict,
         }
         if plain_aperitif:
             helper_plist_info["NSLocalNetworkUsageDescription"] = LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
+        if alert:
+            helper_plist_info["UNUserNotificationCenter"] = ALERT_NOTIFICATION_CENTER_SETTINGS
         info[f"{contents}/Info.plist"] = helper_plist_info
         files[f"{resources}/{icon_name}"] = icon
         removed.add(f"{resources}/Assets.car")

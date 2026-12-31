@@ -453,6 +453,9 @@ class SelectionTests(unittest.TestCase):
                 expect_problems,
                 (engine, runner_name),
             )
+        # builds.json no longer excuses #4627 on any runner or engine.
+        live = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
+        self.assertEqual(evidence.expected_failures(live, 82, runner="xcode-27"), ({}, {}))
 
     def test_the_candidate_may_fail_nothing(self):
         record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]

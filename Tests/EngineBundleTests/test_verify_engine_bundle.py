@@ -139,6 +139,8 @@ class EngineBundleVerifierTests(unittest.TestCase):
             }
             if plain_aperitif:
                 info["NSLocalNetworkUsageDescription"] = verifier.LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
+            if alert_service:
+                info["UNUserNotificationCenter"] = verifier.ALERT_NOTIFICATION_CENTER_SETTINGS
             (helper / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
             resources_dir = helper / "Contents/Resources"
             resources_dir.mkdir()
@@ -269,6 +271,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
                     ("CFBundleName", "Shaar Helper"),
                     ("CFBundleDisplayName", "Shaar Helper"),
                     ("CFBundleIconFile", "Shaar.icns"),
+                    ("UNUserNotificationCenter", {"UNDefaultSettings": {"UNSettingModalAlertStyle": False}}),
                 ):
                     with self.subTest(field=field):
                         altered = dict(correct, **{field: wrong})
@@ -778,6 +781,24 @@ class EngineBundleVerifierTests(unittest.TestCase):
             verifier._atomic_report(report, result, [self.repo, self.archive, self.app])
 
             self.assertEqual(json.loads(report.read_text()), result)
+
+
+    def test_non_alert_helpers_must_not_carry_notification_center_settings(self):
+        for name in ("Shaar Helper.app", "Shaar Helper (GPU).app", "Shaar Helper (Renderer).app",
+                     "Shaar Helper (Aperitif).app", "Shaar Helper (Aperitif GPU).app",
+                     "Shaar Helper (Aperitif Renderer).app"):
+            with self.subTest(helper=name):
+                plist_path = self.helpers / name / "Contents/Info.plist"
+                original = plist_path.read_bytes()
+                try:
+                    info = plistlib.loads(original)
+                    info["UNUserNotificationCenter"] = verifier.ALERT_NOTIFICATION_CENTER_SETTINGS
+                    plist_path.write_bytes(plistlib.dumps(info))
+                    report = self.verify()
+                    self.assertEqual(report["verification"], "failed")
+                    self.assertEqual(report["reason"], "helper_identity_mismatch")
+                finally:
+                    plist_path.write_bytes(original)
 
 
 if __name__ == "__main__":

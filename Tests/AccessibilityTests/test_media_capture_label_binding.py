@@ -14,11 +14,9 @@ class MediaCaptureLabelBindingTests(unittest.TestCase):
         source = (ROOT / "Sources/ArcusisBrowser/MediaCaptureIndicator.swift").read_text(
             encoding="utf-8"
         )
-        label = source.split("} label: {", 2)[2].split(".menuIndicator(", 1)[0]
-
         self.assertIn(
-            '.spoken(as: PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count))',
-            label,
+            'spokenName: PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count)',
+            source,
         )
 
 

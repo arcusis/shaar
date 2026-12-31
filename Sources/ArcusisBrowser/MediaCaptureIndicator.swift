@@ -12,24 +12,22 @@ struct MediaCaptureIndicator: View {
   var body: some View {
     let capturingTabs = self.capturingTabs
     if !capturingTabs.isEmpty {
-      Menu {
-        ForEach(capturingTabs) { tab in
-          Button {
+      PopUpMenuButton(
+        style: .borderlessCaption(
+          title: PanelsL10n.string("In use"),
+          symbol: captureSymbol(for: capturingTabs),
+          color: .systemRed),
+        spokenName: PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count),
+        help: PanelsL10n.string(
+          "Camera, microphone, or screen capture is active. Choose a tab to return to it."),
+        identifier: nil
+      ) {
+        capturingTabs.map { tab in
+          .action(title: "\(tab.spaceName): \(tab.title) — \(tab.resources)") {
             store.perform(.tab(space: tab.spaceID, tab: tab.id))
-          } label: {
-            Text("\(tab.spaceName): \(tab.title) — \(tab.resources)")
           }
         }
-      } label: {
-        Label(PanelsL10n.string("In use"), systemImage: captureSymbol(for: capturingTabs))
-          .font(.caption.weight(.semibold)).foregroundStyle(.red)
-          .spoken(as: PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count))
       }
-      .menuIndicator(.hidden)
-      .help(
-        PanelsL10n.string(
-          "Camera, microphone, or screen capture is active. Choose a tab to return to it.")
-      )
     }
   }
 

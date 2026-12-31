@@ -388,14 +388,25 @@ def verify_keyboard_and_sidebar(case: Case) -> None:
     if sidebar_item:
         browser.desktop.click(*center(sidebar_item["frame"]))
         time.sleep(0.3)
+        focus_after_click = focused_description(browser)
         browser.desktop.key("down")
         time.sleep(0.5)
+        focus_after_down = focused_description(browser)
         left_extensions = wait_until(lambda: find(browser, "settings.extensions.list", timeout=0) is None, 5, 0.2)
-        case.check("sidebar Down Arrow changes Settings page", bool(left_extensions))
+        case.check(
+            "sidebar Down Arrow changes Settings page",
+            bool(left_extensions),
+            {"focus_after_click": focus_after_click, "focus_after_down": focus_after_down},
+        )
         browser.desktop.key("up")
         time.sleep(0.5)
-        back_to_extensions = find(browser, "settings.extensions.list", timeout=5)
-        case.check("sidebar Up Arrow returns to Extensions", back_to_extensions is not None)
+        focus_after_up = focused_description(browser)
+        back_to_extensions = bool(left_extensions) and find(browser, "settings.extensions.list", timeout=5) is not None
+        case.check(
+            "sidebar Up Arrow returns to Extensions",
+            back_to_extensions,
+            {"left_extensions": bool(left_extensions), "focus_after_up": focus_after_up},
+        )
 
         browser.desktop.click(*center(sidebar_item["frame"]))
         time.sleep(0.3)
@@ -404,7 +415,15 @@ def verify_keyboard_and_sidebar(case: Case) -> None:
             browser.desktop.key("tab")
             time.sleep(0.2)
             tab_stops.append(focused_description(browser))
-        case.save("keyboard-checks.json", {"tab_stops": tab_stops})
+        case.save(
+            "keyboard-checks.json",
+            {
+                "focus_after_click": focus_after_click,
+                "focus_after_down": focus_after_down,
+                "focus_after_up": focus_after_up,
+                "tab_stops": tab_stops,
+            },
+        )
 
 
 def capture_all(case: Case) -> None:

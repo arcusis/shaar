@@ -53,26 +53,40 @@ def panel(browser: Browser, title: str) -> bool:
     return True
 
 
+def preserve_log(browser: Browser, evidence: Evidence) -> None:
+    def checkbox():
+        return next((node for node in walk(browser.desktop.tree(browser.pid))
+                     if node.get("role") == "AXCheckBox" and node.get("frame")
+                     and any("preserve log" in str(node.get(key, "")).lower()
+                             for key in ("label", "title", "description", "help"))), None)
+
+    before = checkbox()
+    if before and str(before.get("value")) in ("0", "False"):
+        browser.desktop.click(*center(before["frame"]))
+        time.sleep(0.5)
+    evidence.save(NAME, "preserve.json", {"before": (before or {}).get("value"),
+                                         "after": (checkbox() or {}).get("value")})
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
-    case = PromptCase(browser, evidence, NAME)
-    browser.open("/plain.html?name=start", "start")
-    open_devtools_console(case)
-    opened = panel(browser, "Network")
-    evidence.check(NAME, "network panel available before navigation", opened)
-    if opened:
-        preserve = browser.element("Preserve log")
-        if preserve and str(preserve.get("value")) in ("0", "False"):
-            browser.desktop.click(*center(preserve["frame"]))
-        evidence.save(NAME, "preserve.json", {"value": (browser.element("Preserve log") or {}).get("value")})
-    panel(browser, "Console")
-    browser.enter_address(PUBLIC, "l")
-    messages = observe(browser, 16)
-    evidence.save(NAME, "console.json", messages)
-    evidence.check(NAME, "console messages were observed", bool(messages))
-    if panel(browser, "Network"):
-        rows = observe(browser, 4)
-        evidence.save(NAME, "network.json", rows)
-        evidence.check(NAME, "network summary was observed",
-                       any("requests" in item["message"] for item in rows))
-    else:
-        evidence.check(NAME, "network panel after navigation", False)
+    for title in ("Network", "Console"):
+        if title == "Console":
+            browser.start_clean()
+        case = PromptCase(browser, evidence, NAME)
+        browser.open("/plain.html?name=start", "start")
+        open_devtools_console(case)
+        opened = panel(browser, title)
+        evidence.check(NAME, title + " available before navigation", opened)
+        if not opened:
+            continue
+        if title == "Network":
+            preserve_log(browser, evidence)
+        browser.enter_address(PUBLIC, "l")
+        rows = observe(browser, 18)
+        evidence.save(NAME, title.lower() + ".json", rows)
+        if title == "Network":
+            evidence.check(NAME, "network summary was observed",
+                           any(re.search(r"\d+ requests", item["message"]) for item in rows))
+        else:
+            evidence.check(NAME, "site console messages were observed",
+                           any("ExpLoader" in item["message"] or "Manifest:" in item["message"] for item in rows))

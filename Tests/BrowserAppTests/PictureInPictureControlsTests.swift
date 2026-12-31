@@ -132,6 +132,18 @@ final class PictureInPictureControlsTests: XCTestCase {
     }
   }
 
+  func testVideoMovesAboveTheDockWhenVisibleFrameSettlesAfterTransition() async throws {
+    let test = DockCase(video: transparentWindow())
+    defer { test.end() }
+    test.announceSpace()
+    XCTAssertEqual(test.video.frame, test.start, "the old screen area moves nothing")
+    test.showDock()
+    let cleared = await eventually(within: .seconds(1)) {
+      test.video.frame == test.aboveDock && test.controls.panel?.frame == test.aboveDock
+    }
+    XCTAssertTrue(cleared, "bounded transition checkpoints must lift the video above the Dock")
+  }
+
   func testVideoThatOpensBehindTheDockMovesAtOnce() {
     let test = DockCase(video: transparentWindow(), dockShown: true)
     defer { test.end() }

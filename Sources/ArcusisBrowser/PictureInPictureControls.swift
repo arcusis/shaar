@@ -251,9 +251,9 @@ final class PictureInPictureControls {
     placementCheck = Task { [weak self] in
       for (step, delay) in Self.placementCheckIntervals.enumerated() {
         do { try await Task.sleep(for: delay) } catch { return }
-        guard let window = self?.videoWindow, !window.isMiniaturized, !NSApp.isHidden else {
-          return
-        }
+        guard let self, let window = self.videoWindow, !window.isMiniaturized, !NSApp.isHidden
+        else { return }
+        self.keepClearOfDock()
         guard window.isVisible, !window.isOnActiveSpace else { continue }
         let frame = window.frame
         Self.logger.notice(

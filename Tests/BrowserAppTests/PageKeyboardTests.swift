@@ -467,6 +467,8 @@ private final class KeyboardFixture {
       screens: { [NSRect(x: 0, y: 0, width: 1600, height: 1000)] },
       revealWindows: { _ in })
     host.webKitStores = { WebKitStores { _ in .nonPersistent() } }
+    host.textInputSessionGuard = TextInputSessionGuard(
+      environment: UnlockedKeyboardTextInputEnvironment())
     try host.restore()
   }
 
@@ -655,4 +657,35 @@ private final class KeyboardRuntime: ARCShaarRuntime, @unchecked Sendable {
       if showsPages { window.makeFirstResponder(page.keyView) }
     }
   }
+}
+
+/// Deterministic unlocked-desktop text input environment for `PageKeyboardTests` so a host Mac's
+/// locked-screen `loginwindow` Secure Event Input never perturbs offscreen keyboard tests.
+@MainActor
+private final class UnlockedKeyboardTextInputEnvironment: TextInputSessionEnvironment {
+  var isAppActive: Bool { true }
+  var isSecureInputEnabled: Bool { false }
+  var currentPID: Int32 { getpid() }
+  var hasCurrentInputContext: Bool { false }
+  var allWindows: [NSWindow] { [] }
+
+  func isFirstResponderOwned(by pageView: NSView, in window: NSWindow) -> Bool {
+    guard let responder = window.firstResponder as? NSView else { return false }
+    return responder === pageView || responder.isDescendant(of: pageView)
+  }
+
+  func currentInputContextBelongs(to pageView: NSView) -> Bool { false }
+  func currentInputContextBelongs(to window: NSWindow) -> Bool { false }
+  func deactivateCurrentInputContext() {}
+  func activateCurrentInputContext() {}
+  func discardMarkedTextInCurrentInputContext() {}
+  func endEditing(in window: NSWindow) { window.endEditing(for: nil) }
+  func resignFirstResponder(in window: NSWindow) {
+    if window.firstResponder !== window { _ = window.makeFirstResponder(nil) }
+  }
+  func updateWindows() {}
+  func readSecureInputSnapshot() -> SecureInputSnapshot {
+    SecureInputSnapshot(isEnabled: false, holderPID: nil, autoFillPanelPIDs: [])
+  }
+  func logWarning(_ message: String) {}
 }

@@ -207,6 +207,7 @@ final class NativeBrowserHost:
   let preferences: BrowserPreferencesStore
   /// Tests put stores here that leave nothing on disk.
   var webKitStores: () -> WebKitStores = { WebKitStores() }
+  var textInputSessionGuard: TextInputSessionGuard = .shared
   #if !SHAAR_APPSTORE
     /// Tests override this so `zermCurrentPage()` can be exercised without activating NSApp.
     var zermAppIsActive: () -> Bool = { NSApp?.isActive == true }
@@ -2092,7 +2093,8 @@ final class NativeBrowserHost:
       presentsNativePanels: presentation == .visible,
       lazyPinnedTabs: true, savePromptKinds: savePromptKinds,
       downloadDirectoryApplier: downloadDirectoryApplier,
-      webKitTabs: WebKitTabs(isEnabled: true, stores: webKitStores()))
+      webKitTabs: WebKitTabs(isEnabled: true, stores: webKitStores()),
+      textInputSessionGuard: textInputSessionGuard)
     let hosting = NSHostingView<BrowserWindow?>(rootView: BrowserWindow(store: store))
     NativeWindowPlacement.configure(window, as: .browser)
     window.title = ProductIdentity.name

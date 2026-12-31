@@ -71,6 +71,7 @@ final class BrowserEngine: PageKeyboard {
   let fileViewerPane: FileViewerPaneController
   @ObservationIgnored let webKitTabs: WebKitTabs
   @ObservationIgnored let nativeFileTabs: NativeFileTabs
+  @ObservationIgnored let textInputSessionGuard: TextInputSessionGuard
   @ObservationIgnored var tabEngines: [UUID: TabEngineState] = [:]
   @ObservationIgnored var longestArrivalWait = PageArrival.longestWait
   var engineNotices: [UUID: PageEngineNotice] = [:]
@@ -406,7 +407,8 @@ final class BrowserEngine: PageKeyboard {
     savePromptKinds: @escaping SavePromptKindsProvider = { Set(SavePromptRequest.Kind.allCases) },
     downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil,
     webKitTabs: WebKitTabs = WebKitTabs(),
-    nativeFileTabs: NativeFileTabs = NativeFileTabs()
+    nativeFileTabs: NativeFileTabs = NativeFileTabs(),
+    textInputSessionGuard: TextInputSessionGuard = .shared
   ) throws {
     let runtime = events.runtime
     self.runtime = runtime
@@ -414,6 +416,7 @@ final class BrowserEngine: PageKeyboard {
     self.downloadDirectoryApplier = downloadDirectoryApplier
     self.webKitTabs = webKitTabs
     self.nativeFileTabs = nativeFileTabs
+    self.textInputSessionGuard = textInputSessionGuard
     self.windowID = windowID ?? runtime.primaryWindowID
     autoPictureInPicture = AutoPictureInPicture(
       engine: .chromium(runtime, gate: pictureInPictureEnterGate, store: store))
@@ -599,7 +602,7 @@ final class BrowserEngine: PageKeyboard {
       }
       if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
         if self.lastActivatedTabID == tab {
-          let pageHadKeyboard = TextInputSessionGuard.shared.endSessionForDepartingPage(
+          let pageHadKeyboard = self.textInputSessionGuard.endSessionForDepartingPage(
             self.pageView(for: tab),
             in: self.runtime.window(forID: self.windowID),
             reason: "document-committed",
@@ -1153,7 +1156,7 @@ final class BrowserEngine: PageKeyboard {
       else { return }
       if self.fileViewerPane.handleTabClosed(tabID: id) { return }
       if self.lastActivatedTabID == id {
-        TextInputSessionGuard.shared.endSessionForDepartingPage(
+        self.textInputSessionGuard.endSessionForDepartingPage(
           self.pageView(for: id),
           in: self.runtime.window(forID: self.windowID),
           reason: "tab-closed")
@@ -1701,7 +1704,7 @@ final class BrowserEngine: PageKeyboard {
 
   func endPage(_ id: UUID) {
     if lastActivatedTabID == id {
-      TextInputSessionGuard.shared.endSessionForDepartingPage(
+      self.textInputSessionGuard.endSessionForDepartingPage(
         pageView(for: id),
         in: runtime.window(forID: windowID),
         reason: "tab-close")

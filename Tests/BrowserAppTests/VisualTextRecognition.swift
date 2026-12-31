@@ -5,7 +5,9 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Testing
 import Vision
+import XCTest
 
 /// Vision OCR for component captures. CI windows render at 1x, where macOS 27 misreads
 /// small text, so captures are upscaled before recognition. Bounding boxes stay normalized.
@@ -26,7 +28,9 @@ enum VisualTextRecognition {
   static func observations(in url: URL, rows: Range<Int>? = nil) async throws
     -> [VNRecognizedTextObservation]
   {
-    try await work.run { try recognize(upscaledImage(at: url, rows: rows), way: $0) }
+    try await runWithLockedScreenSkip {
+      try await work.run { try recognize(upscaledImage(at: url, rows: rows), way: $0) }
+    }
   }
 
   static func lines(in url: URL, rows: Range<Int>? = nil) async throws -> [String] {
@@ -36,20 +40,65 @@ enum VisualTextRecognition {
   /// Reads an in-memory capture as rendered, without upscaling. Language correction stays off so
   /// a word clipped mid-way is not read back as the whole word.
   static func literalLines(in image: CGImage) async throws -> [String] {
-    try await work.run { try recognize(image, way: $0, usesLanguageCorrection: false) }
-      .compactMap { $0.topCandidates(1).first?.string }
+    try await runWithLockedScreenSkip {
+      try await work.run { try recognize(image, way: $0, usesLanguageCorrection: false) }
+        .compactMap { $0.topCandidates(1).first?.string }
+    }
   }
 
   static func recognize(
     _ image: CGImage, way: TimeLimitedWork.Way, usesLanguageCorrection: Bool = true
   ) throws -> [VNRecognizedTextObservation] {
+    do {
+      return try performRecognition(
+        image, processorOnly: way == .other, usesLanguageCorrection: usesLanguageCorrection)
+    } catch {
+      // Behind a locked screen on local Macs (never CI), the Neural Engine can fail with
+      // E5RT error 13. Retry once on the CPU so OCR tests still verify rendered text.
+      guard way == .usual,
+        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == nil,
+        isLockedScreenE5RTError(error)
+      else { throw error }
+      return try performRecognition(
+        image, processorOnly: true, usesLanguageCorrection: usesLanguageCorrection)
+    }
+  }
+
+  static func runWithLockedScreenSkip<T>(
+    isolation: isolated (any Actor)? = #isolation, _ body: () async throws -> T
+  ) async throws -> T {
+    do {
+      return try await body()
+    } catch {
+      guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == nil,
+        isLockedScreenE5RTError(error)
+      else { throw error }
+      let message = "Vision OCR skipped locally: E5RT error 13 behind locked screen"
+      if Test.current != nil {
+        try Test.cancel(Comment(rawValue: message))
+      }
+      throw XCTSkip(message)
+    }
+  }
+
+  private static func performRecognition(
+    _ image: CGImage, processorOnly: Bool, usesLanguageCorrection: Bool
+  ) throws -> [VNRecognizedTextObservation] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["en-US"]
     request.usesLanguageCorrection = usesLanguageCorrection
-    if way == .other { try useProcessorOnly(for: request) }
+    if processorOnly { try useProcessorOnly(for: request) }
     try VNImageRequestHandler(cgImage: image).perform([request])
     return request.results ?? []
+  }
+
+  private static func isLockedScreenE5RTError(_ error: Error) -> Bool {
+    let description = String(describing: error)
+    return description.contains("e5rtError")
+      && description.contains(
+        "e5rt_execution_stream_operation_create_precompiled_compute_operation_with_options")
+      && description.contains("13")
   }
 
   private static func useProcessorOnly(for request: VNRequest) throws {

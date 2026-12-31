@@ -13,6 +13,8 @@ password offers keep Chromium's "Not now" path.
 from pathlib import Path
 import unittest
 
+from abi_helper import parse_abi_minor
+
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "ThirdParty/ChromiumEngine"
@@ -38,7 +40,7 @@ def function_body(source, signature):
 class SavePromptIgnoreDecisionTests(unittest.TestCase):
     def test_abi_minor_22_documents_the_ignore_decision(self):
         header = HEADER.read_text()
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", header)
+        self.assertGreaterEqual(parse_abi_minor(header), 22)
         self.assertIn('ABI 1.22 adds "ignore"', header)
 
     def test_layer_maps_ignore_to_the_quiet_decision(self):

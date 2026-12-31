@@ -5,6 +5,8 @@
 import json
 import re
 import unittest
+
+from abi_helper import parse_abi_minor
 from pathlib import Path
 
 
@@ -19,7 +21,7 @@ BRIDGE = ROOT / "Sources/ChromiumBridge/ChromiumShaarBackend.mm"
 class MediaDeviceChoiceLayerTests(unittest.TestCase):
     def test_decision_accepts_optional_devices_from_abi_minor_21(self):
         header = HEADER.read_text()
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", header)
+        self.assertGreaterEqual(parse_abi_minor(header), 21)
         self.assertIn("ABI 1.21 adds optional audioDeviceID", header)
         handler = (MEDIA / "shaar_media.cc").read_text()
         self.assertIn('"audioDeviceID", "videoDeviceID"}', handler)

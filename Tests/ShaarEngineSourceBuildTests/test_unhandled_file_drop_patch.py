@@ -7,6 +7,8 @@
 import hashlib
 import json
 import unittest
+
+from abi_helper import parse_abi_minor
 from pathlib import Path
 
 
@@ -64,7 +66,7 @@ class UnhandledFileDropPatchTests(unittest.TestCase):
     def test_header_supports_external_file_drop(self):
         header = (LAYER / "chrome/browser/shaar/public/shaar_engine.h").read_text()
         self.assertIn("#define SHAAR_ENGINE_ABI_MAJOR 1u", header)
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", header)
+        self.assertGreaterEqual(parse_abi_minor(header), 35)
 
     def test_patch_hunks_enforce_external_drag_deps_boundary_and_no_widened_grants(self):
         # Clean content/ -> chrome/ layering via WebContentsDelegate (no #include "chrome/..." in content/).

@@ -49,8 +49,7 @@ def focus_password(case: Case, page: str) -> None:
 
 
 def is_secure_enabled(case: Case) -> bool:
-    state = case.desktop.secure_input()
-    return bool(state.get("enabled")) if isinstance(state, dict) else bool(state)
+    return bool(case.desktop.secure_input()["enabled"])
 
 
 def secure_on(case: Case, timeout: float = 5.0) -> bool:

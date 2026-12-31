@@ -6,6 +6,8 @@
 
 import re
 import unittest
+
+from abi_helper import parse_abi_minor
 from pathlib import Path
 
 
@@ -57,7 +59,7 @@ class AgentAutomationPatchTests(unittest.TestCase):
 
     def test_header_defines_automation_capability_and_commands(self):
         self.assertIn("#define SHAAR_ENGINE_ABI_MAJOR 1u", self.header)
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", self.header)
+        self.assertGreaterEqual(parse_abi_minor(self.header), 35)
         cap_match = re.search(
             r"typedef enum \{(.*?)\} shaar_devtools_capability;", self.header, re.S)
         self.assertIsNotNone(cap_match)

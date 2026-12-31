@@ -146,8 +146,7 @@
         engine.memoryPressureSource?.cancel()
       }
 
-      let generalBeforeCount = NSPasteboard.general.changeCount
-      let generalBeforeText = NSPasteboard.general.string(forType: .string)
+      let boardBeforeCount = board.changeCount
 
       let menu = NSMenu()
       let hit = try #require(
@@ -168,18 +167,21 @@
       #expect(invokedPasteboardName != nil)
       #expect(invokedPasteboardName != .general)
       #expect(store.toast == nil)
-      #expect(NSPasteboard.general.changeCount == generalBeforeCount)
-      #expect(NSPasteboard.general.string(forType: .string) == generalBeforeText)
+      #expect(board.changeCount == boardBeforeCount)
     }
 
     @Test func failureShowsShortNoticeAndPreservesGeneralClipboard() async throws {
       let appURL = try makeFakeZermBundle(services: validZermServices())
       defer { try? FileManager.default.removeItem(at: appURL.deletingLastPathComponent()) }
 
+      var invokedPasteboardName: NSPasteboard.Name?
       let service = ZermReadAloudService(
         locateApp: { _ in appURL },
         isAppRunning: { _ in true },
-        performService: { _, _ in false })
+        performService: { _, pasteboard in
+          invokedPasteboardName = pasteboard.name
+          return false
+        })
 
       let url = URL(string: "https://example.org/fail")!
       let (store, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
@@ -189,7 +191,7 @@
         engine.memoryPressureSource?.cancel()
       }
 
-      let generalBeforeCount = NSPasteboard.general.changeCount
+      let boardBeforeCount = board.changeCount
       let menu = NSMenu()
       let hit = try #require(
         PageContextHit(value: ["page": url.absoluteString, "selection": "Try me"], page: url))
@@ -200,7 +202,8 @@
       _ = await eventually { store.toast != nil }
 
       #expect(store.toast == ShellL10n.string("Could not read aloud with Zerm"))
-      #expect(NSPasteboard.general.changeCount == generalBeforeCount)
+      #expect(invokedPasteboardName != nil && invokedPasteboardName != .general)
+      #expect(board.changeCount == boardBeforeCount)
     }
 
     @Test func hebrewSelectionPassesLosslesslyToUniquePasteboard() async throws {
@@ -209,11 +212,13 @@
 
       let hebrew = "שלום עולם — בדיקת הקראה בעברית"
       var receivedText: String?
+      var invokedPasteboardName: NSPasteboard.Name?
       let service = ZermReadAloudService(
         locateApp: { _ in appURL },
         isAppRunning: { _ in true },
         performService: { _, pasteboard in
           receivedText = pasteboard.string(forType: .string)
+          invokedPasteboardName = pasteboard.name
           return true
         })
 
@@ -226,7 +231,7 @@
         engine.memoryPressureSource?.cancel()
       }
 
-      let generalBeforeCount = NSPasteboard.general.changeCount
+      let boardBeforeCount = board.changeCount
       let menu = NSMenu()
       let hit = try #require(
         PageContextHit(value: ["page": url.absoluteString, "selection": hebrew], page: url))
@@ -237,7 +242,8 @@
       _ = await eventually { receivedText != nil }
 
       #expect(receivedText == hebrew)
-      #expect(NSPasteboard.general.changeCount == generalBeforeCount)
+      #expect(invokedPasteboardName != nil && invokedPasteboardName != .general)
+      #expect(board.changeCount == boardBeforeCount)
     }
 
     @Test func hiddenWithoutSelectionOrWhenZermMissingOrOutdated() throws {
@@ -383,23 +389,18 @@
       #expect(menu.item(withTitle: ShellL10n.string("Download Image")) == nil)
       let readItem = try #require(menu.item(withTitle: ShellL10n.string("Read Aloud with Zerm")))
 
-      let generalBeforeCount = NSPasteboard.general.changeCount
-      let generalBeforeText = NSPasteboard.general.string(forType: .string)
+      let boardBeforeCount = board.changeCount
 
       let target = try #require(readItem.target as? NSObject)
       let action = try #require(readItem.action)
       _ = target.perform(action, with: readItem)
-      for _ in 0..<50 {
-        if !captured.withLock({ $0.text }).isEmpty { break }
-        try await Task.sleep(for: .milliseconds(10))
-      }
+      _ = await eventually { !captured.withLock({ $0.text }).isEmpty }
 
       let result = captured.withLock { $0 }
       #expect(result.service == ZermReadAloudService.serviceName)
       #expect(result.text == "Inside iframe")
       #expect(!result.isGeneral)
-      #expect(NSPasteboard.general.changeCount == generalBeforeCount)
-      #expect(NSPasteboard.general.string(forType: .string) == generalBeforeText)
+      #expect(board.changeCount == boardBeforeCount)
     }
 
     @Test func subframeSelectionHiddenInPrivateWindowAndWhenZermUnavailable() throws {

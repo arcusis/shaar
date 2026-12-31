@@ -185,8 +185,8 @@
     /// when the frontmost window is private/mini/Settings/About, or when the URL is not http(s).
     func zermCurrentPage() -> ZermLinkPage? {
       guard !events.runtime.isQuitting, !events.router.isQuitting else { return nil }
-      guard NSApp?.isActive == true else { return nil }
-      guard let frontWindow = NSApp?.keyWindow ?? NSApp?.mainWindow else { return nil }
+      guard zermAppIsActive() else { return nil }
+      guard let frontWindow = keyWindow() else { return nil }
       guard
         let context = contexts.values.first(where: {
           $0.window === frontWindow && !$0.engine.hasLeftScreen && !$0.engine.isClosed
@@ -205,7 +205,9 @@
       }
       let catalog = workspace.workspace.catalog
       let profiles = Dictionary(uniqueKeysWithValues: catalog.profiles.map { ($0.id, $0.name) })
-      let openRegular = contexts.values.filter { !$0.engine.hasLeftScreen && !$0.engine.isClosed }
+      let openRegular = contexts.values.filter {
+        !$0.engine.hasLeftScreen && !$0.engine.isClosed && !$0.store.isPrivate
+      }
       let selectedSpaceID =
         openRegular.first(where: { $0.window.isKeyWindow })?.store.session.selectedSpaceID
         ?? openRegular.first(where: { $0.id == workspace.workspace.focusedWindowID })?

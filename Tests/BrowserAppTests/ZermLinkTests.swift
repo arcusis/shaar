@@ -783,5 +783,81 @@
       }
       #expect(throws: ZermLinkServiceError.unavailable) { try host.zermNewTab() }
     }
+
+    @MainActor @Test func privateWindowInFrontReturnsNilPageAndExcludesPrivateSpaces() throws {
+      let runtime = AgentTabsRuntime()
+      let host = NativeBrowserHost(
+        events: BrowserRuntimeEvents(runtime: runtime), workspace: try BrowserWorkspaceStore(),
+        presentation: .hiddenProbe, usesPrimaryWindow: false, keyWindow: { runtime.keyWindow })
+      host.zermAppIsActive = { true }
+      defer {
+        host.detach()
+        for window in runtime.windows.values { window.close() }
+      }
+      try host.restore()
+
+      // Open a regular http(s) tab in the regular window and confirm current_page sees it when frontmost.
+      let regularContext = try #require(host.contexts.values.first)
+      let regularTabID = try host.zermOpenURL(
+        try #require(URL(string: "https://example.org/regular?token=secret#frag")))
+      runtime.keyWindow = regularContext.window
+
+      let service = ZermLinkService(host: host)
+      let currentPageReq = ZermLinkRequest(version: 1, id: .integer(1), op: "current_page")
+      let listSpacesReq = ZermLinkRequest(version: 1, id: .integer(2), op: "list_spaces")
+
+      let regularResponse = service.handle(currentPageReq)
+      #expect(regularResponse.ok)
+      if case .currentPage(let page) = regularResponse.result {
+        #expect(page?.tabID == regularTabID.uuidString)
+        #expect(page?.url == "https://example.org/regular")
+      } else {
+        Issue.record("Expected currentPage result when regular window is frontmost")
+      }
+
+      // Open a real private window with an active http(s) tab and put it in front of the regular window.
+      host.perform(.newPrivateWindow)
+      let privateOwner = try #require(host.privateWindowOwners.first)
+      #expect(privateOwner.store.isPrivate)
+      let privateURL = try #require(URL(string: "https://example.org/private-secret"))
+      let privateTabID = privateOwner.store.openTab(
+        privateURL, in: privateOwner.store.session.selectedSpaceID, isSelected: true)
+      #expect(privateTabID != nil)
+      #expect(privateOwner.store.session.selectedPage?.tab.url == privateURL)
+
+      runtime.keyWindow = privateOwner.window
+
+      // Private window in front must return nil — never the private page and never the regular window behind it.
+      #expect(host.zermCurrentPage() == nil)
+      let privateFrontResponse = service.handle(currentPageReq)
+      #expect(privateFrontResponse.ok)
+      if case .currentPage(let page) = privateFrontResponse.result {
+        #expect(page == nil)
+      } else {
+        Issue.record("Expected nil currentPage result when private window is frontmost")
+      }
+
+      // list_spaces must return only regular catalog spaces and nothing from the private window.
+      let privateSpaceIDs = Set(privateOwner.store.session.spaces.map { $0.id.uuidString })
+      #expect(!privateSpaceIDs.isEmpty)
+      let spaces = try host.zermListSpaces()
+      #expect(!spaces.isEmpty)
+      #expect(spaces.allSatisfy { !privateSpaceIDs.contains($0.id) })
+      #expect(spaces.allSatisfy { $0.name != "Private" && $0.profileName != "Private" })
+
+      let listResponse = service.handle(listSpacesReq)
+      #expect(listResponse.ok)
+      if case .spaces(let returnedSpaces) = listResponse.result {
+        #expect(returnedSpaces.count == spaces.count)
+        #expect(returnedSpaces.allSatisfy { !privateSpaceIDs.contains($0.id) })
+      } else {
+        Issue.record("Expected listSpaces result")
+      }
+
+      // App inactive with regular window still fails closed to nil.
+      runtime.keyWindow = regularContext.window
+      host.zermAppIsActive = { false }
+      #expect(host.zermCurrentPage() == nil)
+    }
   }
 #endif

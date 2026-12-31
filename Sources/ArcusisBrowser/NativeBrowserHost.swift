@@ -191,7 +191,7 @@ final class NativeBrowserHost:
   var lastClosedWindowSnapshot: WorkspaceWindow? { workspace.lastClosedWindow }
   private let presentation: Presentation
   private let usesPrimaryWindow: Bool
-  private let keyWindow: () -> NSWindow?
+  let keyWindow: () -> NSWindow?
   private var fullscreenEnd: FullscreenEndObserver?
   private let floatingPages = FloatingPageWindows()
   private let locationQuestion = LocationQuestion()
@@ -207,6 +207,10 @@ final class NativeBrowserHost:
   let preferences: BrowserPreferencesStore
   /// Tests put stores here that leave nothing on disk.
   var webKitStores: () -> WebKitStores = { WebKitStores() }
+  #if !SHAAR_APP_STORE
+    /// Tests override this so `zermCurrentPage()` can be exercised without activating NSApp.
+    var zermAppIsActive: () -> Bool = { NSApp?.isActive == true }
+  #endif
   private let downloadDirectoryApplier: ProfileDownloadDirectoryApplier?
   let sharedExtensions: SharedExtensionSettingsModel?
   private(set) var settingsController: BrowserSettingsController?

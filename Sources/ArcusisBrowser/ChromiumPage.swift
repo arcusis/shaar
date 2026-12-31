@@ -403,6 +403,7 @@ final class ChromiumPageContainerView: NSView {
     else { return }
     pendingFallbackContextMenuTask?.cancel()
     pendingFallbackContextMenuTask = nil
+    MenuDirection.apply(to: menu)
     guard let actions = contextMenuActions, let page = actions.currentURL(),
       value["editable"] as? Bool == false, let hit = PageContextHit(value: value, page: page),
       let context = actions.pageContext(pageView), context.isCurrent
@@ -494,6 +495,7 @@ final class ChromiumPageContainerView: NSView {
     printItem.target = self
     printItem.isEnabled = actions.canPrint()
     menu.addItem(printItem)
+    MenuDirection.apply(to: menu)
 
     return menu
   }

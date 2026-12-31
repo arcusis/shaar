@@ -49,6 +49,7 @@ extension WKWebView {
 /// WebKit offers downloads in its page menu, but gives an app no way to receive them.
 final class WebKitPageView: WKWebView {
   override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+    MenuDirection.apply(to: menu)
     super.willOpenMenu(menu, with: event)
     menu.items.removeAll { Self.isDeadItem($0) }
   }

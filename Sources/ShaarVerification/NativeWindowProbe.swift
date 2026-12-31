@@ -230,9 +230,9 @@ final class NativeWindowProbe {
       store.pageFind?.matchCount == 3 && findResults[secondaryFind]?.0 == 1,
       "simultaneous native find requests retain separate result tokens and counts")
     try expect(
-      runtime.view(forExtensionPopupID: popupA) == nil
+      runtime.view(forExtensionPopupID: popupA) != nil
         && runtime.view(forExtensionPopupID: popupB) != nil,
-      "opening Find in one window closes only that window's popup")
+      "opening Find in one window keeps both windows' extension popups open")
     runtime.stopFinding(inTabID: tabA.uuidString)
     store.movePageFind(forward: true)
     try await wait("primary find after secondary stop") { self.store.pageFind?.canMove == true }

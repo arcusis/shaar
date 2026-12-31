@@ -115,6 +115,23 @@ extension BrowserEngine {
   private func navigateOutsideChromium(_ id: UUID, to address: URL, earlier: URL?) -> Bool {
     guard !isClosed, let profileID = store?.session.profileID(forTabID: id) else { return false }
     let engine = pageEngine(for: address, profileID: profileID)
+    let wantsNativeFile = store?.isPrivate == false && NativeFileTabs.routesToNativeViewer(address)
+    if let nativePage = nativeFileTabs.page(id) {
+      if wantsNativeFile {
+        nativePage.load(address)
+        nativeFilePageChanged(nativePage)
+      } else {
+        let isolated = tabEngines[id]?.refusesLocalNetwork == true
+        nativeFileTabs.close(id)
+        store?.forgetPageFailure(id)
+        tabEngines[id] = TabEngineState(earlier: earlier, refusesLocalNetwork: isolated)
+        if isolated { rememberLocalPage(id, url: address) }
+        store?.nativeTabChanged(id, url: address, title: "")
+        tabsToOpenBehind.insert(id)
+        reconcile()
+      }
+      return true
+    }
     if let page = webKitTabs.page(id) {
       if engine == .webKit {
         page.load(address)
@@ -125,7 +142,7 @@ extension BrowserEngine {
     }
     // A page that is already closing cannot load anything, so it is replaced in any case.
     let isClosing = tabEngines[id]?.move != nil
-    guard isClosing || engine == .webKit, liveTabs.contains(id) else {
+    guard isClosing || engine == .webKit || wantsNativeFile, liveTabs.contains(id) else {
       tabEngines[id, default: .init()].staysInChromium = false
       tabEngines[id]?.visit.shaarOpensAddress()
       return false
@@ -158,7 +175,9 @@ extension BrowserEngine {
       store?.preferences.openSiteInWebKit(move.address, profileID: profileID)
     }
     tabsRestartingRenderer.remove(id)
-    store?.nativeTabChanged(id, url: move.address, title: "")
+    store?.nativeTabChanged(
+      id, url: move.address, title: "",
+      allowLocalFileTransition: NavigationInput.isLocalFileURL(move.address))
     tabsToOpenBehind.insert(id)
     reopenSoon(id)
     return true

@@ -73,15 +73,15 @@ struct BrowserWindow: View {
             : (store.sidebarIsVisible ? BrowserChromeLayout.sidebarWidth : 0))
         let extensionPopup: ExtensionPopupContext? = {
           guard !store.htmlFullscreenFillsWindow, let engine = store.engine,
-            engine.presentsNativePanels,
-            case .popup(let context) = engine.extensionPanel
+            engine.presentsNativePanels
           else { return nil }
-          return context
+          return engine.visibleExtensionPopup
         }()
         let extensionDrawerWidth: CGFloat =
           extensionPopup != nil
           ? BrowserChromeLayout.extensionDrawerWidth(
             windowWidth: geometry.size.width, leadingWidth: leadingWidth,
+            libraryIsOpen: libraryIsOpen,
             preferredWidth: store.engine?.extensionPopupSize.width ?? 380)
           : 0
         let fileViewerAllowed =
@@ -268,7 +268,7 @@ struct BrowserWindow: View {
       .modifier(BrowserWindowSheets(store: store))
       .onChange(of: store.commandIsOpen) { _, isOpen in
         if isOpen {
-          store.engine?.extensionPanel = nil
+          store.engine?.dismissExtensionList()
           pageIsFocused = false
         } else if webContentFrame != .zero {
           webContentFrame = .zero
@@ -277,13 +277,13 @@ struct BrowserWindow: View {
       }
       .onChange(of: store.commandFocusRequest) { _, _ in
         if store.commandIsOpen {
-          store.engine?.extensionPanel = nil
+          store.engine?.dismissExtensionList()
           pageIsFocused = false
         }
       }
       .onChange(of: store.pageFind?.focusRequest) { _, newValue in
         if newValue != nil {
-          store.engine?.extensionPanel = nil
+          store.engine?.dismissExtensionList()
           pageIsFocused = false
         }
       }

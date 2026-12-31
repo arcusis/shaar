@@ -42,7 +42,7 @@ extension BrowserStore {
     guard sheet == nil, route.matches(session) else { return }
     dismissCommand()
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     sheet = .folder(route)
   }
 

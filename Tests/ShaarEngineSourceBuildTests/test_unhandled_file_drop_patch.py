@@ -7,6 +7,8 @@
 import hashlib
 import json
 import unittest
+
+from Tests.ShaarEngineSourceBuildTests.abi_helper import parse_abi_minor
 from pathlib import Path
 
 
@@ -64,7 +66,7 @@ class UnhandledFileDropPatchTests(unittest.TestCase):
     def test_header_supports_external_file_drop(self):
         header = (LAYER / "chrome/browser/shaar/public/shaar_engine.h").read_text()
         self.assertIn("#define SHAAR_ENGINE_ABI_MAJOR 1u", header)
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", header)
+        self.assertGreaterEqual(parse_abi_minor(header), 35)
 
     def test_patch_hunks_enforce_external_drag_deps_boundary_and_no_widened_grants(self):
         # Clean content/ -> chrome/ layering via WebContentsDelegate (no #include "chrome/..." in content/).
@@ -126,7 +128,7 @@ class UnhandledFileDropPatchTests(unittest.TestCase):
         open_url_idx = bwcd.index("BrowserWebContentsDelegate::OpenURLFromTab(")
         devtools_return_idx = bwcd.index("std::move(navigation_handle_callback));", open_url_idx)
         guard_idx = bwcd.index("HandleFileOpenURLFromTab(", devtools_return_idx)
-        split_idx = bwcd.index("If the source is already split", guard_idx)
+        split_idx = bwcd.index("tabs::TabInterface* const source_tab", guard_idx)
         self.assertLess(open_url_idx, devtools_return_idx)
         self.assertLess(devtools_return_idx, guard_idx)
         self.assertLess(guard_idx, split_idx)

@@ -54,7 +54,13 @@
 
     func answer(_ request: AgentRequest, in target: AgentEngineTarget) async throws -> JSONValue {
       switch request.method {
-      case .eval: return try await run(request.text("script") ?? "", in: target)
+      case .eval:
+        if let tabID = UUID(uuidString: target.tabID) {
+          return try await AgentTabUse.shared.withAgentInput(in: tabID) {
+            try await run(request.text("script") ?? "", in: target)
+          }
+        }
+        return try await run(request.text("script") ?? "", in: target)
       case .console: return try await console(request, in: target)
       case .network:
         if let id = request.text("request") {

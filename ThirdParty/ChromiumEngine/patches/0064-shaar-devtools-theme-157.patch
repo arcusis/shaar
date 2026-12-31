@@ -1,6 +1,8 @@
+diff --git a/chrome/browser/devtools/devtools_ui_bindings.cc b/chrome/browser/devtools/devtools_ui_bindings.cc
+index 06fddef12e..ac2718951b 100644
 --- a/chrome/browser/devtools/devtools_ui_bindings.cc
 +++ b/chrome/browser/devtools/devtools_ui_bindings.cc
-@@ -2339,6 +2339,16 @@
+@@ -2405,6 +2405,16 @@ base::DictValue DevToolsUIBindings::GetHostConfigDictionary(Profile* profile) {
            "enabled", base::FeatureList::IsEnabled(
                           ::features::kDevToolsAiNaturalLanguageInterface)));
  
@@ -17,19 +19,23 @@
    return response_dict;
  }
  
+diff --git a/third_party/devtools-frontend/src/front_end/core/root/Runtime.ts b/third_party/devtools-frontend/src/front_end/core/root/Runtime.ts
+index ae13a1f62f..209496658d 100644
 --- a/third_party/devtools-frontend/src/front_end/core/root/Runtime.ts
 +++ b/third_party/devtools-frontend/src/front_end/core/root/Runtime.ts
-@@ -548,6 +548,7 @@
+@@ -555,6 +555,7 @@ export type HostConfig = Platform.TypeScriptUtilities.RecursivePartial<{
     * or guest mode, rather than a "normal" profile.
     */
    isOffTheRecord: boolean,
 +  isShaarEmbedder?: boolean,
-   devToolsEnableOriginBoundCookies: HostConfigEnableOriginBoundCookies,
-   devToolsAnimationStylesInStylesTab: HostConfigAnimationStylesInStylesTab,
-   devToolsJpegXlImageFormat: HostConfigJpegXlImageFormat,
+   /**
+    * The source of the user's Chrome color theme at startup. Live updates are
+    * delivered via the `ColorThemeChanged` host event.
+diff --git a/third_party/devtools-frontend/src/front_end/entrypoints/main/MainImpl.ts b/third_party/devtools-frontend/src/front_end/entrypoints/main/MainImpl.ts
+index 4b8345f493..1d31ab6100 100644
 --- a/third_party/devtools-frontend/src/front_end/entrypoints/main/MainImpl.ts
 +++ b/third_party/devtools-frontend/src/front_end/entrypoints/main/MainImpl.ts
-@@ -190,6 +190,9 @@
+@@ -191,6 +191,9 @@ export class MainImpl {
  
      console.timeStamp('Main._gotPreferences');
      this.#initializeGlobalsForLayoutTests();
@@ -39,7 +45,7 @@
      Object.assign(Root.Runtime.hostConfig, config);
  
      const creationOptions: Foundation.Universe.CreationOptions = {
-@@ -205,6 +208,9 @@
+@@ -206,6 +209,9 @@ export class MainImpl {
        initAutomaticFilesystem: true,
      };
      this.#universe = new Foundation.Universe.Universe(creationOptions);
@@ -49,12 +55,10 @@
      Root.DevToolsContext.setGlobalInstance(this.#universe.context as Root.DevToolsContext.WritableDevToolsContext);
      // Needed to allow CD4A to access the server bridge class.
      (globalThis as unknown as {universe: Foundation.Universe.Universe}).universe = this.#universe;
-@@ -244,6 +250,24 @@
-     }
- 
+@@ -247,6 +253,24 @@ export class MainImpl {
      void this.#createAppUI();
-+  }
-+
+   }
+ 
 +  #configureShaarFrontend(): void {
 +    document.documentElement.classList.add('shaar-theme');
 +
@@ -71,10 +75,12 @@
 +      actionId: 'help.report-issue',
 +    });
 +    Common.Runnable.maybeRemoveLateInitializationRunnable('whats-new');
-   }
- 
++  }
++
    #initializeGlobalsForLayoutTests(): void {
-@@ -866,14 +890,16 @@
+     // @ts-expect-error e2e test global
+     self.Extensions ||= {};
+@@ -865,14 +889,16 @@ export class MainMenuItem implements UI.Toolbar.Provider {
  
      contextMenu.defaultSection().appendAction('freestyler.main-menu', undefined, /* optional */ true);
  
@@ -84,8 +90,6 @@
 -      additionalElement: UI.UIUtils.maybeCreateNewBadge('get-devtools-mcp'),
 -      jslogContext: 'get-devtools-mcp',
 -    });
--
--    contextMenu.defaultSection().appendSeparator();
 +    if (!Root.Runtime.hostConfig.isShaarEmbedder) {
 +      contextMenu.defaultSection().appendItem(i18nString(UIStrings.getChromeDevToolsForAgents), () => {
 +        UIHelpers.openInNewTab('https://github.com/ChromeDevTools/chrome-devtools-mcp');
@@ -93,15 +97,18 @@
 +        additionalElement: UI.UIUtils.maybeCreateNewBadge('get-devtools-mcp'),
 +        jslogContext: 'get-devtools-mcp',
 +      });
-+
+ 
+-    contextMenu.defaultSection().appendSeparator();
 +      contextMenu.defaultSection().appendSeparator();
 +    }
  
      if (dockController.dockSide() === UI.DockController.DockState.UNDOCKED) {
        const mainTarget = SDK.TargetManager.TargetManager.instance().primaryPageTarget();
+diff --git a/third_party/devtools-frontend/src/front_end/ui/legacy/theme_support/ThemeSupport.ts b/third_party/devtools-frontend/src/front_end/ui/legacy/theme_support/ThemeSupport.ts
+index b7edc5d8c0..5426c65d60 100644
 --- a/third_party/devtools-frontend/src/front_end/ui/legacy/theme_support/ThemeSupport.ts
 +++ b/third_party/devtools-frontend/src/front_end/ui/legacy/theme_support/ThemeSupport.ts
-@@ -105,6 +105,9 @@
+@@ -122,6 +122,9 @@ export class ThemeSupport extends EventTarget {
     * `window.document` in which this ThemeSupport instance was created.
     */
    addDocumentToTheme(document: Document): void {
@@ -109,11 +116,13 @@
 +      document.documentElement.classList.add('shaar-theme');
 +    }
      this.#documentsToTheme.add(document);
-     this.#fetchColorsAndApplyHostTheme(document);
+     this.#fetchColorsAndApplyHostTheme(document, this.#pendingUserColorSource);
    }
+diff --git a/third_party/devtools-frontend/src/front_end/panels/settings/SettingsScreen.ts b/third_party/devtools-frontend/src/front_end/panels/settings/SettingsScreen.ts
+index 8a79fd9548..bda9610d70 100644
 --- a/third_party/devtools-frontend/src/front_end/panels/settings/SettingsScreen.ts
 +++ b/third_party/devtools-frontend/src/front_end/panels/settings/SettingsScreen.ts
-@@ -460,7 +460,7 @@
+@@ -657,7 +657,7 @@ export const EXPERIMENTS_SETTINGS_TAB_DEFAULT_VIEW: ExperimentsSettingsTabView =
                            }}>
                          </devtools-button>
                        ` : Lit.nothing}
@@ -122,9 +131,11 @@
                          <devtools-link
                            class="feedback-link"
                            href=${experiment.feedbackLink}
+diff --git a/third_party/devtools-frontend/src/front_end/design_system_tokens.css b/third_party/devtools-frontend/src/front_end/design_system_tokens.css
+index 3210971dc5..ce67b6a48a 100644
 --- a/third_party/devtools-frontend/src/front_end/design_system_tokens.css
 +++ b/third_party/devtools-frontend/src/front_end/design_system_tokens.css
-@@ -1060,3 +1060,67 @@
+@@ -1066,3 +1066,67 @@
    --ref-palette-indigo99: rgb(255 251 255 / 100%);
    --ref-palette-indigo100: rgb(255 255 255 / 100%);
  }
@@ -192,9 +203,11 @@
 +  --sys-color-state-focus-ring: var(--shaar-accent);
 +  --sys-color-state-focus-select: #2a6241;
 +}
+diff --git a/third_party/devtools-frontend/src/front_end/panels/autofill/AutofillView.ts b/third_party/devtools-frontend/src/front_end/panels/autofill/AutofillView.ts
+index e143b01223..b735e795bb 100644
 --- a/third_party/devtools-frontend/src/front_end/panels/autofill/AutofillView.ts
 +++ b/third_party/devtools-frontend/src/front_end/panels/autofill/AutofillView.ts
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,7 @@ import * as Common from '../../core/common/common.js';
  import * as Host from '../../core/host/host.js';
  import * as i18n from '../../core/i18n/i18n.js';
  import type * as Platform from '../../core/platform/platform.js';
@@ -202,11 +215,10 @@
  import * as SDK from '../../core/sdk/sdk.js';
  import * as Protocol from '../../generated/protocol.js';
  import * as AutofillManager from '../../models/autofill_manager/autofill_manager.js';
-@@ -104,6 +105,15 @@
- 
+@@ -105,6 +106,15 @@ const AUTOFILL_FEEDBACK_URL = 'https://crbug.com/329106326' as Platform.DevTools
  const str_ = i18n.i18n.registerUIStrings('panels/autofill/AutofillView.ts', UIStrings);
  export const i18nString: i18n.LocalizeString = i18n.i18n.getLocalizedString.bind(undefined, str_);
-+
+ 
 +function renderAutofillFeedback(): Lit.LitTemplate {
 +  if (Root.Runtime.hostConfig.isShaarEmbedder) {
 +    return Lit.nothing;
@@ -215,10 +227,11 @@
 +    ${i18nString(UIStrings.sendFeedback)}
 +  </devtools-link>`;
 +}
- 
++
  interface ViewInput {
    autoOpenViewSetting: Common.Settings.Setting<boolean>;
-@@ -236,7 +246,7 @@
+   showTestAddressesInAutofillMenuSetting: Common.Settings.Setting<boolean>;
+@@ -236,7 +246,7 @@ const DEFAULT_VIEW: View = (input: ViewInput, _output: ViewOutput, target: HTMLE
                  title=${i18nString(UIStrings.autoShowTooltip)}>
                ${i18nString(UIStrings.autoShow)}
              </devtools-checkbox>
@@ -227,7 +240,7 @@
            </div>
            <div class="placeholder-container" jslog=${VisualLogging.pane('autofill-empty')}>
              <div class="empty-state">
-@@ -275,7 +285,7 @@
+@@ -275,7 +285,7 @@ const DEFAULT_VIEW: View = (input: ViewInput, _output: ViewOutput, target: HTMLE
                  ${i18nString(UIStrings.autoShow)}
                </devtools-checkbox>
              </div>
@@ -236,9 +249,11 @@
            </div>
            <div role="region" aria-label=${i18nString(UIStrings.addressPreview)}>
              ${renderAddress()}
+diff --git a/third_party/devtools-frontend/src/front_end/panels/recorder/RecorderPanel.ts b/third_party/devtools-frontend/src/front_end/panels/recorder/RecorderPanel.ts
+index 4498958b36..4cf186d560 100644
 --- a/third_party/devtools-frontend/src/front_end/panels/recorder/RecorderPanel.ts
 +++ b/third_party/devtools-frontend/src/front_end/panels/recorder/RecorderPanel.ts
-@@ -18,7 +18,7 @@
+@@ -18,7 +18,7 @@ import * as Buttons from '../../ui/components/buttons/buttons.js';
  import * as Dialogs from '../../ui/components/dialogs/dialogs.js';
  import type * as Menus from '../../ui/components/menus/menus.js';
  import * as UI from '../../ui/legacy/legacy.js';
@@ -247,11 +262,10 @@
  import * as VisualLogging from '../../ui/visual_logging/visual_logging.js';
  
  import * as Converters from './converters/converters.js';
-@@ -262,6 +262,16 @@
- }
+@@ -263,6 +263,16 @@ export interface ViewOutput {
  
  export type View = (input: ViewInput, output: ViewOutput, target: DocumentFragment) => void;
-+
+ 
 +function renderRecorderFeedback(): LitTemplate {
 +  if (Root.Runtime.hostConfig.isShaarEmbedder) {
 +    return nothing;
@@ -261,10 +275,11 @@
 +        jslogcontext="feedback">${i18nString(UIStrings.sendFeedback)}</devtools-link>
 +  </div>`;
 +}
- 
++
  export const DEFAULT_VIEW: View = (input, output, target): void => {
    function renderCurrentPage(): LitTemplate {
-@@ -558,11 +568,7 @@
+     switch (input.currentPage) {
+@@ -558,11 +568,7 @@ export const DEFAULT_VIEW: View = (input, output, target): void => {
                  } as Buttons.Button.ButtonData
                }
              ></devtools-button>
@@ -277,11 +292,13 @@
              <div class="separator"></div>
              <devtools-shortcut-dialog
                .data=${
+diff --git a/third_party/devtools-frontend/src/front_end/ui/legacy/tabbedPane.css b/third_party/devtools-frontend/src/front_end/ui/legacy/tabbedPane.css
+index 827c98b53d..3f86b345e4 100644
 --- a/third_party/devtools-frontend/src/front_end/ui/legacy/tabbedPane.css
 +++ b/third_party/devtools-frontend/src/front_end/ui/legacy/tabbedPane.css
-@@ -440,3 +440,26 @@
- 
-   --icon-default: var(--sys-color-primary);
+@@ -443,3 +443,26 @@
+     --tabbed-pane-close-icon-color: HighlightText;
+   }
  }
 +
 +@media (forced-colors: none) {
@@ -306,9 +323,11 @@
 +    font-weight: 600;
 +  }
 +}
+diff --git a/third_party/devtools-frontend/src/front_end/ui/legacy/toolbar.css b/third_party/devtools-frontend/src/front_end/ui/legacy/toolbar.css
+index b8f75f21a6..20a5faa1ae 100644
 --- a/third_party/devtools-frontend/src/front_end/ui/legacy/toolbar.css
 +++ b/third_party/devtools-frontend/src/front_end/ui/legacy/toolbar.css
-@@ -42,3 +42,11 @@
+@@ -43,3 +43,11 @@ slot {
  devtools-toolbar-input {
    display: flex;
  }
@@ -320,9 +339,11 @@
 +    padding-inline: 6px;
 +  }
 +}
+diff --git a/third_party/devtools-frontend/src/front_end/ui/legacy/filter.css b/third_party/devtools-frontend/src/front_end/ui/legacy/filter.css
+index 780ce15d3b..8f0d53a030 100644
 --- a/third_party/devtools-frontend/src/front_end/ui/legacy/filter.css
 +++ b/third_party/devtools-frontend/src/front_end/ui/legacy/filter.css
-@@ -178,3 +178,34 @@
+@@ -179,3 +179,34 @@
      color: HighlightText;
    }
  }
@@ -357,9 +378,11 @@
 +    outline-offset: 2px;
 +  }
 +}
+diff --git a/third_party/devtools-frontend/src/front_end/panels/network/networkLogView.css b/third_party/devtools-frontend/src/front_end/panels/network/networkLogView.css
+index 9f6c154317..79b4160b26 100644
 --- a/third_party/devtools-frontend/src/front_end/panels/network/networkLogView.css
 +++ b/third_party/devtools-frontend/src/front_end/panels/network/networkLogView.css
-@@ -473,3 +473,15 @@
+@@ -468,3 +468,15 @@ td.time-column {
      color: HighlightText;
    }
  }
@@ -375,9 +398,11 @@
 +    background: var(--sys-color-tonal-container);
 +  }
 +}
+diff --git a/third_party/devtools-frontend/src/front_end/panels/elements/domTreeWidget.css b/third_party/devtools-frontend/src/front_end/panels/elements/domTreeWidget.css
+index 69812b718b..ed0765404d 100644
 --- a/third_party/devtools-frontend/src/front_end/panels/elements/domTreeWidget.css
 +++ b/third_party/devtools-frontend/src/front_end/panels/elements/domTreeWidget.css
-@@ -462,3 +462,11 @@
+@@ -467,3 +467,11 @@ li.shadow-root + ol.children {
  .tree-outline-disclosure li.in-clipboard .highlight {
    outline: 1px dotted var(--sys-color-divider);
  }
@@ -389,9 +414,11 @@
 +    box-shadow: inset 3px 0 0 var(--sys-color-primary);
 +  }
 +}
+diff --git a/third_party/devtools-frontend/src/front_end/panels/console/consoleView.css b/third_party/devtools-frontend/src/front_end/panels/console/consoleView.css
+index a65839d191..2be79fd75c 100644
 --- a/third_party/devtools-frontend/src/front_end/panels/console/consoleView.css
 +++ b/third_party/devtools-frontend/src/front_end/panels/console/consoleView.css
-@@ -685,3 +685,20 @@
+@@ -688,3 +688,20 @@
      --override-error-text-color: HighlightText;
    }
  }
@@ -412,9 +439,11 @@
 +    background-image: none;
 +  }
 +}
+diff --git a/third_party/devtools-frontend/src/front_end/ui/legacy/reportView.css b/third_party/devtools-frontend/src/front_end/ui/legacy/reportView.css
+index adca6929c9..d3c662bd8a 100644
 --- a/third_party/devtools-frontend/src/front_end/ui/legacy/reportView.css
 +++ b/third_party/devtools-frontend/src/front_end/ui/legacy/reportView.css
-@@ -132,3 +132,18 @@
+@@ -135,3 +135,18 @@
      color: ButtonText;
    }
  }
@@ -433,9 +462,11 @@
 +    font-weight: 600;
 +  }
 +}
+diff --git a/third_party/devtools-frontend/src/front_end/panels/elements/stylesSidebarPane.css b/third_party/devtools-frontend/src/front_end/panels/elements/stylesSidebarPane.css
+index 8120c45b20..b41bd67a79 100644
 --- a/third_party/devtools-frontend/src/front_end/panels/elements/stylesSidebarPane.css
 +++ b/third_party/devtools-frontend/src/front_end/panels/elements/stylesSidebarPane.css
-@@ -383,3 +383,16 @@
+@@ -378,3 +378,16 @@
      }
    }
  }

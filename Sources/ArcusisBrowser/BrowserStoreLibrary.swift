@@ -11,7 +11,7 @@ extension BrowserStore {
     guard sheet == nil else { return }
     dismissCommand()
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     let profile = session.selectedSpace.profileID
     sheet = .library(profileID: profile, section: section)
     library.refresh(profile, section: section)
@@ -36,7 +36,7 @@ extension BrowserStore {
     guard let model = makeBrowserImport() else { return }
     dismissCommand()
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     sheet = .browserImport(model)
   }
 
@@ -63,7 +63,7 @@ extension BrowserStore {
     guard mayUseLibrary(route.profileID), route.matches(self) else { return }
     dismissCommand()
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     sheet = .bookmarkEditor(route)
     if library.bookmarks[route.profileID] == nil {
       library.refresh(route.profileID, section: .bookmarks)

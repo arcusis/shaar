@@ -105,6 +105,7 @@ def launch_for_scenario(name: str, browser: Browser, evidence: Evidence) -> None
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     """Each scenario starts with a new profile and the first-run window."""
     browser.ignored_clicks, browser.setup_clicks, browser.hidden_settings = [], [], ()
+    browser.stderr_log = None
     browser.looks_for_updates = name in LOOK_FOR_UPDATES
     browser.site.reset()
     try:
@@ -216,6 +217,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=ROOT / "build/real-window")
     parser.add_argument("--scenarios", default="", help="comma separated; empty runs all")
     parser.add_argument("--release", default="", help="true excuses nothing that waits for a newer engine")
+    parser.add_argument("--runner", default=os.environ.get("RUNNER", ""),
+                        help="macOS runner label for runner-scoped known failures")
     options = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true":
         parser.error("this drives the real screen and deletes the profile; it runs on GitHub Actions only")
@@ -238,7 +241,8 @@ def main() -> int:
     }
     if install_meta := load_install_meta(options.output):
         build["install"] = install_meta
-    known, intermittent = expected_failures(record, toolchain.tested_engine(build), options.release == "true")
+    known, intermittent = expected_failures(
+        record, toolchain.tested_engine(build), options.release == "true", runner=options.runner or None)
     crashes = CrashWatch(options.app, browser.info, compared_only="release" in record)
     desktop_first = clicks_desktop_first(options.build, chosen[0], int(os.environ.get("GITHUB_RUN_NUMBER", "0")))
     for number in STOP_SIGNALS:

@@ -5,6 +5,7 @@
 #import "ChromiumRuntimeInternal.h"
 #import "ChromiumShaarRuntimeInternal.h"
 #import "ChromiumShaarPrivateSupport.h"
+#import <CoreFoundation/CoreFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include <climits>
@@ -26,11 +27,25 @@ using DevToolsCompletion = void (^)(NSDictionary *, NSError *);
 
 @interface ARCShaarRuntime (DevToolsDecoding)
 + (void)decodeDevToolsPayload:(NSData *)payload completion:(DevToolsCompletion)completion;
+- (dispatch_queue_t)devToolsDecodeQueueForTabID:(NSString *)tabID;
+- (void)decodeDevToolsPayload:(NSData *)payload
+                     forTabID:(NSString *)tabID
+                   completion:(DevToolsCompletion)completion;
 @end
 
 namespace {
 char kShaarFrontendViews;
 char kShaarDockTabs;
+char kShaarDecodeQueues;
+
+NSMutableDictionary<NSString *, dispatch_queue_t> *ShaarDecodeQueues(ARCShaarRuntime *runtime) {
+  NSMutableDictionary *queues = objc_getAssociatedObject(runtime, &kShaarDecodeQueues);
+  if (!queues) {
+    queues = [NSMutableDictionary dictionary];
+    objc_setAssociatedObject(runtime, &kShaarDecodeQueues, queues, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+  return queues;
+}
 
 NSMutableDictionary<NSString *, NSView *> *ShaarFrontendViews(ARCShaarRuntime *runtime) {
   NSMutableDictionary *views = objc_getAssociatedObject(runtime, &kShaarFrontendViews);
@@ -177,11 +192,22 @@ NSUInteger ShaarDevToolsCommandID(NSString *method) {
 }
 
 void FinishDevToolsReply(DevToolsCompletion completion, NSDictionary *reply, NSError *error) {
-  if (NSThread.isMainThread) {
+  // Deliver through the main run loop rather than dispatch_get_main_queue() so
+  // callers spinning a nested CFRunLoop (such as modal tracking or synchronous
+  // probes) still receive replies, and main-thread callers never overtake
+  // earlier replies already queued for the same tab.
+  CFRunLoopRef mainRunLoop = CFRunLoopGetMain();
+  CFRunLoopPerformBlock(mainRunLoop, kCFRunLoopCommonModes, ^{
     completion(reply, error);
-  } else {
-    dispatch_async(dispatch_get_main_queue(), ^{ completion(reply, error); });
-  }
+  });
+  CFRunLoopWakeUp(mainRunLoop);
+}
+
+void FinishDevToolsReplyOnQueue(dispatch_queue_t queue, DevToolsCompletion completion,
+                                NSDictionary *reply, NSError *error) {
+  dispatch_async(queue, ^{
+    FinishDevToolsReply(completion, reply, error);
+  });
 }
 
 // Consume the borrowed bytes on the calling thread. The generic callback would first
@@ -201,10 +227,24 @@ void DecodeDevToolsReply(NSData *data, DevToolsCompletion completion) {
   FinishDevToolsReply(completion, [result isKindOfClass:NSDictionary.class] ? result : envelope, nil);
 }
 
+void DecodeDevToolsPayloadOnQueue(NSData *payload, dispatch_queue_t queue,
+                                  DevToolsCompletion completion) {
+  // Decode every reply off the main thread on the tab's serial queue so concurrent tabs decode in
+  // parallel without stalling the UI thread while preserving strict FIFO order within each tab.
+  // The engine owns the payload only until the callback returns; an immutable NSData can return
+  // itself from -copy, so copy explicitly.
+  NSData *owned = [NSData dataWithBytes:payload.bytes length:payload.length];
+  dispatch_async(queue, ^{
+    @autoreleasepool {
+      DecodeDevToolsReply(owned, completion);
+    }
+  });
+}
+
 void IgnoreShaarDevToolsReply(void *, const shaar_result *) {}
 
 BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
-                         shaar_window *window, shaar_tab *tab,
+                         shaar_window *window, shaar_tab *tab, NSString *tabID,
                          NSUInteger operation, NSDictionary *payload,
                          void (^completion)(NSDictionary *, NSError *)) {
   static auto submit = reinterpret_cast<decltype(&shaar_submit)>(dlsym(RTLD_DEFAULT, "shaar_submit"));
@@ -232,27 +272,32 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
   uintptr_t token = 0;
   shaar_reply_fn callback = IgnoreShaarDevToolsReply;
   if (completion) {
+    dispatch_queue_t decodeQueue = [runtime devToolsDecodeQueueForTabID:tabID];
     token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
       if (!result) {
-        FinishDevToolsReply(completion, nil, ShaarDevToolsError(@"DevTools returned no reply."));
+        FinishDevToolsReplyOnQueue(decodeQueue, completion, nil,
+                                   ShaarDevToolsError(@"DevTools returned no reply."));
         return;
       }
       if (result->size < sizeof(*result) || result->error.size < sizeof(result->error)) {
-        FinishDevToolsReply(completion, nil, ShaarDevToolsError(@"DevTools returned an invalid result."));
+        FinishDevToolsReplyOnQueue(decodeQueue, completion, nil,
+                                   ShaarDevToolsError(@"DevTools returned an invalid result."));
         return;
       }
       if (result->error.code != SHAAR_OK) {
-        FinishDevToolsReply(completion, nil, ShaarDevToolsEngineError(result->error.code, result->error.message));
+        FinishDevToolsReplyOnQueue(decodeQueue, completion, nil,
+                                   ShaarDevToolsEngineError(result->error.code, result->error.message));
         return;
       }
       const auto bytes = result->payload_json;
       if (!bytes.data || !bytes.size) {
-        FinishDevToolsReply(completion, nil, ShaarDevToolsError(@"DevTools returned an invalid reply."));
+        FinishDevToolsReplyOnQueue(decodeQueue, completion, nil,
+                                   ShaarDevToolsError(@"DevTools returned an invalid reply."));
         return;
       }
       NSData *payload = [NSData dataWithBytesNoCopy:const_cast<char *>(bytes.data)
                                              length:bytes.size freeWhenDone:NO];
-      [ARCShaarRuntime decodeDevToolsPayload:payload completion:completion];
+      DecodeDevToolsPayloadOnQueue(payload, decodeQueue, completion);
     });
     callback = ReceiveDevToolsReply;
   }
@@ -274,19 +319,36 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 
 @implementation ARCShaarRuntime (DevToolsDecoding)
 
-+ (void)decodeDevToolsPayload:(NSData *)payload completion:(DevToolsCompletion)completion {
-  if (payload.length <= 16 * 1024) {
-    DecodeDevToolsReply(payload, completion);
-    return;
+- (dispatch_queue_t)devToolsDecodeQueueForTabID:(NSString *)tabID {
+  NSAssert(NSThread.isMainThread, @"DevTools decode queues require the main thread");
+  NSString *key = tabID.length ? tabID : @"";
+  NSMutableDictionary<NSString *, dispatch_queue_t> *queues = ShaarDecodeQueues(self);
+  dispatch_queue_t queue = queues[key];
+  if (!queue) {
+    dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
+        DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0);
+    NSString *label = [NSString stringWithFormat:@"org.arcusis.shaar.devtools.decode.%@", key];
+    queue = dispatch_queue_create(label.UTF8String, attr);
+    queues[key] = queue;
   }
-  // The engine owns the payload only until the callback returns. An immutable NSData
-  // can return itself from -copy, so take an explicit byte copy before handing it off.
-  NSData *owned = [NSData dataWithBytes:payload.bytes length:payload.length];
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    @autoreleasepool {
-      DecodeDevToolsReply(owned, completion);
-    }
+  return queue;
+}
+
+- (void)decodeDevToolsPayload:(NSData *)payload
+                     forTabID:(NSString *)tabID
+                   completion:(DevToolsCompletion)completion {
+  DecodeDevToolsPayloadOnQueue(payload, [self devToolsDecodeQueueForTabID:tabID], completion);
+}
+
++ (void)decodeDevToolsPayload:(NSData *)payload completion:(DevToolsCompletion)completion {
+  static dispatch_queue_t fallbackQueue;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
+        DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0);
+    fallbackQueue = dispatch_queue_create("org.arcusis.shaar.devtools.decode.shared", attr);
   });
+  DecodeDevToolsPayloadOnQueue(payload, fallbackQueue, completion);
 }
 
 @end
@@ -396,7 +458,14 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
   scope.profile = [self shaarProfileHandleForID:profileID];
   auto *window = [self shaarWindowHandleForID:windowID];
   auto *tab = [self shaarTabHandleForID:tabID];
-  return SubmitShaarDevTools(self, scope, window, tab, operation, payload, completion);
+  return SubmitShaarDevTools(self, scope, window, tab, tabID, operation, payload, completion);
+}
+
+- (void)forgetDevToolsDecodeQueueForTabID:(NSString *)tabID {
+  if (!tabID.length) return;
+  NSMutableDictionary<NSString *, dispatch_queue_t> *queues =
+      objc_getAssociatedObject(self, &kShaarDecodeQueues);
+  [queues removeObjectForKey:tabID];
 }
 
 - (void)shaarDevToolsCall:(NSString *)method params:(NSDictionary *)params
@@ -489,7 +558,7 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
       [context[@"session"] pointerValue]);
   auto *windowHandle = static_cast<shaar_window *>([window[@"handle"] pointerValue]);
   auto *tabHandle = static_cast<shaar_tab *>([tab[@"handle"] pointerValue]);
-  return SubmitShaarDevTools(self, scope, windowHandle, tabHandle,
+  return SubmitShaarDevTools(self, scope, windowHandle, tabHandle, tabID,
                              operation, payload, completion);
 }
 

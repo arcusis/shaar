@@ -87,6 +87,53 @@
 
   // AgentTabsFixture shares tab ownership with the other tests in this serialized suite.
   extension AgentTabsTests {
+    @Test func fiftyConcurrentEngineWaitersShareOneObservationRegistration() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let engine = try #require(fixture.store.engine)
+      var release = false
+      let tasks = (0..<50).map { _ in
+        Task {
+          try await AgentPatience.wait(.seconds(5), on: engine) { release }
+        }
+      }
+      try #require(await eventually { AgentEngineWaiters.activeObservationCount(for: engine) == 1 })
+      #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 1)
+      release = true
+      AgentEngineWaiters.poke(engine)
+      for task in tasks {
+        #expect(try await task.value)
+      }
+      #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 0)
+    }
+
+    @Test func mutatingFailedTabsAloneEndsWaitImmediately() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let engine = try #require(fixture.store.engine)
+      // Use a real tab in wantedTabs: reconcile() prunes unknown UUIDs from failedTabs.
+      let tab = fixture.front
+      var checks = 0
+      let task = Task {
+        try await AgentPatience.wait(.seconds(30), on: engine, pollInterval: .seconds(60)) {
+          checks += 1
+          return engine.failedTabs.contains(tab)
+        }
+      }
+      defer { task.cancel() }
+      // Wait until the initial check ran and the waiter is registered. Because pollInterval (60s)
+      // exceeds the 30s deadline, the fallback timer cannot end this wait; only failedTabs.didSet can.
+      try #require(
+        await eventually {
+          checks == 1 && AgentEngineWaiters.activeObservationCount(for: engine) == 1
+        })
+      engine.failedTabs.insert(tab)
+      engine.reconcile()
+      #expect(try await task.value)
+      #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 0)
+    }
     @Test func closingTheWindowDuringASlowLoadEndsTheWait() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

@@ -597,6 +597,9 @@ FOUNDATION_EXPORT BOOL ARCPrivateProtectionsAreActive(NSDictionary *status, BOOL
 /// Sets the reporting frame's active media volume in [0, 1]. Positive volume also unmutes.
 /// Returns NO for invalid values or when the tab has no controllable media element.
 - (BOOL)setMediaVolume:(double)volume tabID:(NSString *)tabID;
+/// Ducks tab audio via MediaSession multiplier in [0, 1]. Values < 1.0 duck immediately;
+/// 1.0 soft-ramps back to normal and stops ducking. Leaves page volume and mute UI unchanged.
+- (BOOL)setMediaDuckingMultiplier:(double)multiplier tabID:(NSString *)tabID;
 @end
 
 /// Whether `window` is a picture-in-picture window of Chromium, for a video or a document.
@@ -773,18 +776,30 @@ FOUNDATION_EXPORT void ARCHandleKeysBeforeAppKit(
 /// Chromium activates Shaar in the same way after a click on a website's notification. The person
 /// asks for Shaar with that click, so it still comes forward.
 @interface ARCActivationGuard : NSObject
-/// Whether the person has just left Shaar, and has not used a notification since.
+/// Whether the person has just left Shaar or the last input was from an AI agent, and no
+/// notification was used since.
 @property(nonatomic, readonly) BOOL keepsShaarBehind;
+/// Whether the person clicked a website notification within the activation window.
+@property(nonatomic, readonly) BOOL hasRecentNotificationClick;
 - (instancetype)initWithClock:(NSTimeInterval (^)(void))clock
                     isInFront:(BOOL (^)(void))isInFront NS_DESIGNATED_INITIALIZER;
 - (void)watchApplicationWithCenter:(NSNotificationCenter *)center;
 - (void)guardWindowClass:(nullable Class)windowClass;
 - (void)watchNotificationDelegateClass:(nullable Class)delegateClass;
+- (void)recordAgentInput;
+- (void)clearAgentInput;
 @end
+
+FOUNDATION_EXPORT ARCActivationGuard *_Nullable ARCShaarActivationGuard(void);
 
 /// Returns YES when a borderless top-level Chromium status surface (such as the
 /// screen-sharing notification bar at NSStatusWindowLevel) must not become key or
 /// main window, so browser shortcuts and page typing stay with the browser window.
 FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressStatusSurfaceFocus(NSWindow *window);
+
+/// Runs cleanup on the current thread and invokes onExit exactly once, enforcing a hard timeout
+/// cap on a background watchdog queue so stalled teardown never hangs process exit.
+FOUNDATION_EXPORT void ARCRunWithHardCap(
+    NSTimeInterval timeoutSeconds, dispatch_block_t cleanup, dispatch_block_t onExit);
 
 NS_ASSUME_NONNULL_END

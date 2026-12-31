@@ -17,7 +17,7 @@ The Chromium registration patch imports that one shared file and lists
 `devtools_entrypoint` target generates the GRD.
 
 To run the frontend unit tests, use a standalone `devtools-frontend` checkout
-pinned to `12ada949de6a27116dea47c600da5322f44c64f4` (referred to below as
+pinned to `40da9a2f224cd64c35cc55d804891e70885339ba` (referred to below as
 `<devtools-frontend-checkout>`). Put `depot_tools` on `PATH` and set
 `DEPOT_TOOLS_UPDATE=0` and `NINJA_CORE_LIMIT=4`. Do not set
 `DEPOT_TOOLS_BOOTSTRAP_PYTHON3=0`. That selects vpython's Python 3.8, and
@@ -53,9 +53,9 @@ Panel directories:
 | `focus-contrast` | #1488 |
 | `server-log` | #1594 |
 
-## Chromium 157.0.8103.51
+## Chromium 159.0.8154.113
 
-`devtools_frontend_revision` is `12ada949de6a27116dea47c600da5322f44c64f4`.
+`devtools_frontend_revision` is `40da9a2f224cd64c35cc55d804891e70885339ba`.
 
 On a Chromium `src` checkout, after sync:
 

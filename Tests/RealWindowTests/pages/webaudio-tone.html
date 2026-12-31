@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- An AudioContext-only page (no HTMLMediaElement) to observe MediaSession ducking reach. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>WebAudio</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: rgb(180, 210, 235); font: 20px system-ui; }
+  button { height: 48px; width: 220px; font: inherit; }
+</style>
+<h1 id="heading"></h1>
+<button id="start" type="button">Start tone</button>
+<script src="/report.js"></script>
+<script>
+  document.title = 'Page ' + new URLSearchParams(location.search).get('name');
+  document.getElementById('heading').textContent = document.title;
+  let ctx = null;
+  document.getElementById('start').addEventListener('click', async () => {
+    if (!ctx) {
+      ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 440;
+      gain.gain.value = 0.25;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+    }
+    await ctx.resume();
+    report('webaudio', { state: ctx.state });
+  });
+</script>
+</html>

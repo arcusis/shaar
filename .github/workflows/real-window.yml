@@ -23,6 +23,10 @@ on:
         description: Source checks run whose shipping bundle is the candidate (empty uses builds.json)
         type: string
         default: ''
+      compare_run:
+        description: Optional second Source checks run installed alongside the app for side-by-side comparisons
+        type: string
+        default: ''
       scenarios:
         description: Comma separated file names from scripts/real_window/scenarios (empty runs all)
         type: string
@@ -146,7 +150,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ matrix.build }}
           CANDIDATE_RUN: ${{ needs.select.outputs.candidate_run }}
-        run: python3 scripts/real_window/install_build.py --build "$BUILD" --run "$CANDIDATE_RUN"
+          COMPARE_RUN: ${{ inputs.compare_run }}
+        run: python3 scripts/real_window/install_build.py --build "$BUILD" --run "$CANDIDATE_RUN" --compare-run "$COMPARE_RUN"
       - name: Drive the app on the runner's screen
         env:
           BUILD: ${{ matrix.build }}
@@ -154,7 +159,7 @@ jobs:
           RELEASE: ${{ inputs.release }}
           UPDATE_FROM: ${{ inputs.update_from }}
         # exec: a request to stop goes to this process only, and the report should say which scenario was cut off.
-        run: exec python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE"
+        run: exec python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE" --runner "${{ needs.select.outputs.runner }}"
       - name: Withhold raw memory dumps
         id: withhold
         if: always()
@@ -232,7 +237,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [large_upgrade, upgrade_retention, signed_update, first_start, first_start_macos_27]
+        name: [large_upgrade, upgrade_retention, signed_update, notifications, first_start, first_start_macos_27]
     env:
       SIGNED_RELEASE: ${{ github.workspace }}/build/signed-release
     steps:
@@ -264,7 +269,7 @@ jobs:
         env:
           SCENARIO: ${{ matrix.name }}
           UPDATE_FROM: ${{ inputs.update_from }}
-        run: python3 scripts/real_window/run.py --build candidate --scenarios "$SCENARIO" --release true
+        run: python3 scripts/real_window/run.py --build candidate --scenarios "$SCENARIO" --release true --runner "${{ matrix.name == 'first_start_macos_27' && 'xcode-27' || 'macos-26' }}"
       - name: Withhold raw memory dumps
         id: withhold
         if: always()

@@ -15,7 +15,7 @@ extension BrowserStore {
     guard sheet == nil else { return }
     dismissCommand()
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     sheet = .recentlyClosed(spaceID: session.selectedSpaceID)
   }
 
@@ -62,7 +62,7 @@ extension BrowserStore {
     closedTabArchive?.remove(id)
     dismissCommand()
     dismissPageFind()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     if case .recentlyClosed = sheet { sheet = nil }
     save()
   }

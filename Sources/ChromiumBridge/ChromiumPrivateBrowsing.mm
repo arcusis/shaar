@@ -768,6 +768,7 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   NSString *contextID = entry[@"contextID"];
   NSString *windowID = entry[@"windowID"];
   [self forgetLeaveQuestionsOfTabID:tabID];
+  [self forgetDevToolsDecodeQueueForTabID:tabID];
   [state[@"windows"][windowID][@"tabs"] removeObject:tabID];
   [state[@"windows"][windowID][@"endedTabs"] addObject:tabID];
   [state[@"tabs"] removeObjectForKey:tabID];

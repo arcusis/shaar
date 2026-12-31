@@ -432,6 +432,32 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.verdict(record, 71, "pane / press")[0], [])
         self.assertEqual(self.verdict(record, 71, *known, sometimes)[0], ["link / opens: fail", "popup / drawn: fail"])
 
+    def test_before_engine_only_on_runner_scopes_4627_to_xcode_27_before_83(self):
+        record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
+        key = "second persistent alert / the second alert stays on screen until clicked"
+        # On xcode-27 with engine < 83 (e.g. 82): #4627 is excused.
+        self.assertEqual(evidence.expected_failures(record, 82, runner="xcode-27"), ({key: "#4627"}, {}))
+        # On macos-26 (or unknown runner) with engine < 83: #4627 is NOT excused.
+        self.assertEqual(evidence.expected_failures(record, 82, runner="macos-26"), ({}, {}))
+        self.assertEqual(evidence.expected_failures(record, 82, runner=None), ({}, {}))
+        # On xcode-27 with engine >= 83: #4627 is NOT excused.
+        self.assertEqual(evidence.expected_failures(record, 83, runner="xcode-27"), ({}, {}))
+        # On xcode-27 in a release run: #4627 is NOT excused.
+        self.assertEqual(evidence.expected_failures(record, 82, release=True, runner="xcode-27"), ({}, {}))
+        # End-to-end verdict check: failing #4627 passes only on xcode-27 < 83, fails on macos-26 and >= 83.
+        failing = [evidence.Check(*key.split(" / ", 1), evidence.FAIL)]
+        for engine, runner_name, expect_problems in (
+            (82, "xcode-27", []),
+            (82, "macos-26", [f"{key}: fail"]),
+            (83, "xcode-27", [f"{key}: fail"]),
+        ):
+            known, intermittent = evidence.expected_failures(record, engine, runner=runner_name)
+            self.assertEqual(
+                evidence.problems(evidence.apply_known_failures(failing, known, intermittent), known),
+                expect_problems,
+                (engine, runner_name),
+            )
+
     def test_the_candidate_may_fail_nothing(self):
         record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
         self.assertEqual(evidence.expected_failures(record, None), ({}, {}))

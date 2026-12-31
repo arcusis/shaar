@@ -1,6 +1,8 @@
+diff --git a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
+index 2dddbd00d2..c4c4d545bb 100644
 --- a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
 +++ b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
-@@ -1217,8 +1217,15 @@
+@@ -1407,8 +1407,15 @@ void ChromeAuthenticatorRequestDelegate::ConfigureNSWindow(
      const gfx::NativeWindow window = widget->GetNativeWindow();
      if (window) {
        discovery_factory->set_nswindow(window);
@@ -16,9 +18,11 @@
  }
  void ChromeAuthenticatorRequestDelegate::ConfigureICloudKeychain(
      RequestSource request_source,
+diff --git a/chrome/browser/ui/views/webauthn/authenticator_request_dialog_view_controller_views.cc b/chrome/browser/ui/views/webauthn/authenticator_request_dialog_view_controller_views.cc
+index 427ded25ec..be13ebd7c1 100644
 --- a/chrome/browser/ui/views/webauthn/authenticator_request_dialog_view_controller_views.cc
 +++ b/chrome/browser/ui/views/webauthn/authenticator_request_dialog_view_controller_views.cc
-@@ -15,6 +15,7 @@
+@@ -16,6 +16,7 @@
  #include "components/constrained_window/constrained_window_views.h"
  #include "components/web_modal/web_contents_modal_dialog_manager.h"
  #include "ui/views/widget/widget.h"
@@ -26,9 +30,9 @@
  
  // static
  std::unique_ptr<AuthenticatorRequestDialogViewController>
-@@ -51,7 +52,19 @@
-   DCHECK(model_);
-   DCHECK(!model_->should_dialog_be_closed());
+@@ -51,8 +52,20 @@ AuthenticatorRequestDialogViewControllerViews::
+   CHECK(model_, base::NotFatalUntil::M162);
+   CHECK(!model_->should_dialog_be_closed(), base::NotFatalUntil::M162);
  
 -  widget_ = constrained_window::ShowWebModalDialogViewsOwned(
 -      view_, web_contents, views::Widget::InitParams::CLIENT_OWNS_WIDGET);
@@ -48,3 +52,4 @@
 +  }
    extensions::SecurityDialogTracker::GetInstance()->AddSecurityDialog(
        widget_.get());
+ 

@@ -33,9 +33,11 @@ class NewWindowLinksTests(unittest.TestCase):
 
     def test_a_new_window_is_requested_from_the_app(self):
         navigator = self.patch.split("+++ b/chrome/browser/ui/navigator/browser_navigator.cc", 1)[1]
-        request = navigator.index("+        browser_params.engine_requested = HasEngineRequestedWindowHandler();")
-        self.assertLess(navigator.index("browser_params(profile, params.user_gesture);"), request)
-        self.assertLess(request, navigator.index("CreateBrowserWindow(std::move(browser_params))"))
+        request = navigator.index("+    params.engine_requested = true;")
+        self.assertLess(navigator.index("params(profile, user_gesture);"), request)
+        self.assertLess(request, navigator.index("+    return CreateBrowserWindow(std::move(params));"))
+        new_window = navigator.split("WindowOpenDisposition::kNewWindow:", 1)[1]
+        self.assertIn("+                  HasEngineRequestedWindowHandler()),", new_window)
 
     def test_the_new_window_follows_the_tab_with_the_link(self):
         opener = body_of(self.source, "content::WebContents* FindOpenerContents(")

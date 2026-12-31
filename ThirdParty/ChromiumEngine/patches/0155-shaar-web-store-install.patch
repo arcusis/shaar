@@ -1,7 +1,8 @@
 diff --git a/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc b/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
+index 443014a273..19b126dca5 100644
 --- a/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
 +++ b/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
-@@ -702,6 +702,10 @@
+@@ -701,6 +701,10 @@ std::vector<url::Origin> ChromeContentBrowserClientExtensionsPart::
      GetOriginsRequiringDedicatedProcess() {
    std::vector<url::Origin> list;
  
@@ -13,9 +14,10 @@ diff --git a/chrome/browser/extensions/chrome_content_browser_client_extensions_
  }
  
 diff --git a/extensions/common/api/_api_features.json b/extensions/common/api/_api_features.json
+index 96d41adaea..61b5cbcb20 100644
 --- a/extensions/common/api/_api_features.json
 +++ b/extensions/common/api/_api_features.json
-@@ -355,7 +355,7 @@
+@@ -354,7 +354,7 @@
    }, {
      "channel": "stable",
      "contexts": ["web_page"],
@@ -24,7 +26,7 @@ diff --git a/extensions/common/api/_api_features.json b/extensions/common/api/_a
    }, {
      // Used for webstore testing. See comment in
      // chrome/common/extensions/webstore_override.cc
-@@ -991,7 +991,7 @@
+@@ -1018,7 +1018,7 @@
    "webstorePrivate": [{
      "channel": "stable",
      "contexts": ["web_page"],
@@ -34,9 +36,10 @@ diff --git a/extensions/common/api/_api_features.json b/extensions/common/api/_a
      // Used for webstore testing. See comment in
      // chrome/common/extensions/webstore_override.cc
 diff --git a/extensions/common/extension_urls.cc b/extensions/common/extension_urls.cc
+index 5d96d8d485..ff4ee7a1c5 100644
 --- a/extensions/common/extension_urls.cc
 +++ b/extensions/common/extension_urls.cc
-@@ -38,14 +38,14 @@
+@@ -60,11 +60,11 @@ const GURL* g_item_snippet_url_for_test_ = nullptr;
  
  }  // namespace
  
@@ -44,9 +47,6 @@ diff --git a/extensions/common/extension_urls.cc b/extensions/common/extension_u
 -const char kNewChromeWebstoreBaseURL[] = "https://chromewebstore.9oo91e.qjz9zk/";
 +const char kChromeWebstoreBaseURL[] = "https://chrome.google.com/webstore";
 +const char kNewChromeWebstoreBaseURL[] = "https://chromewebstore.google.com/";
- const char kModernWebGuidanceURL[] =
-     "https://developer.ch40me.qjz9zk/docs/extensions/ai/"
-     "build-with-ai#modern_web_guidance";
  const char kChromeWebstoreUpdateURL[] =
 -    "https://clients2.9oo91e.qjz9zk/service/update2/crx";
 -const char kChromeWebstoreApiURL[] = "https://chromewebstore.9oo91eapis.qjz9zk/";
@@ -56,9 +56,10 @@ diff --git a/extensions/common/extension_urls.cc b/extensions/common/extension_u
  const char kAppMenuUtmSource[] = "ext_app_menu";
  const char kExtensionsMenuUtmSource[] = "ext_extensions_menu";
 diff --git a/extensions/browser/webstore_installer.cc b/extensions/browser/webstore_installer.cc
+index 3f49bc9571..a59674dbda 100644
 --- a/extensions/browser/webstore_installer.cc
 +++ b/extensions/browser/webstore_installer.cc
-@@ -100,7 +100,9 @@
+@@ -100,7 +100,9 @@ constexpr base::TimeDelta kTimeRemainingThreshold = base::Seconds(1);
  
  base::FilePath* g_download_directory_for_tests = nullptr;
  
@@ -69,7 +70,7 @@ diff --git a/extensions/browser/webstore_installer.cc b/extensions/browser/webst
  base::FilePath GetDownloadFilePath(const base::FilePath& download_directory,
                                     const ExtensionId& id) {
    // Ensure the download directory exists. TODO(asargent) - make this use
-@@ -477,6 +479,21 @@
+@@ -477,6 +479,21 @@ void WebstoreInstaller::DownloadNextPendingModule() {
  
  void WebstoreInstaller::DownloadCrx(const ExtensionId& extension_id,
                                      InstallSource source) {
@@ -91,7 +92,7 @@ diff --git a/extensions/browser/webstore_installer.cc b/extensions/browser/webst
  }
  
  // http://crbug.com/40957413
-@@ -631,6 +648,24 @@
+@@ -631,6 +648,24 @@ void WebstoreInstaller::UpdateDownloadProgress() {
  void WebstoreInstaller::StartCrxInstaller(const DownloadItem& download) {
    DCHECK_CURRENTLY_ON(BrowserThread::UI);
    DCHECK(!crx_installer_.get());
@@ -117,6 +118,7 @@ diff --git a/extensions/browser/webstore_installer.cc b/extensions/browser/webst
  
  void WebstoreInstaller::ReportFailure(const std::string& error,
 diff --git a/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc b/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc
+index 0bb3d4505a..c3f36cce18 100644
 --- a/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc
 +++ b/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc
 @@ -8,6 +8,7 @@
@@ -127,8 +129,7 @@ diff --git a/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc
  #include "base/functional/bind.h"
  #include "base/i18n/message_formatter.h"
  #include "base/memory/raw_ptr.h"
-@@ -58,6 +59,8 @@
- #include "ui/views/metadata/view_factory.h"
+@@ -59,6 +60,8 @@
  #include "ui/views/widget/widget.h"
  #include "ui/views/widget/widget_delegate.h"
  #include "ui/views/window/dialog_delegate.h"
@@ -136,7 +137,8 @@ diff --git a/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc
 +#include "url/origin.h"
  
  using content::OpenURLParams;
-@@ -756,8 +759,20 @@
+ using content::Referrer;
+@@ -759,8 +762,20 @@ void ExtensionInstallDialogView::EnableInstallButton() {
  BEGIN_METADATA(ExtensionInstallDialogView)
  END_METADATA
  
@@ -203,6 +205,8 @@ diff --git a/chrome/renderer/chrome_content_renderer_client.cc b/chrome/renderer
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
    extensions::ExtensionsRendererClient::Get()->RunScriptsAtDocumentStart(
        render_frame);
+diff --git a/chrome/browser/ui/extensions/extension_install_ui_desktop.cc b/chrome/browser/ui/extensions/extension_install_ui_desktop.cc
+index 8214047a40..3f3ca84f0a 100644
 --- a/chrome/browser/ui/extensions/extension_install_ui_desktop.cc
 +++ b/chrome/browser/ui/extensions/extension_install_ui_desktop.cc
 @@ -8,6 +8,7 @@
@@ -211,9 +215,9 @@ diff --git a/chrome/renderer/chrome_content_renderer_client.cc b/chrome/renderer
  #include "base/check.h"
 +#include "base/command_line.h"
  #include "base/functional/bind.h"
+ #include "base/memory/weak_ptr.h"
  #include "base/scoped_observation.h"
- #include "base/strings/utf_string_conversions.h"
-@@ -119,6 +120,12 @@
+@@ -120,6 +121,12 @@ void ExtensionInstallUIDesktop::OnInstallSuccess(
    if (IsUiDisabled() || skip_post_install_ui() || extension->is_theme()) {
      return;
    }

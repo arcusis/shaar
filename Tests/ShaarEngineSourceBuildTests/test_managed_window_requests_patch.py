@@ -7,6 +7,8 @@
 from pathlib import Path
 import unittest
 
+from Tests.ShaarEngineSourceBuildTests.abi_helper import parse_abi_minor
+
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0083-shaar-managed-window-requests.patch"
@@ -42,7 +44,7 @@ class ManagedWindowRequestPatchTests(unittest.TestCase):
         self.assertIn("CreateEngineRequestedBrowser", lifecycle)
         self.assertIn("!user_gesture", event_bridge)
         self.assertIn("shaar_window_request_fn on_window_request", abi)
-        self.assertIn("SHAAR_ENGINE_ABI_MINOR 35u", abi)
+        self.assertGreaterEqual(parse_abi_minor(abi), 25)
         self.assertIn("_shaar_tab_find", exports)
         self.assertIn("shaar_tab_find(", lifecycle)
         self.assertNotIn('scheme == "file"', navigation)

@@ -100,12 +100,20 @@ def download_candidate(repository: str, run: int, directory: Path) -> Path:
     return archive
 
 
-def install(package: Path, applications: Path) -> Path:
-    target = applications / "Shaar.app"
+COMPARE_APP_NAME = "Shaar compare.app"
+
+
+def install(package: Path, applications: Path, name: str = "Shaar.app") -> Path:
+    target = applications / name
     if target.exists():
         raise SystemExit(f"{target} already exists")
     if package.suffix == ".zip":
-        subprocess.run(["ditto", "-x", "-k", package, applications], check=True)
+        if name == "Shaar.app":
+            subprocess.run(["ditto", "-x", "-k", package, applications], check=True)
+        else:
+            with tempfile.TemporaryDirectory(dir=applications) as stage:
+                subprocess.run(["ditto", "-x", "-k", package, stage], check=True)
+                (Path(stage) / "Shaar.app").rename(target)
     else:
         with tempfile.TemporaryDirectory() as mount:
             subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-quiet", "-mountpoint", mount, package],
@@ -155,6 +163,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", required=True, help="a name in Tests/RealWindowTests/builds.json")
     parser.add_argument("--run", default="", help="the Source checks run that has the candidate")
+    parser.add_argument("--compare-run", default="",
+                        help="optional second Source checks run (or 'production') to install as Shaar compare.app")
     parser.add_argument("--applications", type=Path, default=Path("/Applications"))
     parser.add_argument("--meta", type=Path,
                         default=Path(os.environ.get("REAL_WINDOW_META", str(DEFAULT_META))),
@@ -186,6 +196,25 @@ def main() -> None:
         installed = install(package, options.applications)
         if "release" in build:
             require_recorded_requirement(installed)
+        if compare_requested := options.compare_run.strip():
+            compare_id = (newest_production_run(repository) if compare_requested == "production"
+                          else int(compare_requested))
+            compare_dir = Path(directory) / "compare"
+            compare_dir.mkdir()
+            compare_pkg = download_candidate(repository, compare_id, compare_dir)
+            compare_installed = install(compare_pkg, options.applications, name=COMPARE_APP_NAME)
+            compare_md = candidate_metadata(repository, compare_id)
+            compare_info: dict = {
+                "run": compare_id,
+                "headSha": compare_md.get("headSha", ""),
+                "headBranch": compare_md.get("headBranch", ""),
+                "sha256": sha256(compare_pkg),
+                "path": str(compare_installed),
+            }
+            if artifact_meta := read_artifact_metadata(compare_pkg):
+                compare_info["metadata"] = artifact_meta
+            meta["compare"] = compare_info
+            print(f"Installed {compare_installed} from Source checks run {compare_id}")
         write_install_meta(options.meta, meta)
         print(f"Installed {installed} from {source}")
 

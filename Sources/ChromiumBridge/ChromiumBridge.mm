@@ -265,6 +265,7 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
                          tabID:(NSString *)tabID { return NO; }
 - (BOOL)setMuted:(BOOL)muted tabID:(NSString *)tabID { return NO; }
 - (BOOL)setMediaVolume:(double)volume tabID:(NSString *)tabID { return NO; }
+- (BOOL)setMediaDuckingMultiplier:(double)multiplier tabID:(NSString *)tabID { return NO; }
 
 - (void)enterPictureInPictureInTabID:(NSString *)tabID completion:(void (^)(BOOL))completion {
   if (completion) completion(NO);

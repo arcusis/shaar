@@ -1,5 +1,5 @@
 diff --git a/components/remote_cocoa/app_shim/application_bridge.mm b/components/remote_cocoa/app_shim/application_bridge.mm
-index af1a802..4bc3058 100644
+index af1a8021dd..4bc3058372 100644
 --- a/components/remote_cocoa/app_shim/application_bridge.mm
 +++ b/components/remote_cocoa/app_shim/application_bridge.mm
 @@ -9,6 +9,7 @@
@@ -39,10 +39,10 @@ index af1a802..4bc3058 100644
  
  bool g_is_out_of_process_app_shim = false;
 diff --git a/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm b/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
-index 9c4db5f..2dd9970 100644
+index e26351bb72..1bad556e75 100644
 --- a/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
 +++ b/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
-@@ -831,10 +831,12 @@ NSUInteger CountBridgedWindows(NSArray* child_windows) {
+@@ -770,10 +770,12 @@ NSUInteger CountBridgedWindows(NSArray* child_windows) {
    // this should be treated as an error and caught early.
    CHECK(bridged_view_);
  
@@ -56,7 +56,7 @@ index 9c4db5f..2dd9970 100644
    // Beware: This view was briefly removed (in favor of a bare CALayer) in
    // https://crrev.com/c/1236675. The ordering of unassociated layers relative
 diff --git a/content/app_shim_remote_cocoa/ns_view_bridge_factory_impl.mm b/content/app_shim_remote_cocoa/ns_view_bridge_factory_impl.mm
-index 010c713..df43464 100644
+index 010c713090..df43464393 100644
 --- a/content/app_shim_remote_cocoa/ns_view_bridge_factory_impl.mm
 +++ b/content/app_shim_remote_cocoa/ns_view_bridge_factory_impl.mm
 @@ -6,6 +6,7 @@
@@ -107,7 +107,7 @@ index 010c713..df43464 100644
  
    void ForwardKeyboardEvent(const input::NativeWebKeyboardEvent& key_event,
 diff --git a/content/browser/renderer_host/render_widget_host_view_mac.h b/content/browser/renderer_host/render_widget_host_view_mac.h
-index 4fcbaac..2618d46 100644
+index 119556d1bf..d9e6400abd 100644
 --- a/content/browser/renderer_host/render_widget_host_view_mac.h
 +++ b/content/browser/renderer_host/render_widget_host_view_mac.h
 @@ -18,6 +18,7 @@
@@ -118,7 +118,7 @@ index 4fcbaac..2618d46 100644
  #include "components/viz/common/surfaces/surface_id.h"
  #include "content/app_shim_remote_cocoa/render_widget_host_ns_view_host_helper.h"
  #include "content/browser/renderer_host/browser_compositor_view_mac.h"
-@@ -58,7 +59,9 @@ class CursorManager;
+@@ -59,7 +60,9 @@ class CursorManager;
  
  @protocol RenderWidgetHostViewMacDelegate;
  
@@ -128,7 +128,7 @@ index 4fcbaac..2618d46 100644
  @class RenderWidgetHostViewCocoa;
  
  namespace content {
-@@ -728,9 +731,11 @@ class CONTENT_EXPORT RenderWidgetHostViewMac
+@@ -739,9 +742,11 @@ class CONTENT_EXPORT RenderWidgetHostViewMac
    bool pointer_lock_unadjusted_movement_ = false;
  
  
@@ -141,7 +141,7 @@ index 4fcbaac..2618d46 100644
    ui::AXTreeID parent_ax_tree_id_ = ui::AXTreeIDUnknown();
  
 diff --git a/content/browser/renderer_host/render_widget_host_view_mac.mm b/content/browser/renderer_host/render_widget_host_view_mac.mm
-index 4acefc5..166bc06 100644
+index 17d5cab589..a3d043eb42 100644
 --- a/content/browser/renderer_host/render_widget_host_view_mac.mm
 +++ b/content/browser/renderer_host/render_widget_host_view_mac.mm
 @@ -30,6 +30,7 @@
@@ -152,7 +152,7 @@ index 4acefc5..166bc06 100644
  #include "components/device_event_log/device_event_log.h"
  #include "components/input/cursor_manager.h"
  #import "components/input/events_helper.h"
-@@ -317,8 +318,10 @@ void SendVisibleTimeRequestToDelegatedFrameHost(
+@@ -320,8 +321,10 @@ void SendVisibleTimeRequestToDelegatedFrameHost(
  void RenderWidgetHostViewMac::MigrateNSViewBridge(
      remote_cocoa::mojom::Application* remote_cocoa_application,
      uint64_t parent_ns_view_id) {
@@ -163,7 +163,7 @@ index 4acefc5..166bc06 100644
  
    // Reset `ns_view_` before resetting `remote_ns_view_` to avoid dangling
    // pointers. `ns_view_` gets reinitialized later in this method.
-@@ -1905,10 +1908,12 @@ void CombineTextNodesAndMakeCallback(SpeechCallback callback,
+@@ -1922,10 +1925,12 @@ void CombineTextNodesAndMakeCallback(SpeechCallback callback,
  
  gfx::NativeViewAccessible
  RenderWidgetHostViewMac::AccessibilityGetNativeViewAccessibleForWindow() {
@@ -176,7 +176,7 @@ index 4acefc5..166bc06 100644
    return gfx::NativeViewAccessible([GetInProcessNSView() window]);
  }
  
-@@ -1983,9 +1988,11 @@ void CombineTextNodesAndMakeCallback(SpeechCallback callback,
+@@ -2000,9 +2005,11 @@ void CombineTextNodesAndMakeCallback(SpeechCallback callback,
  }
  
  void RenderWidgetHostViewMac::SetAccessibilityWindow(NSWindow* window) {
@@ -188,7 +188,7 @@ index 4acefc5..166bc06 100644
  }
  
  bool RenderWidgetHostViewMac::SyncIsWidgetForMainFrame(
-@@ -2558,20 +2565,26 @@ void CombineTextNodesAndMakeCallback(SpeechCallback callback,
+@@ -2623,20 +2630,26 @@ void CombineTextNodesAndMakeCallback(SpeechCallback callback,
  void RenderWidgetHostViewMac::GetRenderWidgetAccessibilityToken(
      GetRenderWidgetAccessibilityTokenCallback callback) {
    base::ProcessId pid = getpid();
@@ -216,7 +216,7 @@ index 4acefc5..166bc06 100644
  
  ///////////////////////////////////////////////////////////////////////////////
 diff --git a/ui/accessibility/platform/browser_accessibility_manager_mac.mm b/ui/accessibility/platform/browser_accessibility_manager_mac.mm
-index 96a7a40..a18c86f 100644
+index 1cea0df39c..1c58d4d4c3 100644
 --- a/ui/accessibility/platform/browser_accessibility_manager_mac.mm
 +++ b/ui/accessibility/platform/browser_accessibility_manager_mac.mm
 @@ -17,6 +17,7 @@
@@ -253,7 +253,7 @@ index 96a7a40..a18c86f 100644
  
        // Use native VoiceOver support for live regions.
        BrowserAccessibilityCocoa* retained_node = native_node;
-@@ -762,6 +767,7 @@ void PostAnnouncementNotification(NSString* announcement,
+@@ -764,6 +769,7 @@ void PostAnnouncementNotification(NSString* announcement,
      return window == [NSApp accessibilityFocusedWindow];
    }
  
@@ -261,7 +261,7 @@ index 96a7a40..a18c86f 100644
    // TODO(accessibility): We need a solution to the problem described below.
    // If the window is NSAccessibilityRemoteUIElement, there are some challenges:
    // 1. NSApp is the browser which spawned the PWA, and what it considers the
-@@ -790,6 +796,7 @@ void PostAnnouncementNotification(NSString* announcement,
+@@ -792,6 +798,7 @@ void PostAnnouncementNotification(NSString* announcement,
    if ([window isKindOfClass:[NSAccessibilityRemoteUIElement class]]) {
      return true;
    }
@@ -270,7 +270,7 @@ index 96a7a40..a18c86f 100644
    return false;
  }
 diff --git a/ui/base/BUILD.gn b/ui/base/BUILD.gn
-index dd98118..0885cff 100644
+index d49ede611f..8b388584e7 100644
 --- a/ui/base/BUILD.gn
 +++ b/ui/base/BUILD.gn
 @@ -3,6 +3,7 @@
@@ -281,7 +281,7 @@ index dd98118..0885cff 100644
  import("//build/config/compiler/compiler.gni")
  import("//build/config/dcheck_always_on.gni")
  import("//build/config/features.gni")
-@@ -367,6 +368,12 @@ component("base") {
+@@ -369,6 +370,12 @@ component("base") {
      ]
    }
  
@@ -295,7 +295,7 @@ index dd98118..0885cff 100644
      sources += [
        "device_form_factor_ios.mm",
 diff --git a/ui/base/cocoa/remote_accessibility_api.h b/ui/base/cocoa/remote_accessibility_api.h
-index 3182458..72860f6 100644
+index 3182458838..72860f6668 100644
 --- a/ui/base/cocoa/remote_accessibility_api.h
 +++ b/ui/base/cocoa/remote_accessibility_api.h
 @@ -10,9 +10,12 @@
@@ -319,18 +319,18 @@ index 3182458..72860f6 100644
 +
  #endif  // UI_BASE_COCOA_REMOTE_ACCESSIBILITY_API_H_
 diff --git a/ui/views/cocoa/native_widget_mac_ns_window_host.h b/ui/views/cocoa/native_widget_mac_ns_window_host.h
-index d2a9632..a8d8bad 100644
+index e84b7fb5f9..8fde6cee03 100644
 --- a/ui/views/cocoa/native_widget_mac_ns_window_host.h
 +++ b/ui/views/cocoa/native_widget_mac_ns_window_host.h
-@@ -14,6 +14,7 @@
- 
+@@ -15,6 +15,7 @@
  #include "base/functional/callback_helpers.h"
  #include "base/memory/raw_ptr.h"
+ #include "base/timer/timer.h"
 +#include "build/mas_buildflags.h"
  #include "components/remote_cocoa/app_shim/native_widget_ns_window_host_helper.h"
  #include "components/remote_cocoa/app_shim/ns_view_ids.h"
  #include "components/remote_cocoa/browser/application_host.h"
-@@ -35,7 +36,9 @@
+@@ -37,7 +38,9 @@
  #include "ui/views/window/dialog_observer.h"
  
  @class NativeWidgetMacNSWindow;
@@ -340,7 +340,7 @@ index d2a9632..a8d8bad 100644
  @class NSView;
  
  namespace remote_cocoa {
-@@ -529,10 +532,12 @@ class VIEWS_EXPORT NativeWidgetMacNSWindowHost
+@@ -555,10 +558,12 @@ class VIEWS_EXPORT NativeWidgetMacNSWindowHost
    mojo::AssociatedRemote<remote_cocoa::mojom::NativeWidgetNSWindow>
        remote_ns_window_remote_;
  
@@ -354,10 +354,10 @@ index d2a9632..a8d8bad 100644
    // Used to force the NSApplication's focused accessibility element to be the
    // views::Views accessibility tree when the NSView for this is focused.
 diff --git a/ui/views/cocoa/native_widget_mac_ns_window_host.mm b/ui/views/cocoa/native_widget_mac_ns_window_host.mm
-index e82532e..c16aff6 100644
+index c9db33348a..05d3e19bca 100644
 --- a/ui/views/cocoa/native_widget_mac_ns_window_host.mm
 +++ b/ui/views/cocoa/native_widget_mac_ns_window_host.mm
-@@ -17,6 +17,7 @@
+@@ -18,6 +18,7 @@
  #include "base/strings/sys_string_conversions.h"
  #include "base/time/time.h"
  #include "base/trace_event/trace_event.h"
@@ -365,7 +365,7 @@ index e82532e..c16aff6 100644
  #include "components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.h"
  #include "components/remote_cocoa/app_shim/mouse_capture.h"
  #include "components/remote_cocoa/app_shim/native_widget_mac_nswindow.h"
-@@ -374,8 +375,12 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+@@ -383,8 +384,12 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
    if (in_process_ns_window_bridge_) {
      return gfx::NativeViewAccessible(in_process_ns_window_bridge_->ns_view());
    }
@@ -378,7 +378,7 @@ index e82532e..c16aff6 100644
  }
  
  gfx::NativeViewAccessible
-@@ -391,8 +396,12 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+@@ -400,8 +405,12 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
          [in_process_ns_window_bridge_->ns_view() window]);
    }
  
@@ -391,7 +391,7 @@ index e82532e..c16aff6 100644
  }
  
  remote_cocoa::mojom::NativeWidgetNSWindow*
-@@ -1650,9 +1659,11 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+@@ -1801,9 +1810,11 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
    // for PWAs. However this breaks accessibility on in-process windows,
    // so set it back to NO when a local window gains focus. See
    // https://crbug.com/41485830.
@@ -403,7 +403,7 @@ index e82532e..c16aff6 100644
    // Explicitly set the keyboard accessibility state on regaining key
    // window status.
    if (is_key && is_content_first_responder) {
-@@ -1805,17 +1816,20 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+@@ -1966,17 +1977,20 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
  void NativeWidgetMacNSWindowHost::SetRemoteAccessibilityTokens(
      const std::vector<uint8_t>& window_token,
      const std::vector<uint8_t>& view_token) {
@@ -424,7 +424,7 @@ index e82532e..c16aff6 100644
    *pid = getpid();
    id element_id = GetNativeViewAccessible();
  
-@@ -1828,6 +1842,7 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+@@ -1989,6 +2003,7 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
    }
  
    *token = ui::RemoteAccessibility::GetTokenForLocalElement(element_id);

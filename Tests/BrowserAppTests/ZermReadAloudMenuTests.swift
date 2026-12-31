@@ -342,5 +342,134 @@
       #expect(menu.item(withTitle: ShellL10n.string("Read Aloud with Zerm")) == nil)
       #expect(!located.withLock { $0 })
     }
+
+    @Test func subframeSelectionShowsOnlyReadAloudAndPreservesClipboard() async throws {
+      let validApp = try makeFakeZermBundle(services: validZermServices())
+      defer { try? FileManager.default.removeItem(at: validApp.deletingLastPathComponent()) }
+      let captured = OSAllocatedUnfairLock(initialState: (service: "", text: "", isGeneral: true))
+      let service = ZermReadAloudService(
+        locateApp: { _ in validApp },
+        isAppRunning: { _ in true },
+        launchInBackground: { _ in true },
+        performService: { name, board in
+          let text = board.string(forType: .string) ?? ""
+          let isGeneral = board === NSPasteboard.general
+          captured.withLock { $0 = (name, text, isGeneral) }
+          return true
+        })
+
+      let url = URL(string: "https://example.org/embed-host")!
+      let (store, engine, actions, board) = try makeRegularPage(url: url, zerm: service)
+      defer {
+        _ = store
+        engine.suspensionTask?.cancel()
+        engine.memoryPressureSource?.cancel()
+        board.releaseGlobally()
+      }
+
+      let menu = NSMenu()
+      menu.addItem(withTitle: "Copy", action: nil, keyEquivalent: "")
+      let hit = try #require(
+        PageContextHit(
+          value: [
+            "page": url.absoluteString,
+            "subframe": true,
+            "selection": "Inside iframe",
+            "link": "https://example.org/ignored",
+            "image": "https://example.org/ignored.png",
+          ],
+          page: url))
+      actions.append(hit, to: menu, nativeSource: { true })
+
+      #expect(menu.item(withTitle: ShellL10n.string("Copy as Plain Text")) == nil)
+      #expect(menu.item(withTitle: ShellL10n.string("Copy as Markdown")) == nil)
+      #expect(menu.item(withTitle: ShellL10n.string("Copy Quote with Source")) == nil)
+      #expect(menu.item(withTitle: ShellL10n.string("Copy Link as Markdown")) == nil)
+      #expect(menu.item(withTitle: ShellL10n.string("Download Image")) == nil)
+      let readItem = try #require(menu.item(withTitle: ShellL10n.string("Read Aloud with Zerm")))
+
+      let generalBeforeCount = NSPasteboard.general.changeCount
+      let generalBeforeText = NSPasteboard.general.string(forType: .string)
+
+      let target = try #require(readItem.target as? NSObject)
+      let action = try #require(readItem.action)
+      _ = target.perform(action, with: readItem)
+      for _ in 0..<50 {
+        if !captured.withLock({ $0.text }).isEmpty { break }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+
+      let result = captured.withLock { $0 }
+      #expect(result.service == ZermReadAloudService.serviceName)
+      #expect(result.text == "Inside iframe")
+      #expect(!result.isGeneral)
+      #expect(NSPasteboard.general.changeCount == generalBeforeCount)
+      #expect(NSPasteboard.general.string(forType: .string) == generalBeforeText)
+    }
+
+    @Test func subframeSelectionHiddenInPrivateWindowAndWhenZermUnavailable() throws {
+      let validApp = try makeFakeZermBundle(services: validZermServices())
+      defer { try? FileManager.default.removeItem(at: validApp.deletingLastPathComponent()) }
+      let located = OSAllocatedUnfairLock(initialState: false)
+      let privateService = ZermReadAloudService(locateApp: { _ in
+        located.withLock { $0 = true }
+        return validApp
+      })
+
+      let first = UUID()
+      let privateStore = BrowserStore(
+        privateSession: try .privateWindow(sourceProfileID: UUID(), firstTabID: first))
+      let runtime = ZermMenuTestRuntime()
+      let session = PrivatePageSession(
+        runtime: runtime, contextID: "zerm-private-context", windowID: "zerm-private-window",
+        firstTabID: first, store: privateStore)
+      defer { session.stopSleepingTabWatch() }
+      let privateURL = URL(string: "https://example.org/private-embed")!
+      privateStore.perform(.open(privateURL))
+      let tab = try #require(privateStore.session.selectedPage?.tab.id)
+      let page = NSView()
+      runtime.owner = tab.uuidString
+      runtime.page = page
+      session.tabChanged(
+        tab, url: privateURL.absoluteString, title: "Private", loading: false, back: false,
+        forward: false)
+      let privateBoard = NSPasteboard.withUniqueName()
+      defer { privateBoard.releaseGlobally() }
+
+      let privateActions = try #require(
+        PageContextActions(
+          session: session, tabID: tab, source: page, pasteboard: privateBoard,
+          zermReadAloud: privateService))
+      let privateMenu = NSMenu()
+      let privateHit = try #require(
+        PageContextHit(
+          value: [
+            "page": privateURL.absoluteString, "subframe": true, "selection": "Secret iframe",
+          ],
+          page: privateURL))
+      privateActions.append(privateHit, to: privateMenu, nativeSource: { true })
+      #expect(privateMenu.items.isEmpty)
+      #expect(!located.withLock { $0 })
+
+      let missingService = ZermReadAloudService(locateApp: { _ in nil })
+      let regularURL = URL(string: "https://example.org/regular-embed")!
+      let (store, engine, regularActions, regularBoard) = try makeRegularPage(
+        url: regularURL, zerm: missingService)
+      defer {
+        _ = store
+        engine.suspensionTask?.cancel()
+        engine.memoryPressureSource?.cancel()
+        regularBoard.releaseGlobally()
+      }
+      let regularMenu = NSMenu()
+      let regularHit = try #require(
+        PageContextHit(
+          value: [
+            "page": regularURL.absoluteString, "subframe": true, "selection": "Regular iframe",
+          ],
+          page: regularURL))
+      regularActions.append(regularHit, to: regularMenu, nativeSource: { true })
+      #expect(regularMenu.items.isEmpty)
+    }
   }
 #endif

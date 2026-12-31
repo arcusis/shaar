@@ -14,7 +14,7 @@ index 10829d1..9a9673b 100644
  #include "ui/base/cocoa/menu_utils.h"
  #include "ui/base/interaction/element_tracker_mac.h"
  #include "ui/color/color_provider.h"
-@@ -24,7 +27,66 @@
+@@ -24,7 +27,69 @@
  #include "ui/views/interaction/element_tracker_views.h"
  #include "ui/views/widget/widget.h"
  
@@ -42,7 +42,8 @@ index 10829d1..9a9673b 100644
 +  // Emit protocol metadata so the shell can detect native menu support at
 +  // framework load, before scheduling a fallback for the first click.
 +  (void)@protocol(ShaarPageMenuExtension);
-+  if (params.is_editable || params.is_subframe) {
++  if (params.is_editable ||
++      (params.is_subframe && params.selection_text.empty())) {
 +    return;
 +  }
 +  for (NSView* view = parent; view; view = view.superview) {
@@ -57,10 +58,11 @@ index 10829d1..9a9673b 100644
 +    NSString* selection = params.selection_text.size() <= 256 * 1024
 +                              ? base::SysUTF16ToNSString(params.selection_text)
 +                              : @"";
-+    NSString* label = params.link_text.size() <= 512
++    NSString* link = params.is_subframe ? @"" : ShaarMenuURL(params.link_url);
++    NSString* label = !params.is_subframe && params.link_text.size() <= 512
 +                          ? base::SysUTF16ToNSString(params.link_text)
 +                          : @"";
-+    NSString* image = params.has_image_contents &&
++    NSString* image = !params.is_subframe && params.has_image_contents &&
 +                              !params.is_image_media_plugin_document
 +                          ? ShaarMenuURL(params.src_url)
 +                          : @"";
@@ -70,8 +72,9 @@ index 10829d1..9a9673b 100644
 +                  withContext:@{
 +                    @"page" : page,
 +                    @"editable" : @(params.is_editable),
++                    @"subframe" : @(params.is_subframe),
 +                    @"selection" : selection,
-+                    @"link" : ShaarMenuURL(params.link_url),
++                    @"link" : link,
 +                    @"label" : label,
 +                    @"image" : image,
 +                  }];
@@ -81,7 +84,7 @@ index 10829d1..9a9673b 100644
  
  // Retrieves an NSMenuItem which has the specified command_id. This function
  // traverses the given |model| in the depth-first order. When this function
-@@ -75,15 +137,34 @@
+@@ -75,15 +140,34 @@
  }
  
  void RenderViewContextMenuMacCocoa::Show() {
@@ -123,7 +126,7 @@ index 10829d1..9a9673b 100644
    menu_controller_ =
        [[MenuControllerCocoa alloc] initWithModel:&menu_model_
                                     isContextMenu:YES
-@@ -95,9 +176,15 @@
+@@ -95,9 +179,15 @@
    NSEvent* clickEvent = ui::EventForPositioningContextMenuRelativeToWindow(
        position, [parent_view_ window]);
  

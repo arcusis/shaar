@@ -4,8 +4,8 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import SwiftUI
-import TestSupport
 import Testing
 
 @testable import ArcusisBrowser

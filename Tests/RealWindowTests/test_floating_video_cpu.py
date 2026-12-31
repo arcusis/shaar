@@ -35,3 +35,8 @@ class VideoCPUTests(unittest.TestCase):
         for x in (-292, 996):
             self.assertTrue(cpu.tucked({"x": x, "width": 320}, 1024))
         self.assertFalse(cpu.tucked({"x": 700, "width": 320}, 1024))
+
+    def test_retiring_spare_renderer_keeps_last_observed_cpu(self):
+        first = {"renderer": {1: 1.0, 2: 0.1}}
+        last = {"renderer": {1: 2.0}}
+        self.assertEqual(cpu.usage(first, last, 20)["renderer"]["seconds"], 1.0)

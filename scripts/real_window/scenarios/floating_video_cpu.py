@@ -46,9 +46,10 @@ def snapshot(browser):
 def usage(first, last, elapsed):
     result = {}
     for group, processes in first.items():
-        if not processes or processes.keys() != last[group].keys():
+        if not processes.keys() & last[group].keys() or last[group].keys() - processes.keys():
             raise BrowserError(f"Missing or changed {group} processes: {first} to {last}")
-        seconds = sum(last[group].values()) - sum(processes.values())
+        # Spare renderers can exit. Never subtract their lifetime CPU from the active renderer.
+        seconds = sum(value - processes[pid] for pid, value in last[group].items())
         result[group] = {"seconds": round(seconds, 3), "core_percent": round(seconds * 100 / elapsed, 2)}
     return result
 
@@ -94,6 +95,8 @@ def record(case: Case):
         frame = floating(browser)
         return bool(frame and tucked(frame, width))
 
+    # Let the startup renderers retire before the first sample.
+    time.sleep(22)
     measure(case, "visible", visible)
     frame = floating(browser)
     if not frame:

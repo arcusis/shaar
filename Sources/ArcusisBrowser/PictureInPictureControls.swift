@@ -4,6 +4,7 @@
 
 import AppKit
 import ChromiumBridge
+import OSLog
 
 /// Shaar's controls for Chromium's video picture-in-picture window. Chromium draws the video
 /// and keeps playing it; a transparent child panel above it adds close, minimize, back to
@@ -18,6 +19,12 @@ final class PictureInPictureControls {
   }
 
   static let skipInterval: TimeInterval = 10
+  private static let logger = Logger(
+    subsystem: "com.arcusis.browser", category: "picture-in-picture")
+  /// Bounded recheck intervals (150ms, 400ms, 800ms, 1200ms) after attach or Space transitions.
+  private static let placementCheckIntervals: [Duration] = [
+    .milliseconds(150), .milliseconds(250), .milliseconds(400), .milliseconds(400),
+  ]
 
   /// The tab whose video the controls drive.
   private(set) var tabID: UUID?
@@ -220,6 +227,12 @@ final class PictureInPictureControls {
       observe(name, of: window, in: center) { $0.followVideoWindow() }
     }
     observe(NSWindow.willCloseNotification, of: window, in: center) { $0.detach() }
+    observe(NSWindow.didChangeOcclusionStateNotification, of: window, in: center) {
+      guard let video = $0.videoWindow, video.isVisible, !video.isOnActiveSpace,
+        !video.isMiniaturized, !NSApp.isHidden
+      else { return }
+      $0.checkPlacementAfterTransition()
+    }
     // The Space can change before macOS reports the new screen area, so both events count.
     observe(NSWorkspace.activeSpaceDidChangeNotification, in: workspaceCenter) {
       $0.checkPlacementAfterTransition()
@@ -230,16 +243,24 @@ final class PictureInPictureControls {
     }
   }
 
-  /// WindowServer can remove the old fullscreen Space after the initial placement.
-  /// Check once after the transition, without polling during ordinary playback.
+  /// WindowServer can remove the old fullscreen Space or pin a reused PiP window to Space 1
+  /// when Chromium re-shows it later in the transition. Check all four bounded intervals without
+  /// polling during ordinary playback.
   private func checkPlacementAfterTransition() {
     placementCheck?.cancel()
     placementCheck = Task { [weak self] in
-      do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-      guard let window = self?.videoWindow, window.isVisible, !window.isOnActiveSpace,
-        !window.isMiniaturized, !NSApp.isHidden
-      else { return }
-      ARCShowVideoWindowOverFullscreenApps(window)
+      for (step, delay) in Self.placementCheckIntervals.enumerated() {
+        do { try await Task.sleep(for: delay) } catch { return }
+        guard let window = self?.videoWindow, !window.isMiniaturized, !NSApp.isHidden else {
+          return
+        }
+        guard window.isVisible, !window.isOnActiveSpace else { continue }
+        let frame = window.frame
+        Self.logger.notice(
+          "PiP off active Space at check \(step + 1): isOnActiveSpace=\(window.isOnActiveSpace) behavior=0x\(String(window.collectionBehavior.rawValue, radix: 16), privacy: .public) alpha=\(window.alphaValue) frame=\(NSStringFromRect(frame), privacy: .public)"
+        )
+        ARCShowVideoWindowOverFullscreenApps(window)
+      }
     }
   }
 

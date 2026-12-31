@@ -1,0 +1,108 @@
+diff --git a/gpu/command_buffer/service/graphite_precompile.cc b/gpu/command_buffer/service/graphite_precompile.cc
+index 18c5408f28..98791245da 100644
+--- a/gpu/command_buffer/service/graphite_precompile.cc
++++ b/gpu/command_buffer/service/graphite_precompile.cc
+@@ -382,4 +382,31 @@ void GraphitePerformPrecompilation(
+   }
+ }
+ 
++void GraphitePrepareFirstVideoPipelines(
++    std::unique_ptr<skgpu::graphite::PrecompileContext> precompile_context) {
++  if (!precompile_context) {
++    return;
++  }
++
++  const RenderPassProperties kBGRA_1_D{DepthStencilFlags::kDepth,
++                                       kBGRA_8888_SkColorType,
++                                       /* fDstCS= */ nullptr,
++                                       /* fRequiresMSAA= */ false};
++  constexpr DrawTypeFlags kRRectAndNonAARect = static_cast<DrawTypeFlags>(
++      DrawTypeFlags::kAnalyticRRect | DrawTypeFlags::kNonAAFillRect);
++
++  const struct PrecompileSettings {
++    PaintOptions fPaintOptions;
++    DrawTypeFlags fDrawTypeFlags;
++  } kFirstVideoCases[] = {
++      {solid_src_srcover(), kRRectAndNonAARect},
++      {solid_srcover(), DrawTypeFlags::kBitmapText_Mask},
++  };
++
++  for (const auto& c : kFirstVideoCases) {
++    Precompile(precompile_context.get(), c.fPaintOptions, c.fDrawTypeFlags,
++               {&kBGRA_1_D, 1});
++  }
++}
++
+ }  // namespace gpu
+diff --git a/gpu/command_buffer/service/graphite_precompile.h b/gpu/command_buffer/service/graphite_precompile.h
+index 1cd4dd5383..49e3eae37b 100644
+--- a/gpu/command_buffer/service/graphite_precompile.h
++++ b/gpu/command_buffer/service/graphite_precompile.h
+@@ -19,6 +19,10 @@ GPU_GLES2_EXPORT
+ void GraphitePerformPrecompilation(
+     std::unique_ptr<skgpu::graphite::PrecompileContext> precompileContext);
+ 
++GPU_GLES2_EXPORT
++void GraphitePrepareFirstVideoPipelines(
++    std::unique_ptr<skgpu::graphite::PrecompileContext> precompile_context);
++
+ }  // namespace gpu
+ 
+ #endif  // GPU_COMMAND_BUFFER_SERVICE_GRAPHITE_PRECOMPILE_H_
+diff --git a/gpu/command_buffer/service/shared_context_state.cc b/gpu/command_buffer/service/shared_context_state.cc
+index 17f1eb2c76..779a14f60c 100644
+--- a/gpu/command_buffer/service/shared_context_state.cc
++++ b/gpu/command_buffer/service/shared_context_state.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "gpu/command_buffer/service/shared_context_state.h"
+ 
++#include <atomic>
++
+ #include "base/atomic_sequence_num.h"
+ #include "base/compiler_specific.h"
+ #include "base/debug/dump_without_crashing.h"
+@@ -153,6 +155,31 @@ void InitiatePrecompilation(gpu::GraphiteSharedContext* context) {
+   }
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++void InitiateFirstVideoPipelinePrecompilation(
++    gpu::GraphiteSharedContext* context) {
++  static std::atomic_bool scheduled{false};
++  if (scheduled.exchange(true)) {
++    return;
++  }
++
++  std::unique_ptr<skgpu::graphite::PrecompileContext> precompile_context =
++      context->makePrecompileContext();
++  if (!precompile_context) {
++    return;
++  }
++
++  constexpr base::TaskTraits precompile_traits = {
++      base::TaskPriority::USER_VISIBLE,
++      base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN};
++  base::ThreadPool::PostDelayedTask(
++      FROM_HERE, precompile_traits,
++      base::BindOnce(&GraphitePrepareFirstVideoPipelines,
++                     std::move(precompile_context)),
++      base::Seconds(2));
++}
++#endif  // BUILDFLAG(IS_MAC)
++
+ // Creates a Graphite recorder, supplying it with a GraphiteImageProvider.
+ std::unique_ptr<skgpu::graphite::Recorder> MakeGraphiteRecorder(
+     gpu::GraphiteSharedContext* context,
+@@ -663,6 +690,11 @@ bool SharedContextState::InitializeGraphite(
+         base::BindRepeating(&ReportPipelineCacheStats,
+                             precompile_context_.get()));
+   }
++#if BUILDFLAG(IS_MAC)
++  else {
++    InitiateFirstVideoPipelinePrecompilation(graphite_shared_context);
++  }
++#endif
+ 
+   // We need image providers for both the OOP-R (gpu_main) recorder and the
+   // SkiaRenderer (viz thread) recorder, as both need to process CPU-backed

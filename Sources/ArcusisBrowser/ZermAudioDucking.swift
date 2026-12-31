@@ -99,6 +99,28 @@
     func setMediaDuckingMultiplier(_ multiplier: Double, for tabID: UUID) -> Bool
   }
 
+  @MainActor
+  protocol DuckingClock {
+    var now: ContinuousClock.Instant { get }
+    func schedule(after delay: Duration, fire: @escaping @MainActor () -> Void) -> Task<
+      Void, Never
+    >?
+  }
+
+  struct ContinuousDuckingClock: DuckingClock {
+    var now: ContinuousClock.Instant { .now }
+
+    func schedule(after delay: Duration, fire: @escaping @MainActor () -> Void) -> Task<
+      Void, Never
+    >? {
+      Task { @MainActor in
+        try? await Task.sleep(for: delay)
+        guard !Task.isCancelled else { return }
+        fire()
+      }
+    }
+  }
+
   /// Coordinates lowering audible tabs while Zerm dictates on speakers (#4632).
   ///
   /// Ownership is tracked per verified `ZermLinkServer` connection ID:
@@ -120,6 +142,7 @@
     private let engine: any AudioDuckingEngine
     private let duckGain: Double
     private let failsafeTimeout: Duration
+    private let clock: any DuckingClock
 
     private var activeConnections: [Int: ContinuousClock.Instant] = [:]
     /// Tabs currently attenuated by this dictation session.
@@ -137,11 +160,13 @@
     init(
       engine: any AudioDuckingEngine,
       duckGain: Double = ZermAudioDucker.defaultDuckGain,
-      failsafeTimeout: Duration = ZermAudioDucker.defaultFailsafeTimeout
+      failsafeTimeout: Duration = ZermAudioDucker.defaultFailsafeTimeout,
+      clock: any DuckingClock = ContinuousDuckingClock()
     ) {
       self.engine = engine
       self.duckGain = max(0.0, min(1.0, duckGain))
       self.failsafeTimeout = failsafeTimeout
+      self.clock = clock
     }
 
     var isDuckingActive: Bool { !activeConnections.isEmpty }
@@ -157,7 +182,7 @@
       guard tryDuckAllEligibleTabs(rollbackAllOnFailure: !wasAlreadyActive) else {
         return false
       }
-      activeConnections[connectionID] = .now
+      activeConnections[connectionID] = clock.now
       rescheduleFailsafeTimer()
       return true
     }
@@ -182,7 +207,7 @@
         }
         return false
       }
-      activeConnections[connectionID] = .now
+      activeConnections[connectionID] = clock.now
       rescheduleFailsafeTimer()
       return true
     }
@@ -328,26 +353,20 @@
         failsafeTask = nil
         return
       }
-      let now = ContinuousClock.Instant.now
+      let now = clock.now
       let earliestExpiry =
         activeConnections.values
         .map { $0.advanced(by: failsafeTimeout) }
         .min() ?? now.advanced(by: failsafeTimeout)
       let delay = max(Duration.zero, now.duration(to: earliestExpiry))
 
-      failsafeTask = Task { @MainActor [weak self] in
-        do {
-          try await Task.sleep(for: delay)
-        } catch {
-          return
-        }
-        guard let self, !Task.isCancelled else { return }
-        self.evictExpiredConnections()
+      failsafeTask = clock.schedule(after: delay) { [weak self] in
+        self?.evictExpiredConnections()
       }
     }
 
     private func evictExpiredConnections() {
-      let now = ContinuousClock.Instant.now
+      let now = clock.now
       let expired = activeConnections.compactMap { id, lastSeen -> Int? in
         lastSeen.duration(to: now) >= failsafeTimeout ? id : nil
       }

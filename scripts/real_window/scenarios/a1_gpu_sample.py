@@ -46,6 +46,7 @@ def sample_first_floating_video(case: Case) -> None:
     def sampled_command_tab(browser: Browser) -> Iterator[Callable]:
         gpu_pid = find_gpu_helper_pid(browser)
         sample_file = case.path("gpu-sample-round1.txt")
+        sample_file.parent.mkdir(parents=True, exist_ok=True)
         proc = subprocess.Popen(
             ["/usr/bin/sample", str(gpu_pid), "15", "1", "-file", str(sample_file)],
             stdout=subprocess.PIPE,

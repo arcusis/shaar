@@ -208,12 +208,27 @@ def edit_target_bookmark(case: Case) -> tuple[float, bool]:
     case.desktop.key("a", "cmd")
     case.desktop.type(EDITED_TITLE)
     press(case.browser, "Save", "AXButton")
+    if not wait_until(lambda: case.desktop.sheet(case.browser.pid) is None, 15, 0.2):
+        raise BrowserError("Bookmark editor sheet did not close after Save")
+    elapsed = round(time.monotonic() - started, 3)
+    # BookmarkEditor replaces the LibraryPanel sheet; reopen Bookmarks to verify the edit and export.
+    press_key(case.browser, "b", "cmd+alt")
+    if not wait_until(lambda: case.desktop.sheet(case.browser.pid), 10, 0.2):
+        raise BrowserError("Option-Command-B did not reopen the Bookmarks window after edit")
+    search_field = wait_until(
+        lambda: next((n for n in app_nodes(case) if n.get("role") == "AXTextField"), None),
+        10,
+        0.2,
+    )
+    if search_field:
+        case.desktop.click(*center(search_field["frame"]))
+        case.desktop.key("a", "cmd")
+        case.desktop.type(EDITED_TITLE)
     updated = bool(wait_until(
         lambda: any(r.startswith(EDITED_TITLE) for r in bookmark_rows(case)),
-        30,
-        0.3,
+        20,
+        0.2,
     ))
-    elapsed = round(time.monotonic() - started, 3)
     case.look("bookmark-edited")
     return elapsed, updated
 

@@ -27,6 +27,7 @@ WORKFLOWS = GITHUB / "workflows"
 PINNED_RUNNERS = ("needs.plan.outputs.xcode_runner", "inputs.runner")
 # Jobs on another macOS runner, and why. Everything else that needs a Mac uses the pinned Xcode.
 OTHER_RUNNERS = {
+    ("webkit-store-lifetime.yml", "lifetime"): "compares WebKit store removal across system versions",
     ("ci-engine.yml", "probes-initial"): "runs the app on the oldest macOS it supports",
     ("ci-codeql.yml", "analyze"): "CodeQL cannot use Swift 6.4 or macOS 27",
     ("source-checks.yml", "shipping-probe-guard"): "proves that the code still builds for CodeQL",

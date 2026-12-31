@@ -1,0 +1,33 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+name: WebKit store lifetime probe
+on:
+  push:
+    branches: [test/webkit-store-lifetime]
+permissions:
+  contents: read
+jobs:
+  lifetime:
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    runs-on: ${{ matrix.sample == 3 && 'macos-26' || 'xcode-27' }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check isolated store removal
+        run: |
+          sw_vers
+          swiftc -j 4 -parse-as-library Sources/ArcusisBrowser/WebKit/WebKitStores.swift scripts/store-probe/StoreCheck.swift -o "$RUNNER_TEMP/StoreCheck"
+          bash scripts/store-probe/run.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: store-counts-${{ matrix.sample }}
+          path: counts.csv
+          retention-days: 7

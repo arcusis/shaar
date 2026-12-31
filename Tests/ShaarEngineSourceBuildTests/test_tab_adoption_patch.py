@@ -11,6 +11,8 @@ import sys
 import tempfile
 import unittest
 
+from Tests.ShaarEngineSourceBuildTests.abi_helper import parse_abi_minor
+
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0047-shaar-tab-adoption.patch"
@@ -42,7 +44,7 @@ class TabAdoptionPatchTests(unittest.TestCase):
         self.assertIn("AdoptPageWebContents", source)
         self.assertIn("user_gesture", source)
         layer = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
-        self.assertIn("SHAAR_ENGINE_ABI_MINOR 35u", (layer / "public/shaar_engine.h").read_text())
+        self.assertGreaterEqual(parse_abi_minor((layer / "public/shaar_engine.h").read_text()), 25)
         self.assertIn("shaar_tab_find", (layer / "windows_tabs/shaar_windows_tabs_lifecycle.cc").read_text())
         self.assertIn("_shaar_tab_find", (layer / "shaar_engine.exports").read_text())
         source = (layer / "windows_tabs/shaar_windows_tabs_lifecycle.cc").read_text()

@@ -346,7 +346,7 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
   func testShaarOverridesMediaAndPictureInPicture() {
     for selector in [
       "mediaSessionStateForTabID:", "sendMediaSessionAction:seconds:tabID:",
-      "setMuted:tabID:", "setMediaVolume:tabID:",
+      "setMuted:tabID:", "setMediaVolume:tabID:", "setMediaDuckingMultiplier:tabID:",
       "enterPictureInPictureInTabID:completion:", "exitPictureInPictureInTabID:",
       "engineHandlesAutoPictureInPictureForTabID:",
       "setAutoPictureInPictureAllowed:tabID:",

@@ -69,7 +69,8 @@ class Evidence:
 
 
 def expected_failures(record: dict, engine: int | None, release: bool = False,
-                      scenarios: Collection[str] | None = None) -> tuple[dict[str, str], dict[str, str]]:
+                      scenarios: Collection[str] | None = None,
+                      runner: str | None = None) -> tuple[dict[str, str], dict[str, str]]:
     """What a build with this engine is known to fail: always, and only sometimes.
 
     "before_engine" holds the failures that a newer engine repairs. With that engine, or when the app does not
@@ -77,14 +78,22 @@ def expected_failures(record: dict, engine: int | None, release: bool = False,
 
     "only_with_scenario" holds the failures of scenarios that not every full run has. With `scenarios`, only those
     of the named ones count.
+
+    "only_on_runner" scopes failures to a specific runner label (for example "xcode-27"). When `runner` is
+    omitted or does not match, those entries are never excused.
     """
     chosen = [failures for name, failures in record.get("only_with_scenario", {}).items()
               if scenarios is None or name in scenarios]
     waiting = [failures for needed, failures in record.get("before_engine", {}).items()
                if not release and engine is not None and engine < int(needed)]
+    sources = []
+    for source in (record, *chosen, *waiting):
+        sources.append(source)
+        if runner and (runner_scoped := source.get("only_on_runner", {}).get(runner)):
+            sources.append(runner_scoped)
 
     def merged(name: str) -> dict[str, str]:
-        return {key: issue for source in (record, *chosen, *waiting) for key, issue in source.get(name, {}).items()}
+        return {key: issue for source in sources for key, issue in source.get(name, {}).items()}
 
     return merged("known_failures"), merged("intermittent_failures")
 

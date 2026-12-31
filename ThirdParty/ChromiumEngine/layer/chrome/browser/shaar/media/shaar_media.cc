@@ -53,6 +53,7 @@
 #include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "content/public/browser/web_contents_user_data.h"
 #include "services/media_session/public/mojom/media_session.mojom.h"
 #include "third_party/blink/public/mojom/frame/user_activation_notification_type.mojom.h"
 #include "url/gurl.h"
@@ -1127,6 +1128,82 @@ void SetTabMuted(content::WebContents* contents, bool muted) {
                    std::string());
 }
 
+class ShaarDuckingController
+    : public content::WebContentsUserData<ShaarDuckingController>,
+      public content::WebContentsObserver {
+ public:
+  ~ShaarDuckingController() override { ramp_timer_.Stop(); }
+
+  void SetDucking(double multiplier) {
+    const double clamped = std::clamp(multiplier, 0.0, 1.0);
+    if (clamped < 1.0) {
+      ramp_timer_.Stop();
+      ducked_ = true;
+      current_multiplier_ = clamped;
+      if (auto* session = content::MediaSession::Get(web_contents())) {
+        session->SetEmbedderVolumeMultiplier(clamped);
+      }
+      return;
+    }
+    if (!ducked_ && !ramp_timer_.IsRunning()) {
+      if (auto* session = content::MediaSession::GetIfExists(web_contents())) {
+        session->SetEmbedderVolumeMultiplier(1.0);
+      }
+      return;
+    }
+    ducked_ = false;
+    ramp_start_multiplier_ = current_multiplier_;
+    ramp_step_ = 0;
+    ramp_timer_.Start(FROM_HERE, kRampStepInterval, this,
+                      &ShaarDuckingController::OnRampTick);
+  }
+
+  void WebContentsDestroyed() override { ramp_timer_.Stop(); }
+
+ private:
+  friend class content::WebContentsUserData<ShaarDuckingController>;
+  static constexpr int kRampSteps = 10;
+  static constexpr base::TimeDelta kRampStepInterval = base::Milliseconds(25);
+
+  explicit ShaarDuckingController(content::WebContents* contents)
+      : content::WebContentsUserData<ShaarDuckingController>(*contents),
+        content::WebContentsObserver(contents) {}
+
+  void OnRampTick() {
+    ++ramp_step_;
+    auto* session = content::MediaSession::GetIfExists(web_contents());
+    if (!session || ramp_step_ >= kRampSteps) {
+      ramp_timer_.Stop();
+      current_multiplier_ = 1.0;
+      if (session) {
+        session->SetEmbedderVolumeMultiplier(1.0);
+      }
+      return;
+    }
+    const double t = static_cast<double>(ramp_step_) / kRampSteps;
+    const double eased = 1.0 - (1.0 - t) * (1.0 - t);
+    current_multiplier_ =
+        ramp_start_multiplier_ + (1.0 - ramp_start_multiplier_) * eased;
+    session->SetEmbedderVolumeMultiplier(current_multiplier_);
+  }
+
+  bool ducked_ = false;
+  double current_multiplier_ = 1.0;
+  double ramp_start_multiplier_ = 1.0;
+  int ramp_step_ = 0;
+  base::RepeatingTimer ramp_timer_;
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+};
+
+WEB_CONTENTS_USER_DATA_KEY_IMPL(ShaarDuckingController);
+
+void SetTabDucking(content::WebContents* contents, double multiplier) {
+  if (!contents)
+    return;
+  ShaarDuckingController::CreateForWebContents(contents);
+  ShaarDuckingController::FromWebContents(contents)->SetDucking(multiplier);
+}
+
 void CarryMuteOver(content::WebContents* old_contents,
                    content::WebContents* new_contents) {
   // Chromium takes a mute without a reason back with the next page.
@@ -1139,14 +1216,16 @@ void CarryMuteOver(content::WebContents* old_contents,
 }
 
 bool IsValidControl(uint32_t command, double value, bool has_value) {
-  if (command > SHAAR_MEDIA_PIP_EXIT)
+  if (command > SHAAR_MEDIA_SET_DUCKING)
     return false;
   if (command == SHAAR_MEDIA_SET_TAB_MUTED)
     return has_value && (value == 0 || value == 1);
   if (command == SHAAR_MEDIA_SET_ELEMENT_VOLUME ||
+      command == SHAAR_MEDIA_SET_DUCKING ||
       command == SHAAR_MEDIA_SEEK_TO) {
     return has_value && std::isfinite(value) && value >= 0 && value <= 86400 &&
-           (command != SHAAR_MEDIA_SET_ELEMENT_VOLUME || value <= 1);
+           ((command != SHAAR_MEDIA_SET_ELEMENT_VOLUME &&
+             command != SHAAR_MEDIA_SET_DUCKING) || value <= 1);
   }
   if (command == SHAAR_MEDIA_PIP_SKIP)
     return has_value && std::isfinite(value) && value != 0 && value >= -86400 &&
@@ -1306,6 +1385,11 @@ shaar_error_code HandleMediaOperation(
         return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                     "tab mute requires a boolean value");
       shaar::media::SetTabMuted(contents, value != 0);
+      Reply(request, base::DictValue().Set("schemaVersion", 1));
+      return SHAAR_OK;
+    }
+    if (*command == SHAAR_MEDIA_SET_DUCKING) {
+      shaar::media::SetTabDucking(contents, value);
       Reply(request, base::DictValue().Set("schemaVersion", 1));
       return SHAAR_OK;
     }

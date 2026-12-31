@@ -69,9 +69,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "c5409014c5b8607f679652ab793a4666ba1fcc224ca73233f3b52eed07cbb336",
+    "sha256": "e2381a3515e35429a4e7cf2d3ee0553e2da9c281c9ef2eb5f59de52509ef08f8",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "79c8d8cb13e714c527a126be8cbec72d9c6a957f3044010d9734c197e4ba83d5",
+      "chrome/browser/shaar/BUILD.gn": "4e14016e2b9406bea61d93a48890a956288ba7ad2653b437ce929652ee8880b0",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "c6f45ce1c07bfa8b82dc1708b54fa6f4c33d7eda683906240605df87770276a8",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -153,10 +153,11 @@
       "chrome/browser/shaar/media/shaar_desktop_capture.cc": "973c94b8eb611a271b88e07ceeba35c6301fc15a17536a6f8f295c4ff0ab057c",
       "chrome/browser/shaar/media/shaar_desktop_capture.h": "f426f786931e98bbaf7d780b647bef41bdf75518ef9c56627659da552a9d0fdd",
       "chrome/browser/shaar/media/shaar_desktop_capture_unittest.cc": "f278f90a1de193a645654a3fbe444ff1078ced06e06bbe6c976b798235342cb6",
-      "chrome/browser/shaar/media/shaar_media.cc": "39ced3b1842c09067c16f5f21bfb231ad9d14bcbb422dcb88578451ddbf6f4e9",
-      "chrome/browser/shaar/media/shaar_media.h": "ede63bea60997bbe90b72e3fbf10da5277632e40573319118f573fdcdd0f96ea",
+      "chrome/browser/shaar/media/shaar_media.cc": "e5d317adb0be6c815ac930e326e5c1147b733a652ca3707432eb9e5aaea41a04",
+      "chrome/browser/shaar/media/shaar_media.h": "8810cdb2571ae64cadcb8860fc03812eb474dd4282fe2c4ad849cb72cef7010b",
       "chrome/browser/shaar/media/shaar_media_device_choice.cc": "33e0848fc603d513ced8e36cc08b21d3281db0225fa802130fa5feb7e79fb9d8",
       "chrome/browser/shaar/media/shaar_media_device_choice.h": "468ca6a35b831d5d1968efd37238e242cfa538eb1b63356c28da410651142e3e",
+      "chrome/browser/shaar/media/shaar_media_ducking_unittest.cc": "da3a4ed3eda76e71fa474161e594025f695684f9d5e53c548f5a946d146475e0",
       "chrome/browser/shaar/media/shaar_media_lifecycle_adapter.cc": "89a185c89dd949b971a91f48c84e273dc3cddb98756d938e844d1424d40e0575",
       "chrome/browser/shaar/media/shaar_media_permission.cc": "598e9c47b9598999af8e093125283ae7af2bec677377c5dc0bef82cfbf2045e8",
       "chrome/browser/shaar/media/shaar_media_permission.h": "a5abe8f4fdc008282196fa76d7da36c30e31ab04a05911443f59f657285a6e81",
@@ -196,7 +197,7 @@
       "chrome/browser/shaar/profiles/shaar_profiles.cc": "e80d23ccaa9f31ccab6574428b0f8d4b74fce628edc5122d1592c6db5da10a76",
       "chrome/browser/shaar/profiles/shaar_profiles.h": "00b5a00a94f03b6c8004a3f92afc7349183ad8b960c1f85881405cb9df956ec7",
       "chrome/browser/shaar/profiles/shaar_profiles_unittest.cc": "e164e43b5685e19bd74150b8a7a69405e30c3ba478d290a77070a8821ae6a251",
-      "chrome/browser/shaar/public/shaar_engine.h": "e777c7c39544ba4dac9a245884885a7f029afa8c1f48da2d7cbe535b9a3e3e1c",
+      "chrome/browser/shaar/public/shaar_engine.h": "01e0cd8f3c880a87e758d1e26564902187da36240ac4607b0e6245b338a62810",
       "chrome/browser/shaar/quit_probe/shaar_quit_probe.h": "d82634ea53ea7a21100b28e8b7a756542f50f0c62f14164fa3430654d324b13b",
       "chrome/browser/shaar/quit_probe/shaar_quit_probe.mm": "9671f0dd818c18b7ddcf79494711ebc8eb4899db5ed82265219574d0e822f511",
       "chrome/browser/shaar/quit_probe/shaar_quit_probe_unittest.cc": "03c3dbbdfe2b0c6e3887ab84f54d8150e9353fb50e78bcac4f5703c81bdf276d",
@@ -357,7 +358,8 @@
         "chrome/browser/shaar/media/shaar_media.cc",
         "chrome/browser/shaar/media/shaar_media.h",
         "chrome/browser/shaar/media/shaar_media_lifecycle_adapter.cc",
-        "chrome/browser/shaar/media/shaar_media_unittest.cc"
+        "chrome/browser/shaar/media/shaar_media_unittest.cc",
+        "chrome/browser/shaar/media/shaar_media_ducking_unittest.cc"
       ],
       "storage_keychain": [
         "chrome/browser/shaar/storage_keychain/shaar_storage_keychain.cc",
@@ -654,6 +656,14 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0233-shaar-first-notification-alert.patch",
       "sha256": "677ffc3f9cbdc845ca830feba4bc65cf090eacec647729e751a10df5d3e17ba1"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0234-shaar-media-ducking.patch",
+      "sha256": "2823988ca0c78c5db17e6cc3e1028c8177eb608240e05466940af977af22b66c"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0235-shaar-secure-input-gate.patch",
+      "sha256": "daf2641e1b8a596bd1d80b0c6ede9a2b1f3b090fd07589937b2b4910880b8df9"
     }
   ],
   "devtoolsFrontend157": {
@@ -959,6 +969,7 @@
         "chrome/browser/shaar/media/shaar_media_permission.cc",
         "chrome/browser/shaar/media/shaar_media_permission.h",
         "chrome/browser/shaar/media/shaar_media_unittest.cc",
+        "chrome/browser/shaar/media/shaar_media_ducking_unittest.cc",
         "chrome/browser/shaar/public/shaar_engine.h"
       ],
       "moduleID": 1203

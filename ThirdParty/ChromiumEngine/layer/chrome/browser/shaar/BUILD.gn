@@ -495,6 +495,7 @@ test("shaar_layer_unittests") {
     "media/shaar_desktop_capture_unittest.cc",
     "media/shaar_media_permission_unittest.cc",
     "media/shaar_media_unittest.cc",
+    "media/shaar_media_ducking_unittest.cc",
     "media/shaar_tab_mute_unittest.cc",
     "save_prompts/shaar_save_prompts_unittest.cc",
     "javascript_dialogs/shaar_javascript_dialogs_unittest.cc",

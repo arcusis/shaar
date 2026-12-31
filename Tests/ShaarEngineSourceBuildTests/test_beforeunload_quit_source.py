@@ -7,6 +7,8 @@
 from pathlib import Path
 import unittest
 
+from Tests.ShaarEngineSourceBuildTests.abi_helper import parse_abi_minor
+
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
@@ -22,7 +24,7 @@ def body(source, signature):
 class EngineTests(unittest.TestCase):
     def test_quit_options_are_abi_23(self):
         header = (LAYER / "public/shaar_engine.h").read_text()
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 35u", header)
+        self.assertGreaterEqual(parse_abi_minor(header), 23)
         self.assertIn("SHAAR_QUIT_SKIP_BEFORE_UNLOAD = 1", header)
         self.assertIn("shaar_engine_request_quit_with_options(", header)
         self.assertIn("_shaar_engine_request_quit_with_options",

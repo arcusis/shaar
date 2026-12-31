@@ -13,7 +13,7 @@ password offers keep Chromium's "Not now" path.
 from pathlib import Path
 import unittest
 
-from abi_helper import parse_abi_minor
+from Tests.ShaarEngineSourceBuildTests.abi_helper import parse_abi_minor
 
 
 ROOT = Path(__file__).resolve().parents[2]

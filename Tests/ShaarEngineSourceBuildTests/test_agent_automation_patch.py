@@ -7,7 +7,7 @@
 import re
 import unittest
 
-from abi_helper import parse_abi_minor
+from Tests.ShaarEngineSourceBuildTests.abi_helper import parse_abi_minor
 from pathlib import Path
 
 

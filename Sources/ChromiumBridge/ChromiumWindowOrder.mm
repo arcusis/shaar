@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #import "include/ChromiumBridge.h"
+#import <objc/message.h>
 #import <objc/runtime.h>
 
 // ShaarPageHostWindow in shaar_page_view_host.mm calls postOrdered immediately
@@ -11,6 +12,7 @@
 // during a closing host's orderOut. All AppKit notifications still run normally.
 namespace {
 using PostOrdered = void (*)(NSWindow *, SEL);
+using SetDeferVisibility = void (*)(NSWindow *, SEL, BOOL);
 static char closingHostKey;
 
 PostOrdered InstallOrderDeferral(Class host, SEL selector) {
@@ -35,7 +37,20 @@ PostOrdered InstallOrderDeferral(Class host, SEL selector) {
   });
   return original;
 }
+
+BOOL SetVisibilityDeferral(NSWindow *window, BOOL defer) {
+  SEL selector = NSSelectorFromString(@"setShaarDeferVisibilityUpdates:");
+  if (![window respondsToSelector:selector]) return NO;
+  reinterpret_cast<SetDeferVisibility>(objc_msgSend)(window, selector, defer);
+  return YES;
+}
 }  // namespace
+
+void ARCPrepareClosingWindowOrderDeferral(NSWindow *window) {
+  Class host = NSClassFromString(@"ShaarPageHostWindow");
+  if (!host || ![window isKindOfClass:host]) return;
+  InstallOrderDeferral(host, NSSelectorFromString(@"postOrdered"));
+}
 
 void (^ARCOrderOutClosingWindow(NSWindow *window))(void) {
   Class host = NSClassFromString(@"ShaarPageHostWindow");
@@ -48,14 +63,16 @@ void (^ARCOrderOutClosingWindow(NSWindow *window))(void) {
     return nil;
   }
   objc_setAssociatedObject(window, &closingHostKey, @NO, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  BOOL deferredVisibility = SetVisibilityDeferral(window, YES);
   BOOL pending = NO;
   @try {
     [window orderOut:nil];
     pending = [objc_getAssociatedObject(window, &closingHostKey) boolValue];
   } @finally {
+    if (deferredVisibility) SetVisibilityDeferral(window, NO);
     objc_setAssociatedObject(window, &closingHostKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   }
-  if (!pending) return nil;
+  if (!pending && !deferredVisibility) return nil;
   __weak NSWindow *weakWindow = window;
   return ^{
     NSWindow *current = weakWindow;

@@ -760,6 +760,10 @@ FOUNDATION_EXPORT BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver
 /// and must never surface Chromium's chrome-framed browser window.
 FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressHiddenBrowserOrder(NSWindowOrderingMode place);
 
+/// Pre-warms the closing-window order deferral hook on the host window class so the
+/// first close does not pay an Objective-C method cache flush during order-out.
+FOUNDATION_EXPORT void ARCPrepareClosingWindowOrderDeferral(NSWindow *window) NS_SWIFT_UI_ACTOR;
+
 /// Orders out immediately. Run the returned notification after WindowServer removal,
 /// before ending the first page. A window ordered back in reports its own visibility.
 FOUNDATION_EXPORT void (^ _Nullable ARCOrderOutClosingWindow(NSWindow *window))(void) NS_SWIFT_UI_ACTOR;

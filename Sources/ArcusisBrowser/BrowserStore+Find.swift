@@ -28,7 +28,7 @@ extension BrowserStore {
     if engine?.handleNativeFileFindShortcut(tab.id) == true { return }
     closeLibraryDrawer()
     dismissCommand()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     if var current = pageFind, current.matches(session) {
       current.focusRequest = UUID()
       pageFind = current

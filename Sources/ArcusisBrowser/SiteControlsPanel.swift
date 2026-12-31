@@ -75,7 +75,7 @@ struct SiteControlsButton: View {
 
   private func open() {
     guard store.sheet == nil, let target = engine.siteControlTarget else { return }
-    engine.extensionPanel = nil
+    engine.dismissExtensionList()
     store.dismissCommand()
     opened = Opened(
       model: SiteControlsModel(target: target, backend: engine), maxHeight: roomOnScreen)

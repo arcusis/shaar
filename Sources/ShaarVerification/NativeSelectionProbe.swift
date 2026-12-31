@@ -156,10 +156,12 @@ final class NativeSelectionProbe: ReportingProbe {
     try expect(
       store.pageFind == nil && secondStore.session == secondBefore,
       "same-profile extension activation reaches only the target application window")
+    // #4593 keeps docked extension popups open across same-profile tab/Space activations
+    // (bases[0] and bases[2] share profile `alpha`), so both windows retain their popups.
     try expect(
-      runtime.view(forExtensionPopupID: primaryPopup) == nil
+      runtime.view(forExtensionPopupID: primaryPopup) != nil
         && runtime.view(forExtensionPopupID: secondaryPopup) != nil,
-      "target-window activation closes only its stale popup")
+      "same-profile target-window activation keeps both windows' extension popups open")
     try expect(
       tabOwnerships(store.session) == tabOwnerships(primaryBefore),
       "native activation changes selection without duplicating or reassigning live pages")

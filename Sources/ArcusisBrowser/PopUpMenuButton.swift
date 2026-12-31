@@ -67,7 +67,7 @@ struct PopUpMenuButton: NSViewRepresentable {
     }
     coordinator.titleItem = titleItem
     if let menu = button.menu {
-      coordinator.rebuild(menu)
+      coordinator.sync(menu)
     }
     button.toolTip = help
     button.setAccessibilityLabel(spokenName)
@@ -106,22 +106,51 @@ struct PopUpMenuButton: NSViewRepresentable {
     }
   }
 
+  private final class MenuActionBox: NSObject {
+    let perform: @MainActor () -> Void
+
+    init(_ perform: @escaping @MainActor () -> Void) {
+      self.perform = perform
+    }
+  }
+
   @MainActor final class Coordinator: NSObject, NSMenuDelegate {
     var items: @MainActor () -> [Item]
     var titleItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private var actions: [Int: @MainActor () -> Void] = [:]
+    private(set) var isMenuOpen = false
+    private var needsRebuildAfterClose = false
 
     init(items: @escaping @MainActor () -> [Item]) {
       self.items = items
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
+    func sync(_ menu: NSMenu) {
+      if isMenuOpen {
+        needsRebuildAfterClose = true
+        return
+      }
       rebuild(menu)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+      guard !isMenuOpen else { return }
+      rebuild(menu)
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+      isMenuOpen = true
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+      isMenuOpen = false
+      if needsRebuildAfterClose {
+        needsRebuildAfterClose = false
+        rebuild(menu)
+      }
     }
 
     func rebuild(_ menu: NSMenu) {
       menu.removeAllItems()
-      actions.removeAll()
       menu.addItem(titleItem)
       append(items(), to: menu)
     }
@@ -132,11 +161,9 @@ struct PopUpMenuButton: NSViewRepresentable {
         case .separator:
           menu.addItem(.separator())
         case .action(let title, let isOn, let perform):
-          let tag = actions.count + 1
-          actions[tag] = perform
           let item = NSMenuItem(title: title, action: #selector(invoke(_:)), keyEquivalent: "")
           item.target = self
-          item.tag = tag
+          item.representedObject = MenuActionBox(perform)
           item.state = isOn ? .on : .off
           menu.addItem(item)
         case .submenu(let title, let children):
@@ -150,7 +177,7 @@ struct PopUpMenuButton: NSViewRepresentable {
     }
 
     @objc private func invoke(_ sender: NSMenuItem) {
-      actions[sender.tag]?()
+      (sender.representedObject as? MenuActionBox)?.perform()
     }
   }
 }

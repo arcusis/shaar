@@ -91,6 +91,39 @@ struct SpokenNameTests {
     #expect(menu.items.contains { $0.title == "Work: Meet — Camera" })
   }
 
+  @Test func openPopUpMenuDoesNotMutateWhileOpenAndInvokesOriginalAction() throws {
+    var invoked: [String] = []
+    let coordinator = PopUpMenuButton.Coordinator {
+      [
+        .action(title: "Tab A") { invoked.append("Tab A") },
+        .action(title: "Tab B") { invoked.append("Tab B") },
+      ]
+    }
+    let menu = NSMenu()
+    menu.delegate = coordinator
+    coordinator.sync(menu)
+    #expect(menu.items.dropFirst().map(\.title) == ["Tab A", "Tab B"])
+
+    coordinator.menuWillOpen(menu)
+    coordinator.items = {
+      [
+        .action(title: "Tab C") { invoked.append("Tab C") },
+        .action(title: "Tab D") { invoked.append("Tab D") },
+      ]
+    }
+    coordinator.sync(menu)
+    #expect(menu.items.dropFirst().map(\.title) == ["Tab A", "Tab B"])
+
+    let originalItem = try #require(menu.items.first { $0.title == "Tab A" })
+    coordinator.menuDidClose(menu)
+    #expect(menu.items.dropFirst().map(\.title) == ["Tab C", "Tab D"])
+
+    let target = try #require(originalItem.target as? NSObject)
+    let action = try #require(originalItem.action)
+    _ = target.perform(action, with: originalItem)
+    #expect(invoked == ["Tab A"])
+  }
+
   private static func popUpButton(in view: NSView) -> NSPopUpButton? {
     if let button = view as? NSPopUpButton { return button }
     return view.subviews.lazy.compactMap(popUpButton(in:)).first

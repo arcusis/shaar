@@ -670,10 +670,24 @@ func timeWindowClose(_ id: CGWindowID, key: CGKeyCode, flags: CGEventFlags) thro
   var started = 0.0
   var gone: Double?
   var lastSeen = 0.0
+  var prevSampleEnd: Double?
+  var maxLookMs = 0.0
+  var maxGapMs = 0.0
+  var sampleCount = 0
   func sample() throws {
     guard gone == nil else { return }
-    let requested = clock.systemUptime
-    if try onScreen() { lastSeen = requested } else { gone = clock.systemUptime }
+    let before = clock.systemUptime
+    if let prev = prevSampleEnd {
+      let gap = (before - prev) * 1000
+      if gap > maxGapMs { maxGapMs = gap }
+    }
+    let visible = try onScreen()
+    let after = clock.systemUptime
+    let look = (after - before) * 1000
+    if look > maxLookMs { maxLookMs = look }
+    prevSampleEnd = after
+    sampleCount += 1
+    if visible { lastSeen = before } else { gone = after }
   }
   // Observe during key release too. Waiting for pressKey to return imposes a 120 ms floor.
   var failure: Error?
@@ -700,6 +714,9 @@ func timeWindowClose(_ id: CGWindowID, key: CGKeyCode, flags: CGEventFlags) thro
     if lastSeen > 0 { result["lastSeen"] = lastSeen }
   }
   result["transparent"] = transparent
+  result["maxLookMs"] = maxLookMs
+  result["maxGapMs"] = maxGapMs
+  result["samples"] = sampleCount
   try printJSON(result)
 }
 

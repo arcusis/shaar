@@ -14,6 +14,7 @@ last page has to come before that, or its text would be gone.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 import subprocess
 import time
 from urllib.parse import quote
@@ -251,66 +252,163 @@ def check_cancel(case: PromptCase) -> None:
     case.check("the page that asks has its text", found == TEXT, found)
 
 
+MAX_PROBE_GAP_MS = 50.0
+MAX_ROUND_ATTEMPTS = 3
+AB_PARK_DIR = Path("/tmp/a4-parked")
+
+
 def _ab_mount(browser: Browser, parked: dict[str, Path], state: dict[str, str | None], label: str) -> None:
     import plistlib
+    import shutil
     if state["active"] == label:
         return
+    browser.stop()
     if state["active"] is not None:
-        browser.stop()
         if browser.app.exists():
-            browser.app.rename(parked[state["active"]])
+            shutil.move(str(browser.app), str(parked[state["active"]]))
         state["active"] = None
-    parked[label].rename(browser.app)
+    shutil.move(str(parked[label]), str(browser.app))
     state["active"] = label
     browser.info = plistlib.loads((browser.app / "Contents/Info.plist").read_bytes())
 
 
+def _resolve_new_first() -> bool:
+    import json
+    import os
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if event_path and Path(event_path).is_file():
+        try:
+            payload = json.loads(Path(event_path).read_text())
+            reason = str(payload.get("inputs", {}).get("reason", "")).lower()
+            if "new-first" in reason:
+                return True
+            if "old-first" in reason:
+                return False
+        except (OSError, ValueError):
+            pass
+    return int(os.environ.get("GITHUB_RUN_NUMBER", "0")) % 2 == 1
+
+
+def _probe_summary(taken: dict) -> dict[str, float | int | None]:
+    probe = taken.get("probe", {})
+    started = probe.get("started")
+    trans = probe.get("transparent")
+    last_seen = probe.get("lastSeen")
+    gone = probe.get("gone")
+    return {
+        "window": round(taken["window"], 1) if taken.get("window") is not None else None,
+        "transparent": round((trans - started) * 1000, 1) if trans is not None and started is not None else None,
+        "last_seen": round((last_seen - started) * 1000, 1) if last_seen is not None and started is not None else None,
+        "gone": round((gone - started) * 1000, 1) if gone is not None and started is not None else None,
+        "gap": round((gone - last_seen) * 1000, 1) if gone is not None and last_seen is not None else None,
+        "max_look_ms": round(probe["maxLookMs"], 1) if "maxLookMs" in probe else None,
+        "max_gap_ms": round(probe["maxGapMs"], 1) if "maxGapMs" in probe else None,
+        "samples": probe.get("samples"),
+    }
+
+
 def ab_round(parked: dict[str, Path], state: dict[str, str | None], which: str, label: str) -> Callable[[Case], None]:
-    def action(case: Case) -> None:
-        open_many(case, 300)
-        case.look("before")
-        taken = closing_time(case)
-        case.save("times.json", taken)
-        case.look("after")
-        phases = taken.get("phases ms", {})
-        probe = taken.get("probe", {})
-        trans = round((probe["transparent"] - probe["started"]) * 1000, 1) if "transparent" in probe and "started" in probe else None
-        print(
-            f"A4 AB [{label}] window={taken.get('window'):.1f}ms transparent={trans}ms "
-            f"prep={phases.get('prepare', -1):.1f}ms orderOut={phases.get('orderOut', -1):.1f}ms "
-            f"flush={phases.get('flush', -1):.1f}ms flush_to_gone={phases.get('flush to gone', -1):.1f}ms",
-            flush=True,
-        )
-        if label.startswith("new"):
-            case.check(f"the window is gone in {LIMIT_MS} ms", is_in_time(taken), taken)
+    def run_round(case: Case) -> None:
+        _ab_mount(case.browser, parked, state, which)
+        attempts: list[dict] = []
+        final_taken: dict | None = None
+        unmeasurable_reason: str | None = None
+        hard_fail_x: bool = False
+
+        for attempt in range(1, MAX_ROUND_ATTEMPTS + 1):
+            try:
+                case.browser.start_clean()
+                if case.browser.element("Skip Setup"):
+                    raise BrowserError("first-run window still open")
+                open_many(case, 300)
+                open_count = len(open_pages(case.site))
+                if open_count != 300:
+                    raise BrowserError(f"pre-close check failed: {open_count} of 300 open")
+            except BrowserError as error:
+                print(f"A4 AB [{label}] attempt {attempt}/{MAX_ROUND_ATTEMPTS} prep retry: {error}", flush=True)
+                attempts.append({"attempt": attempt, "prep_error": str(error)})
+                if attempt == MAX_ROUND_ATTEMPTS:
+                    case.save("times.json", {"attempts": attempts})
+                    raise
+                continue
+
+            case.look(f"before-a{attempt}")
+            taken = closing_time(case)
+            case.look(f"after-a{attempt}")
+            phases = taken.get("phases ms", {})
+            s = _probe_summary(taken)
+            taken["summary"] = s
+            taken["attempt"] = attempt
+            attempts.append(taken)
+            print(
+                f"A4 AB [{label} a{attempt}] window={s['window']}ms trans={s['transparent']}ms "
+                f"last_seen={s['last_seen']}ms gone={s['gone']}ms gap={s['gap']}ms "
+                f"max_look={s['max_look_ms']}ms max_gap={s['max_gap_ms']}ms "
+                f"prep={phases.get('prepare', -1):.1f}ms orderOut={phases.get('orderOut', -1):.1f}ms "
+                f"flush={phases.get('flush', -1):.1f}ms flush_to_gone={phases.get('flush to gone', -1):.1f}ms",
+                flush=True,
+            )
+
+            gap = s["gap"]
+            x_ms = s["last_seen"]
+            y_ms = s["gone"]
+            if gap is not None and gap > MAX_PROBE_GAP_MS:
+                note = f"not measurable, window gone between {x_ms} and {y_ms}"
+                taken["measurable"] = False
+                taken["note"] = note
+                print(f"A4 AB [{label} a{attempt}] {note}", flush=True)
+                if x_ms is not None and x_ms > LIMIT_MS:
+                    final_taken = taken
+                    hard_fail_x = True
+                    break
+                unmeasurable_reason = note
+                if attempt < MAX_ROUND_ATTEMPTS:
+                    continue
+                final_taken = taken
+                break
+
+            taken["measurable"] = True
+            unmeasurable_reason = None
+            final_taken = taken
+            break
+
+        payload = dict(final_taken or {})
+        payload["attempts"] = attempts
+        case.save("times.json", payload)
+
+        if hard_fail_x:
+            if label.startswith("new"):
+                case.check(f"the window is gone in {LIMIT_MS} ms", False, payload)
+        elif unmeasurable_reason is not None:
+            case.not_tested(f"the window is gone in {LIMIT_MS} ms", unmeasurable_reason)
+        elif label.startswith("new") and final_taken is not None:
+            case.check(f"the window is gone in {LIMIT_MS} ms", is_in_time(final_taken), payload)
         check_pages_end(case)
 
-    wrapped = with_new_profile(action)
-
-    def mount_and_run(case: Case) -> None:
-        _ab_mount(case.browser, parked, state, which)
-        wrapped(case)
-
-    return mount_and_run
+    return run_round
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     compare_app = browser.app.with_name("Shaar compare.app")
     if compare_app.exists():
         import os
+        import shutil
         browser.stop()
+        if AB_PARK_DIR.exists():
+            shutil.rmtree(AB_PARK_DIR, ignore_errors=True)
+        AB_PARK_DIR.mkdir(parents=True, exist_ok=True)
         parked = {
-            "old": browser.app.with_name(".a4-parked-old.app"),
-            "new": browser.app.with_name(".a4-parked-new.app"),
+            "old": AB_PARK_DIR / "Shaar-old.app",
+            "new": AB_PARK_DIR / "Shaar-new.app",
         }
-        compare_app.rename(parked["old"])
-        browser.app.rename(parked["new"])
+        shutil.move(str(compare_app), str(parked["old"]))
+        shutil.move(str(browser.app), str(parked["new"]))
         state: dict[str, str | None] = {"active": None}
-        new_first = int(os.environ.get("GITHUB_RUN_NUMBER", "0")) % 2 == 1
+        new_first = _resolve_new_first()
         order_name = "new-first" if new_first else "old-first"
         print(f"A4 AB ORDER: {order_name} (GITHUB_RUN_NUMBER={os.environ.get('GITHUB_RUN_NUMBER')})", flush=True)
         cases = {}
-        for r in (1, 2, 3):
+        for r in (1, 2, 3, 4):
             if new_first:
                 cases[f"new r{r} 300 open pages"] = ab_round(parked, state, "new", f"new r{r}")
                 cases[f"old r{r} 300 open pages"] = ab_round(parked, state, "old", f"old r{r}")
@@ -322,9 +420,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         finally:
             _ab_mount(browser, parked, state, "new")
             browser.stop()
-            if parked["old"].exists():
-                import shutil
-                shutil.rmtree(parked["old"], ignore_errors=True)
+            shutil.rmtree(AB_PARK_DIR, ignore_errors=True)
         return
     # First, because each of these cases forgets the reports of its pages at its end.
     quits = {f"Command-Q with {count} open page{'s' if count > 1 else ''}":

@@ -150,6 +150,107 @@ import Testing
     #expect(context.exception == nil)
   }
 
+  @Test func highlightOverlayViewBoxUsesDocumentClientViewport() throws {
+    let context = try #require(JSContext())
+    let harness = #"""
+      (source, clientWidth, clientHeight) => {
+        const attrs = new WeakMap();
+        const makeNode = (tag) => {
+          const children = [];
+          const node = {
+            localName: tag,
+            namespaceURI: 'http://www.w3.org/2000/svg',
+            dataset: {},
+            style: {},
+            classList: [],
+            offsetWidth: 120,
+            isConnected: true,
+            parentElement: null,
+            children,
+            get childElementCount() { return children.length; },
+            append(...items) { children.push(...items); },
+            replaceChildren(...items) { children.length = 0; children.push(...items); },
+            remove() {},
+            setAttribute(k, v) {
+              let map = attrs.get(node);
+              if (!map) { map = new Map(); attrs.set(node, map); }
+              map.set(k, String(v));
+            },
+            getAttribute(k) { return attrs.get(node)?.get(k) ?? null; },
+            attachShadow() { return makeNode('shadow'); },
+            addEventListener() {},
+            removeEventListener() {},
+            getContext() {
+              return { clearRect() {}, fillRect() {}, getImageData() { return { data: [255, 255, 255, 255] }; } };
+            },
+            getBoundingClientRect() { return { left: 10, top: 20, width: 120, height: 40 }; },
+          };
+          return node;
+        };
+        const svgs = [];
+        const docEl = makeNode('html');
+        docEl.clientWidth = clientWidth;
+        docEl.clientHeight = clientHeight;
+        const doc = {
+          documentElement: docEl,
+          createElement(tag) { return makeNode(tag); },
+          createElementNS(_ns, tag) {
+            const node = makeNode(tag);
+            if (tag === 'svg') svgs.push(node);
+            return node;
+          },
+          elementFromPoint() { return docEl; },
+        };
+        const computed = {
+          borderTopWidth: '0px', borderRightWidth: '0px', borderBottomWidth: '0px', borderLeftWidth: '0px',
+          paddingTop: '0px', paddingRight: '0px', paddingBottom: '0px', paddingLeft: '0px',
+          marginTop: '0px', marginRight: '0px', marginBottom: '0px', marginLeft: '0px',
+          backgroundColor: 'rgb(255, 255, 255)', colorScheme: 'light',
+        };
+        const win = {
+          document: doc,
+          frames: [],
+          innerWidth: 1100,
+          innerHeight: 850,
+          addEventListener() {},
+          removeEventListener() {},
+          getComputedStyle() { return computed; },
+        };
+        doc.defaultView = win;
+        docEl.ownerDocument = doc;
+        globalThis.window = win;
+        globalThis.document = doc;
+        globalThis.innerWidth = win.innerWidth;
+        globalThis.innerHeight = win.innerHeight;
+        globalThis.getComputedStyle = win.getComputedStyle;
+        globalThis.CSS = { escape: (s) => String(s) };
+        globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+        eval(source);
+        const target = makeNode('div');
+        target.ownerDocument = doc;
+        globalThis.__shaarInspectorV2.select(target);
+        const result = {
+          svg: svgs[0]?.getAttribute('viewBox') ?? '',
+          emphasis: svgs[1]?.getAttribute('viewBox') ?? '',
+        };
+        globalThis.__shaarInspectorV2.stop();
+        return result;
+      }
+      """#
+    let run = try #require(context.evaluateScript(harness))
+    let withScrollbar = try #require(
+      run.call(withArguments: [InspectorPageScript.install, 1085, 835])?.toDictionary())
+    #expect(context.exception == nil)
+    #expect(withScrollbar["svg"] as? String == "0 0 1085 835")
+    #expect(withScrollbar["emphasis"] as? String == "0 0 1085 835")
+
+    let zeroClient = try #require(
+      run.call(withArguments: [InspectorPageScript.install, 0, 0])?.toDictionary())
+    #expect(context.exception == nil)
+    #expect(zeroClient["svg"] as? String == "0 0 1100 850")
+    #expect(zeroClient["emphasis"] as? String == "0 0 1100 850")
+  }
+
   @Test func selectionValidationAndNavigationRetireNativeState() async throws {
     let model = InspectorModel(target: target, engine: nil)
     #expect(!model.isOpen)

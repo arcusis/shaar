@@ -100,6 +100,10 @@ class Browser:
         if self.stderr_log is not None:
             self.stderr_log.parent.mkdir(parents=True, exist_ok=True)
             command = ["open", "--stderr", self.stderr_log, "-a", self.app]
+        if features := os.environ.get("A1_DISABLE_FEATURES", "").strip():
+            subprocess.run(["defaults", "write", self.info["CFBundleIdentifier"], "A1DisableFeatures",
+                            "-string", features], check=True)
+            command.extend(["--args", f"--a1-disable-features={features}"])
         subprocess.run(command, check=True)
 
     def launch(self, start: Callable[[], object] | None = None) -> None:

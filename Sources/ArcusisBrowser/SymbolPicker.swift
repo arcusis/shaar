@@ -86,6 +86,7 @@ struct SymbolPicker: View {
       if inline {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
           .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+          .allowsHitTesting(false)
       }
     }
   }

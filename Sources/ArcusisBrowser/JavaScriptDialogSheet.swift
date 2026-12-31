@@ -56,6 +56,7 @@ struct JavaScriptDialogSheet: View {
         .overlay(
           RoundedRectangle(cornerRadius: 10, style: .continuous)
             .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
+            .allowsHitTesting(false)
         )
       }
 

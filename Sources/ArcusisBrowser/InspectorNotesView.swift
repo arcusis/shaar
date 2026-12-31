@@ -33,6 +33,7 @@ struct InspectorNotesView: View {
             .overlay(
               RoundedRectangle(cornerRadius: 7)
                 .strokeBorder(.primary.opacity(0.12), lineWidth: 0.75)
+                .allowsHitTesting(false)
             )
             .accessibilityLabel(InspectorL10n.string("Feedback for selected element"))
             .overlay(alignment: .topLeading) {
@@ -67,6 +68,7 @@ struct InspectorNotesView: View {
         .overlay(
           RoundedRectangle(cornerRadius: 10)
             .strokeBorder(.primary.opacity(0.08), lineWidth: 0.75)
+            .allowsHitTesting(false)
         )
 
         HStack(spacing: 8) {
@@ -161,6 +163,7 @@ struct InspectorNotesView: View {
             .overlay(
               RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(.primary.opacity(0.08), lineWidth: 0.75)
+                .allowsHitTesting(false)
             )
           }
         }

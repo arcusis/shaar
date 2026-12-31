@@ -48,6 +48,7 @@ SWIPE, EXIT_BUTTON = "a swipe to the browser window", "the button in the browser
 # On these ways out the page can be out of sight for a moment, or was before.
 OUT_OF_SIGHT = (SWIPE, EXIT_BUTTON)
 DEPARTURE_ROUNDS = 3
+SPACE_DEPARTURE_ROUNDS = 30
 HOLD_SECONDS = 3
 SETTLE_SECONDS = 2  # The app looks for a covered window for up to 0.6 seconds after the page is back.
 # The zoom button in the title bar that macOS shows over a fullscreen window.
@@ -371,7 +372,7 @@ class OwnWindowDeparture(Departure):
         self.view.check_playback(label)
 
 
-def departures(leave: Callable, modifiers: str, case: Case) -> None:
+def departures(leave: Callable, modifiers: str, case: Case, rounds: int = DEPARTURE_ROUNDS) -> None:
     """The page is fullscreen at the start of each round."""
     place = Place(case.name, VIDEO, modifiers)
     departure = OwnWindowDeparture(case.browser, case.evidence, case.name, place.video, True)
@@ -379,7 +380,7 @@ def departures(leave: Callable, modifiers: str, case: Case) -> None:
         open_editor_behind(case.browser)
     open_player(case.browser, place)
     playing(departure.view)
-    for number in range(1, DEPARTURE_ROUNDS + 1):
+    for number in range(1, rounds + 1):
         departure.round(number, leave)
 
 
@@ -706,9 +707,9 @@ ON: dict[str, Callable[[Case], None]] = {
     "cross-origin iframe": partial(ways_out, CROSS_ORIGIN, (ESCAPE, SITE_BUTTON, "Command-W", SWIPE), ""),
     "Mini window": partial(ways_out, DIV, tuple(WAYS), MINI),
     "Command-Tab to another app": partial(departures, command_tab, ""),
-    "another Space": partial(departures, another_app_space, ""),
+    "another Space": partial(departures, another_app_space, "", rounds=SPACE_DEPARTURE_ROUNDS),
     "swipe to an open app": departures_to_open_app,
-    "Mini window to another Space": partial(departures, another_app_space, MINI),
+    "Mini window to another Space": partial(departures, another_app_space, MINI, rounds=SPACE_DEPARTURE_ROUNDS),
     "page without a floating video": page_without_floating_video,
     "two quick swipes": two_quick_swipes,
     "Command-L": partial(run_command, DIV, "l"),

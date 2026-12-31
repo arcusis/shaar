@@ -475,7 +475,7 @@ struct ChromiumExtensionPopupBridgeTests {
   }
 
   @Test func engineTabActivationRebindsPopupOnSameProfile() throws {
-    let runtime = try makeRuntime(
+    let runtime = try configuredRuntime(
       tabs: [
         ("tab-a", "win-1", "alpha"),
         ("tab-b", "win-1", "alpha"),
@@ -497,7 +497,7 @@ struct ChromiumExtensionPopupBridgeTests {
   }
 
   @Test func engineTabActivationClosesPopupOnDifferentProfile() throws {
-    let runtime = try makeRuntime(
+    let runtime = try configuredRuntime(
       tabs: [
         ("tab-a", "win-1", "alpha"),
         ("tab-beta", "win-1", "beta"),

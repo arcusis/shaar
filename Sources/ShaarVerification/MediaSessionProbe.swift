@@ -173,7 +173,8 @@ final class MediaSessionProbe {
       restored?["volume"] as? Double == 1 && restored?["muted"] as? Bool == false,
       "unducking soft-ramp completes with page volume and mute untouched")
     _ = try await waitForSession(media) { $0.isPlaying && !$0.muted && $0.volume == 1 }
-    checks.append("embedder media ducking round-trips 0.10 -> 1.0 without altering page volume or mute")
+    checks.append(
+      "embedder media ducking round-trips 0.10 -> 1.0 without altering page volume or mute")
   }
 
   /// The fixture page keeps painting its canvas while live. Removing the Space closes its

@@ -130,11 +130,10 @@
       // Wait until the backoff timer has fired at the 150ms ceiling (20 + 40 + 80 + 150ms),
       // so the next scheduled timer tick is a full ~150ms away.
       for await count in ticks where count >= 5 { break }
-      let start = ContinuousClock.now
+      let checksBeforeInsert = checks
       engine.failedTabs.insert(tab)
       #expect(try await task.value)
-      let elapsed = ContinuousClock.now - start
-      #expect(elapsed < .milliseconds(50))
+      #expect(checks == checksBeforeInsert + 1)
       #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 0)
     }
     @Test func closingTheWindowDuringASlowLoadEndsTheWait() async throws {

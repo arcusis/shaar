@@ -1,6 +1,14 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Enlarge": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Enlarge"}},"he":{"stringUnit":{"state":"translated","value":"הגדלה"}}}},
+    "Restore size": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Restore size"}},"he":{"stringUnit":{"state":"translated","value":"שחזור הגודל"}}}},
+    "Hang up": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Hang up"}},"he":{"stringUnit":{"state":"translated","value":"ניתוק השיחה"}}}},
+    "Microphone muted. Unmute microphone": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Microphone muted. Unmute microphone"}},"he":{"stringUnit":{"state":"translated","value":"המיקרופון מושתק. ביטול השתקת המיקרופון"}}}},
+    "Mute microphone": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Mute microphone"}},"he":{"stringUnit":{"state":"translated","value":"השתקת המיקרופון"}}}},
+    "Camera off. Turn on camera": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Camera off. Turn on camera"}},"he":{"stringUnit":{"state":"translated","value":"המצלמה כבויה. הפעלת המצלמה"}}}},
+    "Turn off camera": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Turn off camera"}},"he":{"stringUnit":{"state":"translated","value":"כיבוי המצלמה"}}}},
+    "Playback position": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Playback position"}},"he":{"stringUnit":{"state":"translated","value":"מיקום ההפעלה"}}}},
     "File viewer": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "File viewer"}}, "he": {"stringUnit": {"state": "translated", "value": "מציג קבצים"}}}},
     "Open as tab": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open as tab"}}, "he": {"stringUnit": {"state": "translated", "value": "פתיחה ככרטיסייה"}}}},
     "Close preview": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Close preview"}}, "he": {"stringUnit": {"state": "translated", "value": "סגירת התצוגה המקדימה"}}}},

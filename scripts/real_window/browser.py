@@ -82,6 +82,11 @@ class Browser:
             settings["SUEnableAutomaticChecks"] = "NO"
         for name, value in settings.items():
             subprocess.run(["defaults", "write", self.info["CFBundleIdentifier"], name, "-bool", value], check=True)
+        if a1_features := os.environ.get("A1_DISABLE_CR159_FEATURES", "").strip():
+            subprocess.run(
+                ["defaults", "write", self.info["CFBundleIdentifier"], "A1DisableCr159Features", "-string", a1_features],
+                check=True,
+            )
 
     def knows_setting(self, name: str) -> bool:
         """Whether this build has the hidden setting. An older one ignores it without a word."""
@@ -100,6 +105,8 @@ class Browser:
         if self.stderr_log is not None:
             self.stderr_log.parent.mkdir(parents=True, exist_ok=True)
             command = ["open", "--stderr", self.stderr_log, "-a", self.app]
+        if a1_features := os.environ.get("A1_DISABLE_CR159_FEATURES", "").strip():
+            command.extend(["--args", f"--a1-disable-cr159-features={a1_features}"])
         subprocess.run(command, check=True)
 
     def launch(self, start: Callable[[], object] | None = None) -> None:

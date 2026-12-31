@@ -65,6 +65,10 @@ on:
         description: Expected SHA-256 of the appcast in the draft
         type: string
         default: ''
+      a1_disable_features:
+        description: Temporary Engine 83 A1 diagnostic switch (empty, all, or comma-separated feature names)
+        type: string
+        default: ''
   # The nightly run. It gives what it needs; every other input is empty then.
   workflow_call:
     inputs:
@@ -88,7 +92,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}-${{ inputs.a1_disable_features }}-${{ inputs.reason }}
 
 jobs:
   select:
@@ -158,6 +162,7 @@ jobs:
           SCENARIOS: ${{ matrix.shard.scenarios }}
           RELEASE: ${{ inputs.release }}
           UPDATE_FROM: ${{ inputs.update_from }}
+          A1_DISABLE_CR159_FEATURES: ${{ inputs.a1_disable_features }}
         # exec: a request to stop goes to this process only, and the report should say which scenario was cut off.
         run: exec python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE" --runner "${{ needs.select.outputs.runner }}"
       - name: Withhold raw memory dumps

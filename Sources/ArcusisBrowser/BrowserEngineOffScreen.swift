@@ -6,6 +6,41 @@ import AppKit
 import ChromiumBridge
 import OSLog
 import QuartzCore
+import SwiftUI
+
+/// Hosting view for regular browser windows that skips display-cycle SwiftUI layout
+/// passes while the window is leaving the screen so `CATransaction.flush()` commits
+/// window removal without running an inactive-state AttributeGraph / AX rebuild.
+@MainActor
+final class BrowserWindowHostingView: NSHostingView<BrowserWindow?> {
+  var defersLayoutWhileOffScreen = false
+  private(set) var skippedLayoutCount = 0
+  private(set) var completedLayoutCount = 0
+  private(set) var lastLayoutAlpha: CGFloat?
+
+  override func layout() {
+    guard !defersLayoutWhileOffScreen else {
+      skippedLayoutCount += 1
+      return
+    }
+    lastLayoutAlpha = window?.alphaValue
+    super.layout()
+    completedLayoutCount += 1
+  }
+}
+
+extension NSWindow {
+  fileprivate func setOffScreenLayoutDeferred(_ deferred: Bool) {
+    guard let contentView else { return }
+    for case let hosting as BrowserWindowHostingView in contentView.subviews {
+      hosting.defersLayoutWhileOffScreen = deferred
+      if !deferred {
+        hosting.needsLayout = true
+        hosting.layoutSubtreeIfNeeded()
+      }
+    }
+  }
+}
 
 /// A closing window leaves the screen before its first page ends and returns for questions.
 struct ClosingOffScreen {
@@ -48,6 +83,7 @@ extension BrowserEngine {
     // Resigning key can synchronously notify every hosted view. Commit transparency
     // before orderOut enters those callbacks, even on a window with hundreds of tabs.
     CATransaction.flush()
+    window.setOffScreenLayoutDeferred(true)
     let beforeOrder = clock.systemUptime
     if liveTabs.isEmpty {
       window.orderOut(nil)
@@ -75,6 +111,7 @@ extension BrowserEngine {
     windowClose.notifyRemoval = nil
     offScreen.since = nil
     guard let window = hostWindow else { return }
+    window.setOffScreenLayoutDeferred(false)
     window.alphaValue = offScreen.opacity
     window.showForPage(givingKeyboard: givingKeyboard)
   }

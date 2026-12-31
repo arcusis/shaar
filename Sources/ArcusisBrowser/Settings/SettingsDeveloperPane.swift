@@ -338,6 +338,7 @@ private struct UnpackedExtensionRow: View {
   let openFolder: (URL) -> Void
   let remove: () -> Void
   @State private var confirmsRemoval = false
+  @State private var showsErrors = false
 
   private var pathSummary: String {
     if let folderURL {
@@ -365,6 +366,20 @@ private struct UnpackedExtensionRow: View {
       }
       Spacer(minLength: 8)
       HStack(spacing: 4) {
+        if !item.errors.isEmpty {
+          Button {
+            showsErrors.toggle()
+          } label: {
+            Label(
+              SettingsL10n.plural("%d Errors", count: item.errors.count),
+              systemImage: "exclamationmark.triangle.fill")
+          }
+          .foregroundStyle(.red)
+          .accessibilityIdentifier("settings.extensions.unpacked.errors.\(item.id)")
+          .popover(isPresented: $showsErrors, arrowEdge: .bottom) {
+            UnpackedExtensionErrorsPopover(name: item.name, errors: item.errors)
+          }
+        }
         if let folderURL {
           Button(action: reload) {
             Label(SettingsL10n.string("Reload"), systemImage: "arrow.clockwise")
@@ -404,5 +419,61 @@ private struct UnpackedExtensionRow: View {
     } message: {
       Text(SettingsL10n.string("Its data in this profile is deleted."))
     }
+  }
+}
+
+struct UnpackedExtensionErrorsPopover: View {
+  let name: String
+  let errors: [ManagedExtensionError]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Text(name).font(.headline).lineLimit(1)
+        Spacer(minLength: 8)
+        Text(SettingsL10n.plural("%d Errors", count: errors.count))
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      Divider()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 10) {
+          ForEach(errors) { entry in
+            VStack(alignment: .leading, spacing: 4) {
+              HStack(spacing: 6) {
+                Image(
+                  systemName: entry.severity == .error
+                    ? "exclamationmark.circle.fill" : "exclamationmark.triangle.fill"
+                )
+                .foregroundStyle(entry.severity == .error ? .red : .orange)
+                .accessibilityHidden(true)
+                Text(entry.type.label)
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(.secondary)
+                if entry.occurrences > 1 {
+                  Text(verbatim: "×\(entry.occurrences)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                }
+              }
+              Text(entry.message)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+              if !entry.source.isEmpty {
+                SettingsTechnicalText(entry.source)
+                  .font(.caption.monospaced())
+                  .foregroundStyle(.secondary)
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }
+      }
+      .scrollIndicators(.automatic)
+      .frame(maxHeight: 280)
+    }
+    .padding(14)
+    .frame(width: 380)
   }
 }

@@ -39,6 +39,7 @@ struct PageContextHit {
   let selection: String?
   let link: URL?
   let image: URL?
+  let isSubframe: Bool
   private let label: String?
 
   init?(value: [String: Any], page: URL) {
@@ -46,15 +47,17 @@ struct PageContextHit {
       value["editable"] as? Bool != true
     else { return nil }
     self.page = page
+    let isSubframe = value["subframe"] as? Bool == true
+    self.isSubframe = isSubframe
     func webURL(_ key: String) -> URL? {
       guard let text = value[key] as? String, text.utf8.count <= 8192,
         let url = URL(string: text, encodingInvalidCharacters: false), NavigationInput.isWebURL(url)
       else { return nil }
       return url
     }
-    link = webURL("link")
-    image = webURL("image")
-    label = (value["label"] as? String).map { String($0.prefix(512)) }
+    link = isSubframe ? nil : webURL("link")
+    image = isSubframe ? nil : webURL("image")
+    label = isSubframe ? nil : (value["label"] as? String).map { String($0.prefix(512)) }
     if let text = value["selection"] as? String, text.utf8.count <= 256 * 1024,
       !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     {
@@ -169,6 +172,14 @@ struct PageContextHit {
     let augmentNativeMenu = nativeCopyPageURL != nil
     var items = PageMenuItems(
       menu: menu, isCurrent: isCurrent, augmentNativeMenu: augmentNativeMenu)
+    if isSubframe {
+      #if !SHAAR_APPSTORE
+        if let selection, let readAloud {
+          items.add(ZermReadAloudService.serviceName) { readAloud(selection) }
+        }
+      #endif
+      return
+    }
     @MainActor func copy(_ text: String?) {
       guard let text else { return }
       pasteboard.clearContents()

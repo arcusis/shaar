@@ -118,7 +118,7 @@ class Chromium157PatchsetReproducibilityTests(unittest.TestCase):
         shared = {name: numbers for name, numbers in owners.items() if len(numbers) > 1}
         self.assertEqual(shared, {
             "chrome/browser/chrome_content_browser_client.cc": ["0086", "0205", "0212"],
-            "chrome/browser/devtools/devtools_ui_bindings.cc": ["0010", "0064"],
+            "chrome/browser/devtools/devtools_ui_bindings.cc": ["0010", "0064", "0236"],
             "chrome/browser/ui/autofill/chrome_autofill_client.cc": ["0066", "0212"],
             "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc":
                 ["0047", "0192", "0205"],

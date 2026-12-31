@@ -117,18 +117,18 @@ diff --git a/chrome/browser/devtools/devtools_window.cc b/chrome/browser/devtool
    if (inspected_web_contents) {
      inspected_web_contents->GetDelegate()->AddNewContents(
          source, std::move(new_contents), target_url, disposition,
-@@ -2062,6 +2093,11 @@ void DevToolsWindow::OpenInNewTab(
-           child_id, fixed_url)) {
-     fixed_url = GURL(url::kAboutBlankURL);
-   }
-+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
-+    shaar::windows_tabs::RouteDevToolsOpenURL(inspected_web_contents,
-+                                               profile_, fixed_url);
-+    return;
-+  }
-   content::OpenURLParams params =
-       content::OpenURLParams::CreateBrowserInitiated(
-           fixed_url, ui::mojom::WindowOpenDisposition::kNewForegroundTab,
+@@ -2068,6 +2099,11 @@ void DevToolsWindow::OpenInNewTab(
+ #if BUILDFLAG(IS_ANDROID)
+     NOTIMPLEMENTED();
+ #else
++    if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++      shaar::windows_tabs::RouteDevToolsOpenURL(inspected_web_contents,
++                                                profile_, fixed_url);
++      return;
++    }
+     // Either there is no inspected WebContents, or its delegate did not handle
+     // the request. Navigate through NavigateParams, which carries the
+     // attribution from `params`, rather than through AddSelectedTabWithURL(),
 --- a/chrome/browser/devtools/devtools_window_views.cc
 +++ b/chrome/browser/devtools/devtools_window_views.cc
 @@ -2,6 +2,7 @@
@@ -197,21 +197,18 @@ diff --git a/chrome/browser/devtools/devtools_window.cc b/chrome/browser/devtool
  
  #include <stddef.h>
  
-@@ -278,6 +279,13 @@ void DefaultBindingsDelegate::ActivateWindow() {
- void DefaultBindingsDelegate::OpenInNewTab(
-     const std::string& url,
-     const std::optional<std::string>& initiator_id) {
-+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
+@@ -300,11 +301,29 @@ void DefaultBindingsDelegate::OpenInNewTab(
+   // happens.
+   if (browser) {
+     browser->OpenURL(params, /*navigation_handle_callback=*/{});
++  } else if (base::CommandLine::ForCurrentProcess()->HasSwitch(
++                 "shaar-embedder")) {
 +    shaar::windows_tabs::RouteDevToolsOpenURL(
 +        web_contents_,
 +        Profile::FromBrowserContext(web_contents_->GetBrowserContext()),
 +        GURL(url));
-+    return;
-+  }
-   content::OpenURLParams params =
-       content::OpenURLParams::CreateBrowserInitiated(
-           GURL(url), ui::mojom::WindowOpenDisposition::kNewForegroundTab,
-@@ -305,6 +313,18 @@ void DefaultBindingsDelegate::OpenInNewTab(
+   }
+ }
  
  void DefaultBindingsDelegate::OpenSearchResultsInNewTab(
      const std::string& query) {
@@ -230,16 +227,6 @@ diff --git a/chrome/browser/devtools/devtools_window.cc b/chrome/browser/devtool
    BrowserWindowInterface* browser =
        GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(web_contents_);
    if (!browser) {
-@@ -1475,6 +1495,9 @@ void DevToolsUIBindings::OpenInNewTab(
-     gurl = GURL(url::kAboutBlankURL);
-   }
- 
-+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&
-+      shaar::windows_tabs::RouteDevToolsOpenURL(web_contents_, profile_, gurl))
-+    return;
-   delegate_->OpenInNewTab(gurl.spec(), initiator_id);
- }
- 
 --- a/chrome/browser/ui/webui/inspect/inspect_ui.cc
 +++ b/chrome/browser/ui/webui/inspect/inspect_ui.cc
 @@ -514,8 +514,8 @@

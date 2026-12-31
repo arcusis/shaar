@@ -99,14 +99,18 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
     NSString *identity = entry[@"id"];
     if (!ARCExtensionIDIsValid(identity) || ![entry[@"name"] isKindOfClass:NSString.class] ||
         ![entry[@"version"] isKindOfClass:NSString.class]) return nil;
-    [rows addObject:@{
+    NSMutableDictionary *row = [@{
       @"id": identity, @"name": entry[@"name"], @"version": entry[@"version"],
       @"description": [entry[@"description"] isKindOfClass:NSString.class] ? entry[@"description"] : @"",
       @"enabled": entry[@"enabled"] ?: @NO, @"mayDisable": entry[@"mayDisable"] ?: @NO,
       @"fromWebStore": [entry[@"fromWebStore"] isKindOfClass:NSNumber.class] ? entry[@"fromWebStore"] : @NO,
       @"permissions": [entry[@"permissions"] isKindOfClass:NSArray.class] ? entry[@"permissions"] : @[],
       @"hostPermissions": [entry[@"hostPermissions"] isKindOfClass:NSArray.class] ? entry[@"hostPermissions"] : @[]
-    }];
+    } mutableCopy];
+    if ([entry[@"errors"] isKindOfClass:NSArray.class]) {
+      row[@"errors"] = entry[@"errors"];
+    }
+    [rows addObject:row];
   }
   return rows;
 }

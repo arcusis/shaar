@@ -65,6 +65,38 @@ struct ExtensionManagementTests {
     #expect(rows.isEmpty)
   }
 
+  @Test func shaarListPreservesUnpackedExtensionErrorsAndIgnoresMalformedErrors() throws {
+    let extID = String(repeating: "e", count: 32)
+    let otherID = String(repeating: "f", count: 32)
+    let reply: [String: Any] = [
+      "schemaVersion": 1,
+      "extensions": [
+        [
+          "id": extID, "name": "Probe", "version": "1.0", "source": 4,
+          "errors": [
+            [
+              "type": "manifest", "severity": "warning",
+              "message": "Unrecognized permission", "source": "manifest.json",
+              "occurrences": 1,
+            ]
+          ],
+        ],
+        [
+          "id": otherID, "name": "Malformed", "version": "1.0", "source": 4,
+          "errors": "not-an-array",
+        ],
+      ],
+    ]
+    let data = try JSONSerialization.data(withJSONObject: reply)
+    let json = try #require(String(data: data, encoding: .utf8))
+    let rows = try #require(ARCVisibleShaarExtensionRows(json))
+    #expect(rows.count == 2)
+    let errors = try #require(rows[0]["errors"] as? [[String: Any]])
+    #expect(errors.count == 1)
+    #expect(errors[0]["message"] as? String == "Unrecognized permission")
+    #expect(rows[1]["errors"] == nil)
+  }
+
   @Test func shaarListRejectsBooleanSchemaVersion() throws {
     let reply: [String: Any] = [
       "schemaVersion": true,

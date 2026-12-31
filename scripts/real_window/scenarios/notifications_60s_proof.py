@@ -8,12 +8,9 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-import re
-import subprocess
 import time
 
-import toolchain
-
+from alert_delivery import CLICK_CHECKS, DURATION, alert_evidence
 from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import Evidence
@@ -68,48 +65,6 @@ def normal_banner_auto_dismisses(case: PromptCase) -> None:
     system_log(case, "normal-auto")
 
 
-HELPER = "com.arcusis.shaar.helper.aperitif.alerts"
-DURATION = "the persistent alert is still on screen after 60 seconds"
-CLICK_CHECKS = ("the site learns of the click", "the click brings the sending tab to the front",
-                "the tab has the keyboard once the banner is gone")
-
-
-def helper_rejected(lines: list[str], origin: str, signing: str) -> bool:
-    """Require one validation error, a failed request by that process and one subsequent app delivery."""
-    if signing != "adhoc":
-        return False
-    failures = [(index, match[1]) for index, line in enumerate(lines)
-                if "usernoted[" in line and f"Failed to find or validate client of identifier {HELPER} " in line
-                and (match := re.search(r"PID: (\d+);", line))]
-    if len(failures) != 1:
-        return False
-    start, pid = failures[0]
-    denied = [index for index, line in enumerate(lines)
-              if f"Shaar Helper (Aperitif Alerts)[{pid}:" in line and f"[{HELPER}]" in line
-              and "Requested authorization [ didGrant: 0 hasError: 1 " in line]
-    delivered = [index for index, line in enumerate(lines)
-                 if "usernoted[" in line and 'Added request <NotificationRecord app:"com.arcusis.browser"' in line
-                 and f"#{origin}#" in line]
-    return len(denied) == len(delivered) == 1 and start < denied[0] < delivered[0]
-
-
-def alert_evidence(case: PromptCase, sent: datetime, appeared: datetime) -> bool:
-    """Keep the request interval before waiting a minute. Missing evidence must never excuse a failure."""
-    try:
-        signing = toolchain.inspect_bundle(case.browser.app).get("signing", "unknown")
-        query = '(process == "usernoted" OR process BEGINSWITH "Shaar Helper") AND eventMessage CONTAINS "arcusis"'
-        query = f'({query}) OR (process BEGINSWITH "Shaar Helper" AND eventMessage CONTAINS "Requested authorization")'
-        log = subprocess.run(["log", "show", "--last", "1m", "--info", "--debug", "--style", "compact",
-                              "--predicate", query], capture_output=True, text=True, timeout=15, check=True)
-    except (OSError, subprocess.SubprocessError) as error:
-        case.save("alert-request.json", {"error": str(error)})
-        return False
-    lower, upper = (stamp.isoformat(" ", timespec="milliseconds") for stamp in (sent, appeared))
-    lines = [line for line in log.stdout.splitlines() if lower <= line[:23] <= upper]
-    case.save("alert-request.json", {"signing": signing, "start": lower, "end": upper, "lines": lines})
-    return helper_rejected(lines, case.site.origin, signing)
-
-
 def persistent_alert_stays_60s(case: PromptCase) -> None:
     """Sends a persistent alert (requireInteraction: true) and verifies it is still on screen after 60 seconds."""
     page = "alert-60s"
@@ -146,9 +101,12 @@ def persistent_alert_stays_60s(case: PromptCase) -> None:
     still_shown = banner(case, ALERT_TITLE)
     case.shoot("alert-after-60s")
     if not still_shown and rejected:
-        check_shown_once(case, page, "note-show", started)
+        count = check_shown_once(case, page, "note-show", started)
+        if count != 1:
+            case.check(DURATION, False, "The site did not receive exactly one delivery event")
+            return
         for name in (DURATION, *CLICK_CHECKS):
-            case.not_tested(name, "macOS rejected the ad hoc helper. Shaar delivered a temporary banner instead.")
+            case.not_tested(name, {**rejected, "shown": count})
         return
     case.check(
         DURATION,

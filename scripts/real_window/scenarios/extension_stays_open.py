@@ -172,8 +172,8 @@ def load_unpacked_extensions(steps: Steps, extensions: list[tuple[Path, str]]) -
     browser = steps.browser
     open_settings(browser, "extensions")
     bring_settings_front(browser)
-    enable_developer_mode(browser)
     try:
+        enable_developer_mode(browser)
         load_unpacked_folders(steps, [folder for folder, _ in extensions])
     except BrowserError as error:
         if str(error) != "Add Extensions menu button not found":

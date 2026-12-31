@@ -633,6 +633,16 @@ class LatePromptTests(unittest.TestCase):
 
 
 class ScenarioHelperTests(unittest.TestCase):
+    def test_missing_add_menu_is_reported_before_extension_loading(self):
+        from scenarios import extension_stays_open as extensions
+
+        steps = mock.Mock()
+        with patch.multiple(extensions, open_settings=mock.Mock(), bring_settings_front=mock.Mock(),
+                            close_settings=mock.Mock(), enable_developer_mode=mock.Mock(
+                                side_effect=extensions.BrowserError("Add Extensions menu button not found"))):
+            self.assertEqual(extensions.load_unpacked_extensions(steps, []), {})
+        steps.check.assert_called_once_with("Settings offers Add Extensions", False)
+
     def test_localhost_popup_waits_for_an_element_from_the_agent_page(self):
         from scenarios import agent_reopen_and_popup as popup
 

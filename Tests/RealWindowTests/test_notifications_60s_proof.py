@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/real_window"))
+from alert_delivery import helper_rejected
 from scenarios import notifications_60s_proof as proof
 
 
@@ -25,15 +26,15 @@ class AlertTimingTests(unittest.TestCase):
             'ident:"ID" req:"r|Profile 4|n#http://127.0.0.1:1234#ABC">',
         ]
         origin = "http://127.0.0.1:1234"
-        self.assertTrue(proof.helper_rejected(lines, origin, "adhoc"))
+        self.assertTrue(helper_rejected(lines, origin, "adhoc"))
         for missing in range(len(lines)):
-            self.assertFalse(proof.helper_rejected(lines[:missing] + lines[missing + 1:], origin, "adhoc"))
+            self.assertFalse(helper_rejected(lines[:missing] + lines[missing + 1:], origin, "adhoc"))
         for signature in ("unknown", "Developer ID Application"):
-            self.assertFalse(proof.helper_rejected(lines, origin, signature))
-        self.assertFalse(proof.helper_rejected(lines, origin + "5", "adhoc"))
+            self.assertFalse(helper_rejected(lines, origin, signature))
+        self.assertFalse(helper_rejected(lines, origin + "5", "adhoc"))
         for old, new in (("42:", "43:"), ("hasError: 1", "hasError: 0"), ("aperitif", "other")):
-            self.assertFalse(proof.helper_rejected([lines[0], lines[1].replace(old, new), lines[2]], origin, "adhoc"))
-        self.assertFalse(proof.helper_rejected(lines + [lines[-1]], origin, "adhoc"))
+            self.assertFalse(helper_rejected([lines[0], lines[1].replace(old, new), lines[2]], origin, "adhoc"))
+        self.assertFalse(helper_rejected(lines + [lines[-1]], origin, "adhoc"))
 
     def test_short_banner_during_tab_switch_fails_persistence_only(self):
         case = Mock()

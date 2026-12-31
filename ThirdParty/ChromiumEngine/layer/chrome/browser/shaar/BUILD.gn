@@ -128,6 +128,8 @@ source_set("engine") {
     "devtools/shaar_agent_bridge.h",
     "devtools/shaar_devtools_panel.cc",
     "devtools/shaar_devtools_panel.h",
+    "devtools/shaar_devtools_folder_permission.h",
+    "devtools/shaar_devtools_folder_permission.mm",
     "devtools/shaar_devtools_viewports.cc",
     "devtools/shaar_devtools_viewports.h",
     "devtools/shaar_devtools_lifecycle_adapter.cc",
@@ -429,7 +431,12 @@ test("shaar_find_unittests") {
 # END find
 # BEGIN devtools
 test("shaar_devtools_unittests") {
-  sources = [ "devtools/shaar_devtools_unittest.cc" ]
+  sources = [
+    "devtools/shaar_devtools_folder_permission_unittest.mm",
+    "devtools/shaar_devtools_unittest.cc",
+  ]
+  cflags_objcc = [ "-fobjc-arc" ]
+  frameworks = [ "AppKit.framework" ]
   deps = [ ":engine", "//content/test:test_support", "//testing/gtest" ]
 }
 # END devtools

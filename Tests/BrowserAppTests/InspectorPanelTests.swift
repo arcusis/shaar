@@ -150,6 +150,130 @@ import Testing
     #expect(context.exception == nil)
   }
 
+  @Test func highlightOverlayViewBoxUsesOverlayDrawingBox() throws {
+    let context = try #require(JSContext())
+    let harness = #"""
+      (source, overlayWidth, overlayHeight, docClientWidth, docClientHeight, targetRect) => {
+        const attrs = new WeakMap();
+        const makeNode = (tag, rect) => {
+          const children = [];
+          const node = {
+            localName: tag,
+            namespaceURI: 'http://www.w3.org/2000/svg',
+            dataset: {},
+            style: {},
+            classList: [],
+            offsetWidth: 120,
+            clientWidth: rect?.width ?? 0,
+            clientHeight: rect?.height ?? 0,
+            isConnected: true,
+            parentElement: null,
+            children,
+            get childElementCount() { return children.length; },
+            append(...items) { children.push(...items); },
+            replaceChildren(...items) { children.length = 0; children.push(...items); },
+            remove() {},
+            setAttribute(k, v) {
+              let map = attrs.get(node);
+              if (!map) { map = new Map(); attrs.set(node, map); }
+              map.set(k, String(v));
+            },
+            getAttribute(k) { return attrs.get(node)?.get(k) ?? null; },
+            attachShadow() { return makeNode('shadow'); },
+            addEventListener() {},
+            removeEventListener() {},
+            getContext() {
+              return { clearRect() {}, fillRect() {}, getImageData() { return { data: [255, 255, 255, 255] }; } };
+            },
+            getBoundingClientRect() { return rect ?? { left: 10, top: 20, width: 120, height: 40 }; },
+          };
+          return node;
+        };
+        const svgs = [];
+        let badge = null;
+        const docEl = makeNode('html');
+        docEl.clientWidth = docClientWidth;
+        docEl.clientHeight = docClientHeight;
+        const doc = {
+          documentElement: docEl,
+          createElement(tag) {
+            const node = makeNode(tag);
+            if (tag === 'div') badge = node;
+            return node;
+          },
+          createElementNS(_ns, tag) {
+            const node = makeNode(tag, tag === 'svg' ? { left: 0, top: 0, width: overlayWidth, height: overlayHeight } : null);
+            if (tag === 'svg') svgs.push(node);
+            return node;
+          },
+          elementFromPoint() { return docEl; },
+        };
+        const computed = {
+          borderTopWidth: '0px', borderRightWidth: '0px', borderBottomWidth: '0px', borderLeftWidth: '0px',
+          paddingTop: '0px', paddingRight: '0px', paddingBottom: '0px', paddingLeft: '0px',
+          marginTop: '0px', marginRight: '0px', marginBottom: '0px', marginLeft: '0px',
+          backgroundColor: 'rgb(255, 255, 255)', colorScheme: 'light',
+        };
+        const win = {
+          document: doc,
+          frames: [],
+          innerWidth: 1100,
+          innerHeight: 850,
+          addEventListener() {},
+          removeEventListener() {},
+          getComputedStyle() { return computed; },
+        };
+        doc.defaultView = win;
+        docEl.ownerDocument = doc;
+        globalThis.window = win;
+        globalThis.document = doc;
+        globalThis.innerWidth = win.innerWidth;
+        globalThis.innerHeight = win.innerHeight;
+        globalThis.getComputedStyle = win.getComputedStyle;
+        globalThis.CSS = { escape: (s) => String(s) };
+        globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+        eval(source);
+        const target = makeNode('div', targetRect ?? { left: 10, top: 20, width: 120, height: 40 });
+        target.ownerDocument = doc;
+        globalThis.__shaarInspectorV2.select(target);
+        const result = {
+          svg: svgs[0]?.getAttribute('viewBox') ?? '',
+          emphasis: svgs[1]?.getAttribute('viewBox') ?? '',
+          badgeTop: badge?.style?.top ?? '',
+        };
+        globalThis.__shaarInspectorV2.stop();
+        return result;
+      }
+      """#
+    let run = try #require(context.evaluateScript(harness))
+
+    // Standards mode with visible 15px scrollbars
+    let withScrollbar = try #require(
+      run.call(withArguments: [InspectorPageScript.install, 1085, 835, 1085, 835])?.toDictionary())
+    #expect(context.exception == nil)
+    #expect(withScrollbar["svg"] as? String == "0 0 1085 835")
+    #expect(withScrollbar["emphasis"] as? String == "0 0 1085 835")
+
+    // Quirks mode (no doctype) on a tall 5000px page: documentElement.clientHeight is full page
+    // height, while the fixed SVG overlay is sized to the visible drawing area (1085 x 835).
+    let quirksLongPage = try #require(
+      run.call(withArguments: [
+        InspectorPageScript.install, 1085, 835, 1085, 5000,
+        ["left": 10, "top": 10, "width": 120, "height": 900],
+      ])?.toDictionary())
+    #expect(context.exception == nil)
+    #expect(quirksLongPage["svg"] as? String == "0 0 1085 835")
+    #expect(quirksLongPage["emphasis"] as? String == "0 0 1085 835")
+    #expect(quirksLongPage["badgeTop"] as? String == "807px")
+
+    // Fallback to innerWidth/innerHeight when overlay has not laid out yet (0 x 0)
+    let zeroOverlay = try #require(
+      run.call(withArguments: [InspectorPageScript.install, 0, 0, 0, 0])?.toDictionary())
+    #expect(context.exception == nil)
+    #expect(zeroOverlay["svg"] as? String == "0 0 1100 850")
+    #expect(zeroOverlay["emphasis"] as? String == "0 0 1100 850")
+  }
+
   @Test func selectionValidationAndNavigationRetireNativeState() async throws {
     let model = InspectorModel(target: target, engine: nil)
     #expect(!model.isOpen)

@@ -131,7 +131,7 @@ let package = Package(
         "ArcusisBrowser", "BrowserCore", "BrowserTestSupport", "ChromiumBridge",
         "ChromiumBridgeVerification", "InspectorScripts", "ShaarEngineABI", "ShaarEngineC",
       ] + agentControlTestProducts,
-      resources: [.copy("Snapshots/InspectorAI")],
+      resources: [.copy("Snapshots/InspectorAI"), .copy("Fixtures/zerm-link-v1-samples.json")],
       swiftSettings: distributionSwiftSettings),
     .testTarget(
       name: "ShaarVerificationTests",

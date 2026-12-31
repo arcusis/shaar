@@ -63,10 +63,9 @@
       self.connections = connections
       let source = DispatchSource.makeReadSource(fileDescriptor: listener, queue: acceptQueue)
       self.acceptSource = source
-      let acceptState = self.acceptState
       let acceptQueue = self.acceptQueue
-      let overflowInFlight = self.overflowInFlight
-      source.setEventHandler { [connections] in
+      source.setEventHandler { [weak self, connections] in
+        guard let self else { return }
         while true {
           let client = accept(listener, nil, nil)
           if client < 0 {
@@ -74,7 +73,7 @@
             if err == EINTR { continue }
             if err == EAGAIN || err == EWOULDBLOCK { return }
             // Serialized exclusively on acceptQueue so stop() cannot race suspend()/resume().
-            let shouldSuspend = acceptState.withLock { state -> Bool in
+            let shouldSuspend = self.acceptState.withLock { state -> Bool in
               guard !state.stopped, !state.suspended else { return false }
               state.suspended = true
               return true
@@ -84,7 +83,7 @@
               acceptQueue.asyncAfter(
                 deadline: .now() + .milliseconds(Self.acceptBackoffMilliseconds)
               ) {
-                let shouldResume = acceptState.withLock { state -> Bool in
+                let shouldResume = self.acceptState.withLock { state -> Bool in
                   guard !state.stopped, state.suspended else { return false }
                   state.suspended = false
                   return true
@@ -102,7 +101,7 @@
           case .stopped:
             close(client)
           case .busy:
-            let admitted = overflowInFlight.withLock { count -> Bool in
+            let admitted = self.overflowInFlight.withLock { count -> Bool in
               guard count < Self.maxOverflowVerifications else { return false }
               count += 1
               return true
@@ -114,7 +113,7 @@
             Task.detached(priority: .userInitiated) {
               defer {
                 close(client)
-                overflowInFlight.withLock { $0 -= 1 }
+                self.overflowInFlight.withLock { $0 -= 1 }
               }
               let verification = await verifier.verify(fileDescriptor: client)
               guard verification.isAllowed else { return }
@@ -351,7 +350,8 @@
       case eof
     }
 
-    private let queue = DispatchQueue(label: "com.arcusis.browser.zerm-link.io", qos: .userInitiated)
+    private let queue = DispatchQueue(
+      label: "com.arcusis.browser.zerm-link.io", qos: .userInitiated)
     private let fd: Int32
     private let maxLineBytes: Int
     private let partialReadTimeout: Duration
@@ -396,13 +396,15 @@
 
     private func extractLineFromBuffer() -> ReadOutcome? {
       if let newlineIndex = buffered.firstIndex(of: UInt8(ascii: "\n")) {
-        let frameLength = newlineIndex + 1
+        let lineLength = buffered.distance(from: buffered.startIndex, to: newlineIndex)
+        let frameLength = lineLength + 1
         guard frameLength <= maxLineBytes else {
           buffered.removeAll(keepingCapacity: false)
           return .frameTooLarge
         }
-        let line = Data(buffered.prefix(newlineIndex))
+        let line = Data(buffered[buffered.startIndex..<newlineIndex])
         buffered.removeFirst(frameLength)
+        if buffered.isEmpty { buffered = Data() }
         return .line(line)
       }
       if buffered.count >= maxLineBytes {
@@ -436,21 +438,23 @@
       return true
     }
 
-    private enum WaitStatus { case ready, timedOut, closed }
+    private enum WaitStatus: Sendable { case ready, timedOut, closed }
 
     private func waitForEvent(isWrite: Bool, deadline: ContinuousClock.Instant?) async -> WaitStatus
     {
-      await withCheckedContinuation { continuation in
+      await withCheckedContinuation { (continuation: CheckedContinuation<WaitStatus, Never>) in
         queue.async { [fd, queue] in
           let winner = Mutex<WaitStatus?>(nil)
           let source: any DispatchSourceProtocol =
             isWrite
-            ? DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
-            : DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+            ? (DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
+              as any DispatchSourceProtocol)
+            : (DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+              as any DispatchSourceProtocol)
           let timer: (any DispatchSourceTimer)? =
             deadline != nil ? DispatchSource.makeTimerSource(queue: queue) : nil
 
-          let finish: @Sendable (WaitStatus) -> Void = { status in
+          let finish: (WaitStatus) -> Void = { status in
             let shouldCancel = winner.withLock { current -> Bool in
               guard current == nil else { return false }
               current = status
@@ -470,9 +474,9 @@
           source.activate()
 
           if let deadline, let timer {
-            let remaining = max(.zero, deadline - .now)
+            let remaining = max(Duration.zero, ContinuousClock.Instant.now.duration(to: deadline))
             let ns = Self.nanoseconds(for: remaining)
-            timer.schedule(deadline: .now() + .nanoseconds(ns))
+            timer.schedule(deadline: DispatchTime.now() + .nanoseconds(ns))
             timer.setEventHandler { finish(.timedOut) }
             timer.activate()
           }

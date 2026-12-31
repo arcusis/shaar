@@ -25,8 +25,11 @@
       var selfCode: SecCode?
       #expect(SecCodeCopySelf([], &selfCode) == errSecSuccess)
       let code = try #require(selfCode)
+      var selfStaticCode: SecStaticCode?
+      #expect(SecCodeCopyStaticCode(code, [], &selfStaticCode) == errSecSuccess)
+      let staticCode = try #require(selfStaticCode)
       var req: SecRequirement?
-      #expect(SecCodeCopyDesignatedRequirement(code, [], &req) == errSecSuccess)
+      #expect(SecCodeCopyDesignatedRequirement(staticCode, [], &req) == errSecSuccess)
       let requirement = try #require(req)
       var reqString: CFString?
       #expect(SecRequirementCopyString(requirement, [], &reqString) == errSecSuccess)
@@ -77,14 +80,17 @@
 
     @Test func rejectsWrongBundleIdentifierWithMatchingAuthority() async throws {
       let selfRequirement = try selfDesignatedRequirement()
-      let replaced = selfRequirement.replacingOccurrences(
-        of: #"identifier "[^"]+""#,
-        with: #"identifier "com.arcusis.other-app""#,
-        options: .regularExpression)
-      #expect(replaced != selfRequirement)
+      let wrongIDRequirement =
+        selfRequirement.contains("identifier ")
+        ? selfRequirement.replacingOccurrences(
+          of: #"identifier "[^"]+""#,
+          with: #"identifier "com.arcusis.other-app""#,
+          options: .regularExpression)
+        : #"(\#(selfRequirement)) and identifier "com.arcusis.other-app""#
+      #expect(wrongIDRequirement != selfRequirement)
 
       try await withUnixSocketPair { serverFD, _ in
-        let verifier = ZermPeerVerifier(debugRequirement: replaced)
+        let verifier = ZermPeerVerifier(debugRequirement: wrongIDRequirement)
         let result = await verifier.verify(fileDescriptor: serverFD)
         guard case .denied(.invalidSignature(let status)) = result else {
           Issue.record("Expected invalidSignature for wrong identifier, got \(result)")
@@ -122,8 +128,8 @@
     }
 
     @Test func rejectsAdHocSignedPeerWithRightIdentifier() async throws {
-      let tempDir = FileManager.default.temporaryDirectory.appending(
-        path: "zerm-adhoc-\(UUID().uuidString)", directoryHint: .isDirectory)
+      let tempDir = URL(
+        filePath: "/tmp/za-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
       try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
       defer { try? FileManager.default.removeItem(at: tempDir) }
 
@@ -271,11 +277,11 @@
       // Negative probe: both debug initializers must be rejected in Release.
       let probeURL = tempDir.appending(path: "probe.swift")
       try """
-        func probeReleaseBypass() {
-          _ = ZermPeerVerifier(debugRequirement: "always")
-          _ = ZermPeerVerifier(debugCheck: { _ in .allowed })
-        }
-        """.write(to: probeURL, atomically: true, encoding: .utf8)
+      func probeReleaseBypass() {
+        _ = ZermPeerVerifier(debugRequirement: "always")
+        _ = ZermPeerVerifier(debugCheck: { _ in .allowed })
+      }
+      """.write(to: probeURL, atomically: true, encoding: .utf8)
 
       let (probeStatus, probeStderr) = try runTypecheck([sourceFile.path, probeURL.path])
       #expect(probeStatus != 0)

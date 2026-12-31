@@ -157,10 +157,12 @@
       guard !events.runtime.isQuitting, !events.router.isQuitting else { return nil }
       guard NSApp?.isActive == true else { return nil }
       guard let frontWindow = NSApp?.keyWindow ?? NSApp?.mainWindow else { return nil }
-      guard let context = contexts.values.first(where: {
-        $0.window === frontWindow && !$0.engine.hasLeftScreen && !$0.engine.isClosed
-          && !$0.store.isPrivate
-      }) else { return nil }
+      guard
+        let context = contexts.values.first(where: {
+          $0.window === frontWindow && !$0.engine.hasLeftScreen && !$0.engine.isClosed
+            && !$0.store.isPrivate
+        })
+      else { return nil }
       guard let page = context.store.session.selectedPage,
         let sanitizedURL = ZermLinkURLPolicy.sanitizedPageURL(page.tab.url)
       else { return nil }
@@ -177,7 +179,7 @@
       let selectedSpaceID =
         openRegular.first(where: { $0.window.isKeyWindow })?.store.session.selectedSpaceID
         ?? openRegular.first(where: { $0.id == workspace.workspace.focusedWindowID })?
-          .store.session.selectedSpaceID
+        .store.session.selectedSpaceID
         ?? openRegular.first?.store.session.selectedSpaceID
       return catalog.spaces.compactMap { space in
         guard let profileName = profiles[space.profileID] else { return nil }

@@ -391,8 +391,10 @@
           let expectedRes = try #require(expectedObj["result"] as? [String: Any])
           #expect(expectedRes["tab_id"] as? String != nil)
         case "error_invalid_json":
-          #expect((try? decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))) == nil)
-          let header = try decoder.decode(ZermLinkRequestHeader.self, from: Data(sample.request.utf8))
+          #expect(
+            (try? decoder.decode(ZermLinkRequest.self, from: Data(sample.request.utf8))) == nil)
+          let header = try decoder.decode(
+            ZermLinkRequestHeader.self, from: Data(sample.request.utf8))
           let resp = ZermLinkResponse.failure(
             id: header.id, code: .invalidJSON, message: "Malformed JSON request.")
           #expect(try canonicalObject(try encoder.encode(resp)) == expectedObj)
@@ -461,6 +463,40 @@
       let deniedClient = try #require(ZermTestClient.connect(to: socketPath2))
       defer { deniedClient.closeSocket() }
       #expect(deniedClient.readAllUntilEOF().isEmpty)
+    }
+
+    @Test func twentySequentialRequestsOverReusedConnectionNeverTrapOnBufferStartIndex() throws {
+      let (dir, socketPath) = try makeTempSocketPath()
+      defer { try? FileManager.default.removeItem(at: dir) }
+
+      let server = try #require(
+        ZermLinkServer(
+          path: socketPath,
+          verifier: ZermPeerVerifier(debugCheck: { _ in .allowed })
+        ) { req in .success(id: req.id, result: .currentPage(nil)) })
+      defer { server.stop() }
+
+      let client = try #require(ZermTestClient.connect(to: socketPath))
+      defer { client.closeSocket() }
+
+      // First 15 sequential one-at-a-time requests on the same persistent connection.
+      for i in 1...15 {
+        #expect(client.writeRaw(#"{"version":1,"id":\#(i),"op":"current_page"}"# + "\n"))
+        let reply = try #require(client.readLine())
+        #expect(reply.contains(#""id":\#(i)"#))
+        #expect(reply.contains(#""ok":true"#))
+      }
+
+      // Next 5 requests coalesced in a single write so buffered.startIndex advances with a non-empty tail.
+      let batch =
+        (16...20).map { #"{"version":1,"id":\#($0),"op":"current_page"}"# }
+        .joined(separator: "\n") + "\n"
+      #expect(client.writeRaw(batch))
+      for i in 16...20 {
+        let reply = try #require(client.readLine())
+        #expect(reply.contains(#""id":\#(i)"#))
+        #expect(reply.contains(#""ok":true"#))
+      }
     }
 
     @Test func idleConnectionSurvivesPastPartialReadTimeout() async throws {

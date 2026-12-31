@@ -617,12 +617,13 @@ extension BrowserLibraryTests {
     let largeTree = try BookmarkTree(profileID: UUID(), payload: payload)
     #expect(largeTree.items.count == 50_552)
 
+    let currentItem = try #require(largeTree.items.first { $0.id == targetID })
     var visits = 0
-    let path = BookmarkEditor.parentFolderPath(in: largeTree, for: targetID) {
+    let path = BookmarkEditor.parentFolderPath(in: largeTree, for: currentItem) {
       visits += 1
     }
     #expect(path == "Bookmarks bar / Folder 38 / Sub 38-5")
-    #expect(visits <= 2 * largeTree.items.count)
+    #expect(visits <= largeTree.items.count)
     #expect(BookmarkEditor.parentFolderPath(in: largeTree, for: nil) == nil)
   }
 }

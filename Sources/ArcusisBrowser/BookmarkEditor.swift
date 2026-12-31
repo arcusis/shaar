@@ -70,15 +70,10 @@ struct BookmarkEditor: View {
 
   static func parentFolderPath(
     in tree: BookmarkTree,
-    for itemID: UUID?,
+    for item: BrowserBookmark?,
     onVisit: (() -> Void)? = nil
   ) -> String? {
-    guard let itemID else { return nil }
-    let targetParentID = tree.items.first { entry in
-      onVisit?()
-      return entry.id == itemID
-    }?.parentID
-    guard let targetParentID else { return nil }
+    guard let targetParentID = item?.parentID else { return nil }
     return tree.items.first { entry in
       onVisit?()
       return entry.id == targetParentID
@@ -123,10 +118,9 @@ struct BookmarkEditor: View {
             }
           }
         } else {
-          let targetParentID = currentItem?.parentID
           LabeledContent {
             Text(
-              targetParentID.flatMap { id in tree.items.first { $0.id == id }?.path }
+              Self.parentFolderPath(in: tree, for: currentItem)
                 ?? PanelsL10n.string("Unavailable")
             ).environment(\.layoutDirection, .leftToRight)
           } label: {

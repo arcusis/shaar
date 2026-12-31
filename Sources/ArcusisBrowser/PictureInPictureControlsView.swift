@@ -174,20 +174,6 @@ final class PictureInPictureControlsView: NSView {
     updateTimeline()
   }
 
-  override var needsPanelToBecomeKey: Bool { true }
-  override var acceptsFirstResponder: Bool { true }
-
-  override func keyDown(with event: NSEvent) {
-    if event.keyCode == 49 && !presentation.isTucked {
-      onControl?(.playPause)
-    } else if event.keyCode == 48 {
-      setControlsShown(true)
-      window?.selectNextKeyView(self)
-    } else {
-      super.keyDown(with: event)
-    }
-  }
-
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   override func mouseDown(with event: NSEvent) {
@@ -195,7 +181,6 @@ final class PictureInPictureControlsView: NSView {
       onControl?(.restore)
       return
     }
-    window?.makeFirstResponder(self)
     gestureStart = screenLocation(of: event)
     onGesture?(.began(edges(of: event)))
   }
@@ -342,8 +327,8 @@ final class PictureInPictureControlsView: NSView {
   private static func symbol(for control: Control) -> (String, String) {
     switch control {
     case .backToTab: ("pip.exit", PanelsL10n.string("Back to Tab"))
-    case .previous: ("backward.end.fill", PanelsL10n.string("Previous track"))
-    case .next: ("forward.end.fill", PanelsL10n.string("Next track"))
+    case .previous: ("backward.end.fill", InspectorToolsL10n.string("Previous"))
+    case .next: ("forward.end.fill", InspectorToolsL10n.string("Next"))
     case .enlarge: ("arrow.up.left.and.arrow.down.right", PanelsL10n.string("Enlarge"))
     case .microphone: ("mic.fill", PanelsL10n.string("Microphone"))
     case .camera: ("video.fill", PanelsL10n.string("Camera"))
@@ -429,7 +414,7 @@ private final class VideoBarBackdrop: NSView {
 
 /// A borderless symbol button over an optional rounded fill.
 private final class ControlButton: NSButton {
-  override var acceptsFirstResponder: Bool { true }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   private let fill: NSColor?
   private let cornerRadius: CGFloat
 

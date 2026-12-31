@@ -79,9 +79,6 @@ final class PictureInPictureBarTests: XCTestCase {
     controls.attach(to: window, tabID: tab, video: video)
     defer { controls.detach() }
     XCTAssertTrue(commands.isEmpty)
-    XCTAssertTrue(controls.panel?.canBecomeKey == true)
-    XCTAssertTrue(controls.view.needsPanelToBecomeKey)
-    XCTAssertTrue(controls.view.button(.playPause)?.acceptsFirstResponder == true)
     XCTAssertFalse(controls.view.timeline.isCounting)
     let entered = try XCTUnwrap(
       NSEvent.enterExitEvent(
@@ -113,6 +110,71 @@ final class PictureInPictureBarTests: XCTestCase {
       ])
   }
 
+  func testInteractingWithVideoLeavesTextInputAlone() throws {
+    let frame = CGRect(x: 0, y: 0, width: 420, height: 240)
+    let editor = NSWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: frame, styleMask: [], backing: .buffered, defer: false)
+    for item in [editor, window] {
+      item.isReleasedWhenClosed = false
+      item.alphaValue = 0
+    }
+    defer {
+      window.close()
+      editor.close()
+    }
+    let field = NSTextField(frame: frame)
+    editor.contentView = field
+    XCTAssertTrue(editor.makeFirstResponder(field))
+    let responder = try XCTUnwrap(editor.firstResponder)
+    let controls = PictureInPictureControls()
+    var video = PictureInPictureVideo(isPlaying: true, isLive: false)
+    video.clock = PictureInPictureClock(["position": 2, "duration": 10, "ageMs": 0, "rate": 0])
+    var commands: [PictureInPictureControls.Command] = []
+    controls.onCommand = { _, command in commands.append(command) }
+    controls.attach(to: window, tabID: UUID(), video: video)
+    defer { controls.detach() }
+    let panel = try XCTUnwrap(controls.panel)
+    controls.view.setControlsShown(true, animated: false)
+    controls.view.layoutSubtreeIfNeeded()
+    let pause = try XCTUnwrap(controls.view.button(.playPause))
+    let slider = controls.view.timeline.slider
+    XCTAssertFalse(panel.canBecomeKey)
+    XCTAssertFalse(controls.view.needsPanelToBecomeKey)
+    func checkFocus() {
+      XCTAssertTrue(editor.firstResponder === responder)
+      XCTAssertFalse(panel.isKeyWindow)
+    }
+    XCTAssertTrue(pause.acceptsFirstMouse(for: nil))
+    pause.performClick(nil)
+    checkFocus()
+    XCTAssertTrue(slider.acceptsFirstMouse(for: nil))
+    slider.doubleValue = 5
+    XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
+    checkFocus()
+    for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+      let event = try XCTUnwrap(
+        NSEvent.mouseEvent(
+          with: type, location: CGPoint(x: 210, y: 120), modifierFlags: [], timestamp: 0,
+          windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+      if type == .leftMouseDown {
+        controls.view.mouseDown(with: event)
+      } else {
+        controls.view.mouseUp(with: event)
+      }
+    }
+    checkFocus()
+    XCTAssertEqual(commands, [.pause, .seek(5)])
+    _ = pause.accessibilityPerformPress()
+    _ = slider.accessibilityPerformIncrement()
+    XCTAssertGreaterThan(slider.doubleValue, 5)
+    _ = slider.accessibilityPerformDecrement()
+    XCTAssertEqual(slider.doubleValue, 5, accuracy: 0.001)
+    checkFocus()
+    XCTAssertEqual(commands.count, 5)
+    XCTAssertFalse(panel.isKeyWindow)
+  }
+
   func testEnlargeStaysOnScreenAndRestores() {
     let frame = CGRect(x: -380, y: 45, width: 320, height: 180)
     let screen = CGRect(x: -1200, y: 40, width: 1200, height: 740)
@@ -130,6 +192,13 @@ final class PictureInPictureBarTests: XCTestCase {
     XCTAssertEqual(window.frame.width / window.frame.height, 16.0 / 9, accuracy: 0.01)
     controls.view.button(.enlarge)?.performClick(nil)
     XCTAssertEqual(window.frame, original)
+    controls.view.button(.enlarge)?.performClick(nil)
+    window.setFrameOrigin(CGPoint(x: -1050, y: 250))
+    let moved = window.frame
+    controls.view.button(.enlarge)?.performClick(nil)
+    XCTAssertEqual(window.frame.size, original.size)
+    XCTAssertEqual(window.frame.midX, moved.midX, accuracy: 1)
+    XCTAssertEqual(window.frame.midY, moved.midY, accuracy: 1)
   }
 }
 

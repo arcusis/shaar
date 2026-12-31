@@ -99,6 +99,33 @@ def tracks(case: Case) -> None:
 
 
 @with_new_profile
+def keep_typing(case: Case) -> None:
+    frame = start(case, "editor")
+    with case.desktop.other_app("side") as other:
+        def field() -> dict | None:
+            return case.desktop.find(other.pid, identifier="other-app-field")
+
+        editor = wait_until(field, 6)
+        if not editor:
+            raise BrowserError("The other app has no text field")
+        case.desktop.click(*center(editor["frame"]))
+        case.check("the editor starts in front", case.desktop.session()["frontmostPID"] == other.pid)
+        case.desktop.move(*center(frame))
+        action(case, "editor", "play-pause", "pause")
+        text = "still typing"
+        case.desktop.type("still")
+        case.desktop.key("space")
+        case.desktop.type("typing")
+        received = wait_until(lambda: (field() or {}).get("value") == text, 5)
+        case.look("typed-after-pause", other.pid)
+        case.check("the editor keeps every character including the space",
+                   received and case.desktop.session()["frontmostPID"] == other.pid, field())
+        state = case.site.state("editor") or {}
+        case.check("the space does not resume the floating video",
+                   state.get("pictureInPicture") and state["video"]["paused"], state.get("video"))
+
+
+@with_new_profile
 def call(case: Case) -> None:
     start(case, "call")
     action(case, "call", "microphone", "togglemicrophone")
@@ -111,4 +138,8 @@ def call(case: Case) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    run_cases(browser, evidence, {"Floating player": tracks, "Floating call": call})
+    run_cases(browser, evidence, {
+        "Floating player": tracks,
+        "Floating call": call,
+        "Keep typing after pause": keep_typing,
+    })

@@ -5,10 +5,10 @@
 import AppKit
 import BrowserCore
 
-/// The slider tracks locally. Only a completed drag or keyboard action seeks the video.
+/// The slider tracks locally. Only a completed drag or accessibility action seeks the video.
 @MainActor
 final class PictureInPictureTimeline: NSView {
-  let slider = NSSlider()
+  let slider: NSSlider = VideoSlider()
   private let elapsed = NSTextField(labelWithString: "")
   private let total = NSTextField(labelWithString: "")
   private var clock: PictureInPictureClock?
@@ -100,6 +100,10 @@ final class PictureInPictureTimeline: NSView {
     }
     return String(format: "%d:%02d", value / 60, value % 60)
   }
+}
+
+private final class VideoSlider: NSSlider {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// Use the native thumb and tracking behavior with a high-contrast played range.

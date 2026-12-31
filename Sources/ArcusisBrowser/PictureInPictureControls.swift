@@ -6,11 +6,6 @@ import AppKit
 import ChromiumBridge
 import OSLog
 
-/// A borderless panel can accept keyboard input after a click without activating the app.
-private final class VideoControlsPanel: NSPanel {
-  override var canBecomeKey: Bool { true }
-}
-
 /// Chromium owns video playback. A transparent child panel hosts the controls.
 @MainActor
 final class PictureInPictureControls {
@@ -42,7 +37,7 @@ final class PictureInPictureControls {
   /// Waits for Chromium to show the window it reported.
   private var pendingAttachment: Task<Void, Never>?
   private var placementCheck: Task<Void, Never>?
-  private var previousFrame: CGRect?
+  private var enlargement: (original: CGRect, enlarged: CGRect)?
   private var gesture: (frame: CGRect, edges: PictureInPictureGeometry.Edges)?
   /// The window the user moved or resized. Chromium shows the same window again after closing it,
   /// so its place stays the user's choice.
@@ -158,7 +153,7 @@ final class PictureInPictureControls {
     tabID = nil
     untuckedFrame = nil
     gesture = nil
-    previousFrame = nil
+    enlargement = nil
     view.resetInteraction()
     view.presentation = .init()
   }
@@ -199,9 +194,14 @@ final class PictureInPictureControls {
     guard let window = videoWindow, untuckedFrame == nil,
       let screen = visibleFrame(for: window)
     else { return }
-    if let previousFrame {
-      window.setFrame(PictureInPictureGeometry.moved(previousFrame, into: screen), display: true)
-      self.previousFrame = nil
+    if let enlargement {
+      var frame = enlargement.original
+      if window.frame.origin != enlargement.enlarged.origin {
+        frame.origin.x = window.frame.midX - frame.width / 2
+        frame.origin.y = window.frame.midY - frame.height / 2
+      }
+      window.setFrame(PictureInPictureGeometry.moved(frame, into: screen), display: true)
+      self.enlargement = nil
     } else {
       let frame = window.frame
       let area = screen.insetBy(dx: 12, dy: 12)
@@ -209,13 +209,13 @@ final class PictureInPictureControls {
         2, min(area.width, window.maxSize.width) / frame.width,
         min(area.height, window.maxSize.height) / frame.height)
       guard scale > 1 else { return }
-      previousFrame = frame
       let enlarged = frame.insetBy(
         dx: frame.width * (1 - scale) / 2,
         dy: frame.height * (1 - scale) / 2)
       window.setFrame(PictureInPictureGeometry.moved(enlarged, into: screen), display: true)
+      enlargement = (frame, window.frame)
     }
-    view.presentation.enlarged = previousFrame != nil
+    view.presentation.enlarged = enlargement != nil
   }
 
   private func press(_ control: PictureInPictureControlsView.Control) {
@@ -249,7 +249,7 @@ final class PictureInPictureControls {
     case .changed(let delta):
       guard let gesture else { return }
       if !gesture.edges.isEmpty {
-        previousFrame = nil
+        enlargement = nil
         view.presentation.enlarged = false
       }
       windowPlacedByUser = window
@@ -272,7 +272,7 @@ final class PictureInPictureControls {
   }
 
   private func makePanel(over window: NSWindow) -> NSPanel {
-    let panel = VideoControlsPanel(
+    let panel = NSPanel(
       contentRect: window.frame, styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered, defer: false)
     panel.isReleasedWhenClosed = false
@@ -284,7 +284,6 @@ final class PictureInPictureControls {
     panel.level = window.level
     panel.collectionBehavior = window.collectionBehavior
     panel.contentView = view
-    panel.initialFirstResponder = view
     view.frame = NSRect(origin: .zero, size: window.frame.size)
     view.autoresizingMask = [.width, .height]
     matchVisibility(of: window, panel: panel)

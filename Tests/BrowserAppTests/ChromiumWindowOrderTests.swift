@@ -55,6 +55,32 @@ struct ChromiumWindowOrderTests {
     }
   }
 
+  @Test func preparePreWarmsAndOrderOutTogglesEngineVisibilityDeferral() async {
+    await #expect(processExitsWith: .success) { @MainActor in
+      let host = try OrderWindow.registerHost(method: #selector(OrderWindow.recordOrder))
+      let deferredType = try OrderWindow.register("VisibilityDeferringOrderWindow", of: host)
+      let setter = NSSelectorFromString("setShaarDeferVisibilityUpdates:")
+      let impl = try #require(
+        class_getInstanceMethod(
+          OrderWindow.self, #selector(OrderWindow.recordVisibilityDeferral(_:))))
+      _ = class_addMethod(
+        deferredType, setter, method_getImplementation(impl), method_getTypeEncoding(impl))
+
+      let window = deferredType.init(probe: ())
+      ARCPrepareClosingWindowOrderDeferral(window)
+      window.posts = false
+      window.duringOrder = { [weak window] in
+        try? #require(window?.visibilityDeferred == true)
+      }
+      let notify = try #require(ARCOrderOutClosingWindow(window))
+      try #require(!window.visibilityDeferred)
+      try #require(window.visibilityDeferralLog == [true, false])
+      try #require(window.deliveries == 0)
+      notify()
+      try #require(window.deliveries == 1)
+    }
+  }
+
   @Test func missingSelectorOrdersOutNormally() async {
     await #expect(processExitsWith: .success) { @MainActor in
       let host = try OrderWindow.registerHost(method: nil)
@@ -83,7 +109,14 @@ private class OrderWindow: NSWindow {
   var posts = true
   var orders = 0
   var deliveries = 0
+  var visibilityDeferred = false
+  var visibilityDeferralLog: [Bool] = []
   var duringOrder: (() -> Void)?
+
+  @objc func recordVisibilityDeferral(_ deferred: Bool) {
+    visibilityDeferred = deferred
+    visibilityDeferralLog.append(deferred)
+  }
 
   required init(probe: Void) {
     _ = NSApplication.shared

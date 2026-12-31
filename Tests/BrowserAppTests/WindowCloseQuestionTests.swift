@@ -693,6 +693,34 @@ struct WindowCloseQuestionTests {
     #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })
   }
 
+  @Test func offScreenCloseDefersHostingLayoutAndRestoresOnReturn() async throws {
+    let fixture = try await Fixture(pages: 2)
+    defer { fixture.cleanUp() }
+    let asks = fixture.tabs[0]
+    let content = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    let hosting = BrowserWindowHostingView(rootView: nil)
+    hosting.frame = content.bounds
+    content.addSubview(hosting)
+    fixture.window.contentView = content
+
+    await fixture.closeWithSlowPagesBehind([asks])
+    #expect(hosting.defersLayoutWhileOffScreen)
+    let completedBefore = hosting.completedLayoutCount
+    let skippedBefore = hosting.skippedLayoutCount
+    hosting.needsLayout = true
+    hosting.layoutSubtreeIfNeeded()
+    #expect(hosting.skippedLayoutCount > skippedBefore)
+    #expect(hosting.completedLayoutCount == completedBefore)
+
+    fixture.runtime.ask(asks.uuidString)
+    #expect(await fixture.reaches { fixture.question == asks })
+    #expect(!hosting.defersLayoutWhileOffScreen)
+    #expect(hosting.completedLayoutCount > completedBefore)
+    #expect(hosting.lastLayoutAlpha == 0)
+    #expect(fixture.window.alphaValue == 1)
+    #expect(fixture.window.isShown && fixture.front == asks)
+  }
+
   @Test(arguments: [false, true])
   func theWindowComesBackWhenAPageBehindAsks(leave: Bool) async throws {
     let fixture = try await Fixture(pages: 3)

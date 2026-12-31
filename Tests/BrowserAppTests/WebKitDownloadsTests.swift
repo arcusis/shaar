@@ -283,7 +283,10 @@ struct WebKitDownloadsTests {
       let files = try? names(in: folder)
       return item?.state == expected && files == ["film.bin.part"]
     }
-    fixture.engine.webKitTabs.closeWindow()
+    fixture.runtime.onWindowClosed?(fixture.engine.windowID, false)
+    // A delayed session update must not reopen a tab after its window closed.
+    fixture.engine.reconcile()
+    #expect(fixture.engine.isClosed)
     try await waitUntil("The part of the file goes away") { try! names(in: folder).isEmpty }
     #expect(fixture.engine.webKitTabs.ids.isEmpty)
   }

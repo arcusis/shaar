@@ -141,6 +141,7 @@ public enum InspectorPageScript {
           x=b.left+(x+f.clientLeft)*sx;y=b.top+(y+f.clientTop)*sy;w*=sx;h*=sy;win=f.ownerDocument.defaultView;
         }return {x,y,w,h};
       };
+      const overlayBox=()=>{const r=svg.getBoundingClientRect();return {w:r.width||svg.clientWidth||innerWidth,h:r.height||svg.clientHeight||innerHeight};};
       const rectQuad=(x,y,w,h)=>[x,y,x+w,y,x+w,y+h,x,y+h];
       const path=quad=>'M'+quad.reduce((s,n,i)=>s+(i?(i%2?' ': ' L'):'')+n,'')+' Z';
       const paint=()=>{
@@ -151,16 +152,17 @@ public enum InspectorPageScript {
         const inset=(outer,e)=>rectQuad(outer[0]+e[3]*scale,outer[1]+e[0]*scale,outer[2]-outer[0]-(e[1]+e[3])*scale,outer[5]-outer[1]-(e[0]+e[2])*scale);
         const border=rectQuad(r.x,r.y,r.w,r.h),padding=inset(border,b),content=inset(padding,p);
         const model=quads||{border,padding,content,margin:rectQuad(r.x-m[3]*scale,r.y-m[0]*scale,r.w+(m[1]+m[3])*scale,r.h+(m[0]+m[2])*scale)};
-        svg.setAttribute('viewBox','0 0 '+innerWidth+' '+innerHeight);svg.replaceChildren();
+        const {w:vw,h:vh}=overlayBox();
+        svg.setAttribute('viewBox','0 0 '+vw+' '+vh);svg.replaceChildren();
         const layer=(outer,inner,color)=>{const el=document.createElementNS(svg.namespaceURI,'path');el.setAttribute('d',path(outer)+(inner?path(inner):''));el.setAttribute('fill',color);el.setAttribute('fill-rule','evenodd');svg.append(el);};
         layer(model.margin,model.border,'#f6b26b77');layer(model.border,model.padding,'#f8d87288');layer(model.padding,model.content,'#93c47d77');layer(model.content,null,'#6fa8dc55');
         const outline=document.createElementNS(svg.namespaceURI,'path');outline.setAttribute('d',path(model.border));outline.setAttribute('fill','none');outline.setAttribute('stroke','#3985ff');outline.setAttribute('stroke-width','1.5');svg.append(outline);
-        emphasis.setAttribute('viewBox','0 0 '+innerWidth+' '+innerHeight);emphasis.replaceChildren();
+        emphasis.setAttribute('viewBox','0 0 '+vw+' '+vh);emphasis.replaceChildren();
         if(edgeFocus){const outer=model[edgeFocus.region],inner=model[{margin:'border',border:'padding',padding:'content'}[edgeFocus.region]],i=edgeFocus.index*2,j=(i+2)%8;
           const edge=document.createElementNS(svg.namespaceURI,'path');edge.setAttribute('d',path([outer[i],outer[i+1],outer[j],outer[j+1],inner[j],inner[j+1],inner[i],inner[i+1]]));edge.setAttribute('fill','#3985ff66');edge.setAttribute('stroke','#3985ff');edge.setAttribute('stroke-width','2');emphasis.append(edge);}
         const native=current.getBoundingClientRect();
         badge.textContent=badgeName(current)+'  '+badgeSize(native);
-        badge.style.display='block';badge.style.left=Math.max(4,Math.min(innerWidth-badge.offsetWidth-4,r.x))+'px';
+        badge.style.display='block';badge.style.left=Math.max(4,Math.min(vw-badge.offsetWidth-4,r.x))+'px';
         badge.style.top=badgeTop(r)+'px';
         applyBadgeFill();
       };
@@ -181,7 +183,7 @@ public enum InspectorPageScript {
       };
       const badgeName=node=>{const id=node.id?'#'+clipToken(node.id,48):'';return node.localName+id+badgeClasses(node);};
       const badgeSize=rect=>Math.round(rect.width*100)/100+' × '+Math.round(rect.height*100)/100;
-      const badgeTop=rect=>{if(rect.y>=32)return Math.max(4,rect.y-30);return Math.max(4,Math.min(innerHeight-28,rect.y+rect.h+4));};
+      const badgeTop=rect=>{if(rect.y>=32)return Math.max(4,rect.y-30);return Math.max(4,Math.min(overlayBox().h-28,rect.y+rect.h+4));};
       const channelLuminance=value=>value<=0.04045?value/12.92:((value+0.055)/1.055)**2.4;
       const luminance=rgba=>0.2126*channelLuminance(rgba[0])+0.7152*channelLuminance(rgba[1])+0.0722*channelLuminance(rgba[2]);
       const canvasBackground=scheme=>{
@@ -200,7 +202,7 @@ public enum InspectorPageScript {
         return over(backdrop,color(canvasBackground(scheme)).rgba);
       };
       const applyBadgeFill=()=>{
-        const width=Math.max(innerWidth,1),height=Math.max(innerHeight,1);
+        const box=overlayBox(),width=Math.max(box.w,1),height=Math.max(box.h,1);
         const x=Math.max(0,Math.min(width-1,parseFloat(badge.style.left)+badge.offsetWidth/2));
         const y=Math.max(0,Math.min(height-1,parseFloat(badge.style.top)+4));
         const node=at(x,y)||document.documentElement;

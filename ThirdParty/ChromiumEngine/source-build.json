@@ -538,7 +538,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0164-shaar-detached-context-menu.patch",
-      "sha256": "02ddf3a20ffad6f02850d44b5a7f2a041149ac87948d4fe572a38e5d8de93f67"
+      "sha256": "1ae8498fe723f1ddeb55ca89ffd111fd63e486ba14f1da0188f8e140f224bfde"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0165-shaar-fedcm-detached-widget.patch",

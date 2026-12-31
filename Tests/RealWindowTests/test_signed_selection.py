@@ -36,3 +36,17 @@ class SignedSelection(unittest.TestCase):
             self.assertEqual(signed_release.published_baseline("owner/repo", "v0.3.7")["assets"], [])
             with self.assertRaises(SystemExit):
                 signed_release.published_baseline("owner/repo", "v0.3.8")
+
+    def test_release_plan(self):
+        names = (
+            "notifications,notifications_late,notifications_refused,"
+            "notifications_60s_proof,secure_input_isolation,password_secure_input,"
+            "first_start,large_upgrade,upgrade_retention,"
+            "signed_update,last_window_tabs,floating_video_controls,"
+            "close_window_time,agent_reopen_and_popup,file_viewer_pane,"
+            "meeting_cookie_scope"
+        )
+        rows = signed_selection.jobs("both", names)
+        self.assertEqual(len(rows), 32)
+        for runner in ("macos-26", "xcode-27"):
+            self.assertEqual([row["name"] for row in rows if row["runner"] == runner], names.split(","))

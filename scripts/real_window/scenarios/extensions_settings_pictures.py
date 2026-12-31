@@ -109,10 +109,22 @@ def capture_settings_window(case: Case, name: str) -> Path:
 
 
 def open_add_menu(browser: Browser) -> None:
-    add_btn = find(browser, "settings.extensions.add", timeout=10)
-    if not add_btn:
+    add_btn = find(browser, "settings.extensions.add", timeout=5)
+    if add_btn:
+        browser.desktop.click(*center(add_btn["frame"]))
+        time.sleep(0.4)
+        return
+    # macOS 27 omits Menu(...).menuIndicator(.hidden) from the Settings AX tree
+    # even though the "+" button renders beside the search field in the list column.
+    search = find(browser, "settings.extensions.search", timeout=5)
+    ext_list = find(browser, "settings.extensions.list", timeout=5)
+    if not search or not ext_list:
         raise BrowserError("Add Extensions menu button not found")
-    browser.desktop.click(*center(add_btn["frame"]))
+    search_frame = search["frame"]
+    list_frame = ext_list["frame"]
+    x = round((search_frame["x"] + search_frame["width"] + list_frame["x"] + list_frame["width"]) / 2)
+    y = round(search_frame["y"] + search_frame["height"] / 2)
+    browser.desktop.click(x, y)
     time.sleep(0.4)
 
 

@@ -123,6 +123,32 @@ final class PictureInPictureBarTests: XCTestCase {
       ])
   }
 
+  func testDetachingAnOrderedPanelLeavesTheKeyWindowUnchanged() throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: -2000, y: -2000, width: 420, height: 240),
+      styleMask: [], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    window.ignoresMouseEvents = true
+    defer { window.close() }
+    let controls = PictureInPictureControls()
+    controls.attach(to: window, tabID: UUID(), video: nil)
+    defer { controls.detach() }
+    let panel = try XCTUnwrap(controls.panel)
+    XCTAssertFalse(panel.canBecomeKey)
+    XCTAssertEqual(panel.alphaValue, 0)
+    let key = NSApp.keyWindow
+    panel.orderFront(nil)
+    XCTAssertTrue(panel.isVisible)
+    XCTAssertFalse(panel.isKeyWindow)
+    let change = expectation(forNotification: NSWindow.didBecomeKeyNotification, object: nil)
+    change.isInverted = true
+    controls.detach()
+    XCTAssertFalse(panel.isVisible)
+    XCTAssertTrue(NSApp.keyWindow === key)
+    wait(for: [change], timeout: 0.05)
+  }
+
   func testInteractingWithVideoLeavesTextInputAlone() throws {
     let frame = CGRect(x: 0, y: 0, width: 420, height: 240)
     let editor = NSWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)

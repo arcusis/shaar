@@ -156,6 +156,11 @@ class FakeDevToolsState:
 
 
 class DevToolsNetworkRulesTests(unittest.TestCase):
+    def test_second_site_starts_real_loopback_server_and_shuts_down(self):
+        with scenario.second_site() as server:
+            self.assertGreater(server.server_port, 0)
+            self.assertEqual(server.origin, f"http://127.0.0.1:{server.server_port}")
+
     def test_helpers_extract_scope_and_rules(self):
         nodes = [
             node("AXPopUpButton", label=scenario.RULES_FOR, value="Project: demo"),

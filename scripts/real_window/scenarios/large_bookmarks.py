@@ -92,10 +92,19 @@ def bookmark_count_phrases(total: int) -> tuple[str, ...]:
 
 
 def rows_in_order(visible_rows: list[str], expected_prefix: list[str]) -> bool:
-    """Checks that the visible bookmark rows begin with the expected nested items in exact order."""
-    if len(visible_rows) < len(expected_prefix):
+    """Checks that expected nested items appear consecutively in order (after sheet buttons like Done)."""
+    if not expected_prefix:
+        return True
+    start = next((i for i, row in enumerate(visible_rows) if row.startswith(expected_prefix[0])), None)
+    if start is None or len(visible_rows) - start < len(expected_prefix):
         return False
-    return all(row.startswith(name) for row, name in zip(visible_rows, expected_prefix))
+    return all(row.startswith(name) for row, name in zip(visible_rows[start:], expected_prefix))
+
+
+def _matches_control(node: dict, role: str, text: str) -> bool:
+    if node.get("role") != role:
+        return False
+    return any(str(node.get(key) or "") == text for key in ("label", "title", "value", "description"))
 
 
 def find_bookmark_row_node(case: Case, title: str) -> dict | None:
@@ -180,7 +189,7 @@ def edit_target_bookmark(case: Case) -> tuple[float, bool]:
         raise BrowserError(f"Row for {TARGET_TITLE!r} is not visible to edit")
     case.desktop.right_click(*center(row["frame"]))
     edit_item = wait_until(
-        lambda: next((n for n in app_nodes(case) if n.get("role") == "AXMenuItem" and n.get("label") == "Edit\u2026"), None),
+        lambda: next((n for n in app_nodes(case) if _matches_control(n, "AXMenuItem", "Edit\u2026")), None),
         8,
         0.2,
     )
@@ -188,7 +197,7 @@ def edit_target_bookmark(case: Case) -> tuple[float, bool]:
         raise BrowserError("Bookmark context menu has no Edit… item")
     case.desktop.click(*center(edit_item["frame"]))
     name_field = wait_until(
-        lambda: next((n for n in app_nodes(case) if n.get("role") == "AXTextField" and n.get("label") == "Name"), None),
+        lambda: next((n for n in app_nodes(case) if _matches_control(n, "AXTextField", "Name")), None),
         10,
         0.2,
     )

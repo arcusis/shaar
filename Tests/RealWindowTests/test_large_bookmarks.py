@@ -56,7 +56,7 @@ class LargeBookmarksGenerationTests(unittest.TestCase):
     def test_rows_in_order_and_count_phrases(self):
         self.assertEqual(scenario.bookmark_count_phrases(50_000), ("50,000 bookmarks", "50000 bookmarks"))
         self.assertTrue(scenario.rows_in_order(
-            ["Folder 01", "Sub 01-01", "Bookmark 00001 https://b.example/00001"],
+            ["Done", "Bookmarks Bar", "Other Bookmarks", "Folder 01", "Sub 01-01", "Bookmark 00001, https://b.example/00001"],
             ["Folder 01", "Sub 01-01", "Bookmark 00001"],
         ))
         self.assertFalse(scenario.rows_in_order(
@@ -142,7 +142,7 @@ class LargeBookmarksInteractionTests(unittest.TestCase):
         def tree(_pid):
             children = []
             if state["menu"]:
-                children.append({"role": "AXMenuItem", "label": "Edit\u2026", "frame": frame})
+                children.append({"role": "AXMenuItem", "title": "Edit\u2026", "frame": frame})
             if state["editor"]:
                 children.append({"role": "AXTextField", "label": "Name", "frame": frame})
             return {"children": [{"role": "AXWindow", "children": children}]}

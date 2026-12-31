@@ -15,14 +15,13 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Iterator
 from pathlib import Path
-import threading
 import time
 
 from browser import Browser, BrowserError
 from desktop import center, remove, wait_until
 from evidence import Evidence
 from scenarios.session import press_key
-from site_server import Handler, Site
+from site_server import Site
 from steps import Case, app_nodes, go_to, run_cases, wait_for_new_window, with_new_profile
 
 
@@ -90,9 +89,7 @@ def scope_value(control: dict | None) -> str:
 
 @contextlib.contextmanager
 def second_site() -> Iterator[Site]:
-    server = Site(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+    server = Site()
     try:
         yield server
     finally:

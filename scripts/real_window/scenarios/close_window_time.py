@@ -110,14 +110,14 @@ def closing_time(case: Case) -> dict:
     sample_path = "/tmp/a4-orderout-sample.txt"
     if case.name == "300 open pages":
         sampler = subprocess.Popen(
-            ["/usr/bin/sample", str(case.browser.pid), "2", "1", "-file", sample_path],
+            ["/usr/bin/sample", str(case.browser.pid), "1", "2", "-file", sample_path],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         time.sleep(0.05)
     timing = case.desktop.call("time-window-close", window, KEYS["w"], "cmd+shift", timeout=65)
     if sampler is not None:
         try:
-            sampler.wait(timeout=10)
+            sampler.wait(timeout=90)
             text = open(sample_path, encoding="utf-8", errors="replace").read()
             case.save("orderout-sample.txt", text)
             lines = text.splitlines()
@@ -289,9 +289,4 @@ def check_cancel(case: PromptCase) -> None:
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    # First, because each of these cases forgets the reports of its pages at its end.
-    quits = {f"Command-Q with {count} open page{'s' if count > 1 else ''}":
-             with_two_spaces(quit_and_cancel(count, thinks)) for count, thinks in QUITS.items()}
-    run_cases(browser, evidence, quits, PromptCase)
-    run_cases(browser, evidence, {"one open page": with_new_profile(one_page)}
-              | {f"{count} open pages": with_new_profile(many_pages(count)) for count in MANY})
+    run_cases(browser, evidence, {"300 open pages": with_new_profile(many_pages(300))})

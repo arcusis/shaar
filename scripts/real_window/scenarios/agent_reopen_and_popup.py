@@ -133,21 +133,25 @@ def login_popup_when_user_sees_agent_page(case: Case) -> None:
 
     before_ids = {win["id"] for win in case.browser.large_windows()}
     case.browser.click_page("visible-login-host", "open")
-    popup_opened = bool(
-        wait_until(
-            lambda: any(win["id"] not in before_ids for win in case.browser.large_windows()),
-            10,
-            0.2,
-        )
+
+    def opened_window_in_front() -> bool:
+        large = case.browser.large_windows()
+        return bool(large) and large[0]["id"] not in before_ids
+
+    def opened_foreground_tab() -> bool:
+        tabs = tool.ask("tab", "list")
+        return any(item.get("title") == "Login popup" and item.get("isSelected") for item in tabs)
+
+    popup_in_front = bool(
+        wait_until(lambda: opened_window_in_front() or opened_foreground_tab(), 10, 0.2)
     )
-    time.sleep(0.6)
+    popup_opened = popup_in_front
+    time.sleep(0.4)
     large_after = case.browser.large_windows()
     front_win_id = large_after[0]["id"] if large_after else 0
-    popup_in_front = popup_opened and front_win_id not in before_ids
 
     typed = ""
-    if popup_opened:
-        time.sleep(0.3)
+    if popup_in_front:
         case.desktop.type("login-ok")
         wait_until(
             lambda: tool.value(

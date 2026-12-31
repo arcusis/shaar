@@ -45,6 +45,7 @@ enum FileViewerPaneState: Equatable {
   case chromium(item: FileViewerItem, tabID: UUID, resolution: FileViewerResolution)
   case quickLook(item: FileViewerItem, resolution: FileViewerResolution)
   case plainText(item: FileViewerItem, text: String, resolution: FileViewerResolution)
+  case staticImage(item: FileViewerItem, image: NSImage, resolution: FileViewerResolution)
   case message(item: FileViewerItem, resolution: FileViewerResolution)
   case crashed(
     item: FileViewerItem, resolution: FileViewerResolution, status: String, exitCode: Int)
@@ -56,6 +57,7 @@ enum FileViewerPaneState: Equatable {
     case .chromium(let item, _, _): item
     case .quickLook(let item, _): item
     case .plainText(let item, _, _): item
+    case .staticImage(let item, _, _): item
     case .message(let item, _): item
     case .crashed(let item, _, _, _): item
     }
@@ -67,6 +69,7 @@ enum FileViewerPaneState: Equatable {
     case .chromium(_, _, let resolution): resolution
     case .quickLook(_, let resolution): resolution
     case .plainText(_, _, let resolution): resolution
+    case .staticImage(_, _, let resolution): resolution
     case .message(_, let resolution): resolution
     case .crashed(_, let resolution, _, _): resolution
     }
@@ -399,14 +402,21 @@ final class FileViewerPaneController {
         return
       }
       var plainTextContent: String?
+      var staticImageContent: NSImage?
       if resolution.engine == .plainText {
         plainTextContent = await FileViewerPaneController.readPlainText(at: resolution.url)
         guard !Task.isCancelled, self.generation == requestGeneration, self.isOpen else {
           return
         }
+      } else if resolution.engine == .staticImage {
+        staticImageContent = await FileViewerPaneController.readStaticImage(at: resolution.url)
+        guard !Task.isCancelled, self.generation == requestGeneration, self.isOpen else {
+          return
+        }
       }
       self.resolutionTask = nil
-      self.applyResolution(resolution, plainText: plainTextContent, for: item)
+      self.applyResolution(
+        resolution, plainText: plainTextContent, staticImage: staticImageContent, for: item)
     }
   }
 
@@ -415,8 +425,17 @@ final class FileViewerPaneController {
     return String(data: data, encoding: .utf8)
   }
 
+  @concurrent private static func readStaticImage(at url: URL) async -> NSImage? {
+    guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
+      let image = NSImage(data: data),
+      image.size.width > 0, image.size.height > 0
+    else { return nil }
+    return image
+  }
+
   private func applyResolution(
-    _ resolution: FileViewerResolution, plainText: String?, for item: FileViewerItem
+    _ resolution: FileViewerResolution, plainText: String?, staticImage: NSImage?,
+    for item: FileViewerItem
   ) {
     guard let engine, !engine.isClosed, let store = engine.store, !store.isPrivate else {
       close()
@@ -431,6 +450,17 @@ final class FileViewerPaneController {
     case .plainText:
       if let plainText {
         state = .plainText(item: item, text: plainText, resolution: resolution)
+      } else {
+        state = .message(
+          item: item,
+          resolution: FileViewerResolution(
+            url: resolution.url, engine: .message(.unreadable), byteCount: resolution.byteCount,
+            isCSVTruncatedPreview: false, isOfficeOrIWork: false,
+            defaultAppName: resolution.defaultAppName))
+      }
+    case .staticImage:
+      if let staticImage {
+        state = .staticImage(item: item, image: staticImage, resolution: resolution)
       } else {
         state = .message(
           item: item,

@@ -10,6 +10,7 @@ enum FileViewerEngine: Equatable, Sendable {
   case chromium
   case quickLook
   case plainText
+  case staticImage
   case message(FileViewerMessageReason)
 }
 
@@ -70,8 +71,14 @@ enum FileViewerKind {
   /// Markup rendered strictly as native read-only plain text (never as a live Chromium document).
   static let plainTextExtensions: Set<String> = ["xml"]
 
+  /// Vector graphics rendered offline via `NSImage` (never live Chromium or Quick Look web views).
+  static let staticImageExtensions: Set<String> = ["svg"]
+
   /// Extensions subject to the 10 MB text/markup size cap.
-  static let textCappedExtensions: Set<String> = chromiumTextExtensions.union(plainTextExtensions)
+  static let textCappedExtensions: Set<String> =
+    chromiumTextExtensions
+    .union(plainTextExtensions)
+    .union(staticImageExtensions)
 
   /// Viewer 2 (`QLPreviewView` with `autostarts = false`): Office, iWork, CSV, HEIC, MOV, SVG.
   static let officeAndIWorkExtensions: Set<String> = [
@@ -81,7 +88,7 @@ enum FileViewerKind {
   ]
 
   static let quickLookMediaExtensions: Set<String> = [
-    "heic", "mov", "svg",
+    "heic", "mov",
   ]
 
   static let quickLookExtensions: Set<String> = officeAndIWorkExtensions.union(
@@ -108,6 +115,7 @@ enum FileViewerKind {
     let ext = rawExtension.lowercased()
     if activeWebDocumentExtensions.contains(ext) { return .message(.activeWebDocument) }
     if plainTextExtensions.contains(ext) { return .plainText }
+    if staticImageExtensions.contains(ext) { return .staticImage }
     if chromiumExtensions.contains(ext) { return .chromium }
     if quickLookExtensions.contains(ext) { return .quickLook }
     return .message(.unsupported)
@@ -135,7 +143,9 @@ enum FileViewerKind {
   static func narrowWindowAction(forExtension rawExtension: String) -> NarrowWindowOpenAction {
     let ext = rawExtension.lowercased()
     if canOpenAsTab(forExtension: ext) { return .openAsTab }
-    if quickLookExtensions.contains(ext) { return .openInDefaultApp }
+    if quickLookExtensions.contains(ext) || staticImageExtensions.contains(ext) {
+      return .openInDefaultApp
+    }
     return .revealInFinder
   }
 

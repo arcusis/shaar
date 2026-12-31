@@ -8,16 +8,36 @@ import BrowserCore
 struct PageShare {
   let url: URL
   let title: String?
+  let isLocalFile: Bool
 
   init?(_ tab: BrowserTab) {
-    guard NavigationInput.isWebURL(tab.url) else { return nil }
-    url = CleanLink.clean(tab.url)
+    if NavigationInput.isWebURL(tab.url) {
+      url = CleanLink.clean(tab.url)
+      isLocalFile = false
+    } else if NavigationInput.isLocalFileURL(tab.url) {
+      let standardized = tab.url.standardizedFileURL
+      guard !standardized.path.isEmpty, standardized.path != "/" else { return nil }
+      url = standardized
+      isLocalFile = true
+    } else {
+      return nil
+    }
     let text = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
     // Keep the URL as the only item so URL-only services remain available. Never reintroduce
     // tracking parameters via a fallback title, or pass header separators to mail services.
-    title =
-      text.isEmpty || text == tab.url.absoluteString || text.utf8.count > 2048
+    let sanitizedTitle =
+      text.isEmpty || text == tab.url.absoluteString || text == url.absoluteString
+        || text.utf8.count > 2048
         || text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) != nil ? nil : text
+    if isLocalFile {
+      let name = url.lastPathComponent
+      let fallbackName =
+        name.isEmpty || name == "/" || name.utf8.count > 2048
+          || name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) != nil ? nil : name
+      title = sanitizedTitle ?? fallbackName
+    } else {
+      title = sanitizedTitle
+    }
   }
 
   /// AppKit expects a rect in the anchor's own coordinates, including in flipped content views.
@@ -62,9 +82,21 @@ extension BrowserStore {
       guard selectedSplit?.tabIDs.contains(tabID) == true,
         let page = session.page(forTabID: tabID)
       else { return nil }
-      return PageShare(page.tab)
+      return shareablePage(for: page.tab)
     }
-    return session.selectedPage.flatMap { PageShare($0.tab) }
+    return session.selectedPage.flatMap { shareablePage(for: $0.tab) }
+  }
+
+  private func shareablePage(for tab: BrowserTab) -> PageShare? {
+    if NavigationInput.isLocalFileURL(tab.url) {
+      if engine?.inaccessibleFiles.contains(tab.id) == true { return nil }
+      if case .message(let resolution) = engine?.nativeFileTabs.page(tab.id)?.state,
+        resolution.engine == .message(.missing) || resolution.engine == .message(.unreadable)
+      {
+        return nil
+      }
+    }
+    return PageShare(tab)
   }
 
   func sharePage(tabID: UUID? = nil, from source: WebShareAnchor? = nil, in owner: NSWindow? = nil)

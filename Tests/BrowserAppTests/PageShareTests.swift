@@ -10,9 +10,10 @@ import Testing
 
 @Suite @MainActor
 struct PageShareTests {
-  @Test func onlyWebPagesCanBeShared() throws {
+  @Test func onlyWebAndLocalFilePagesCanBeShared() throws {
     for address in [
-      "about:blank", "shaar://history", "chrome://newtab", "file:///tmp/page.html",
+      "about:blank", "shaar://history", "chrome://newtab", "file:///",
+      "file://remote.example/tmp/page.html",
       "blob:https://example.test/id", "data:text/plain,hello", "javascript:void(0)",
       "https://user:pass@example.test/", "https://example.test:0", "https:///path",
     ] {
@@ -110,5 +111,55 @@ struct PageShareTests {
     store.sharePage(in: window)
     #expect(store.pageShareAnchor.picker == nil)
     #expect(!window.isVisible)
+  }
+
+  @Test func localFileTabsShareStandardizedFileURLAndFilename() throws {
+    let docx = try #require(URL(string: "file:///tmp/Q4%20Report.docx"))
+    let share = try #require(PageShare(BrowserTab(url: docx, title: "Q4 Report.docx")))
+    #expect(share.url == docx.standardizedFileURL)
+    #expect(share.url.isFileURL)
+    #expect(share.title == "Q4 Report.docx")
+
+    // Empty or raw-URL title falls back to decoded filename.
+    let pdf = try #require(URL(string: "file:///tmp/Brief%20Notes.pdf"))
+    let fallback = try #require(PageShare(BrowserTab(url: pdf, title: pdf.absoluteString)))
+    #expect(fallback.title == "Brief Notes.pdf")
+
+    // Private windows never share local files.
+    let store = BrowserStore()
+    store.perform(.open(docx))
+    #expect(store.pageShare()?.url == docx.standardizedFileURL)
+    #expect(BrowserStore(privateSession: store.session).pageShare() == nil)
+  }
+
+  @Test func missingOrInaccessibleLocalFileTabCannotBeShared() throws {
+    let store = BrowserStore()
+    let docx = try #require(URL(string: "file:///tmp/Missing%20Doc.docx"))
+    store.perform(.open(docx))
+    let tabID = try #require(store.session.selectedPage?.tab.id)
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: PageWindowRuntime()), windowID: "window", store: store)
+    defer {
+      engine.suspensionTask?.cancel()
+      engine.memoryPressureSource?.cancel()
+    }
+
+    // Readable local file tab is shareable and enables the toolbar Share button.
+    #expect(store.pageShare()?.url == docx.standardizedFileURL)
+
+    // Marked inaccessible -> not shareable.
+    engine.inaccessibleFiles.insert(tabID)
+    #expect(store.pageShare() == nil)
+    engine.inaccessibleFiles.remove(tabID)
+
+    // Native file page in `.missing` message state -> not shareable.
+    let missingResolution = FileViewerResolution(
+      url: docx.standardizedFileURL, engine: .message(.missing), byteCount: nil,
+      isCSVTruncatedPreview: false, isOfficeOrIWork: true, defaultAppName: nil)
+    #expect(
+      engine.nativeFileTabs.open(
+        tabID, profileID: store.session.selectedSpace.profileID,
+        url: docx.standardizedFileURL, preResolved: missingResolution))
+    #expect(store.pageShare() == nil)
   }
 }

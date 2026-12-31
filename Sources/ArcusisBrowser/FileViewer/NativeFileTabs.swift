@@ -92,7 +92,7 @@ final class NativeFilePage {
       switch preResolved.engine {
       case .quickLook:
         self.state = .quickLook(preResolved)
-      case .message, .chromium, .plainText:
+      case .message, .chromium, .plainText, .staticImage:
         self.state = .message(preResolved)
       }
     } else {
@@ -131,7 +131,7 @@ final class NativeFilePage {
       switch resolution.engine {
       case .quickLook:
         self.state = .quickLook(resolution)
-      case .message, .chromium, .plainText:
+      case .message, .chromium, .plainText, .staticImage:
         self.state = .message(resolution)
       }
       self.onResolved?(self, resolution)
@@ -208,7 +208,7 @@ final class NativeFileTabs {
     switch FileViewerKind.tabBaseEngine(forExtension: url.pathExtension) {
     case .quickLook, .message:
       return true
-    case .chromium, .plainText:
+    case .chromium, .plainText, .staticImage:
       return false
     }
   }

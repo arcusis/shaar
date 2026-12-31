@@ -90,7 +90,7 @@ struct FileViewerPaneTests {
     let svgURL = try makeFile(
       in: dir, name: "icon.svg", data: Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8))
     let svgRes = await FileViewerKind.resolve(svgURL, defaultAppNameProvider: { _ in "Preview" })
-    #expect(svgRes.engine == .quickLook)
+    #expect(svgRes.engine == .staticImage)
     #expect(!svgRes.isOfficeOrIWork)
 
     let quickLookOfficeExts = [
@@ -733,17 +733,29 @@ struct FileViewerPaneTests {
     #expect(runtime.openedFileCalls.isEmpty)
     #expect(engine.fileViewerPane.canOpenCurrentAsTab)
 
-    // 2) .svg -> QuickLook, NEVER Chromium; render offscreen in QLPreviewView until loaded.
+    // 2) .svg -> offline static NSImage preview (NEVER Chromium or Quick Look).
     let svgItem = FileViewerItem(
       id: "sec-svg", url: svgURL, profileID: profileID, downloadsDirectory: dir)
     engine.fileViewerPane.open(svgItem, in: [svgItem])
     #expect(
       await eventually {
-        if case .quickLook = engine.fileViewerPane.state { return true }
+        if case .staticImage(_, let image, _) = engine.fileViewerPane.state {
+          return image.size.width > 0 && image.size.height > 0
+        }
         return false
       })
+    if case .staticImage(_, let image, _) = engine.fileViewerPane.state,
+      let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 120, pixelsHigh: 80, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)
+    {
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+      image.draw(in: NSRect(x: 0, y: 0, width: 120, height: 80))
+      NSGraphicsContext.restoreGraphicsState()
+    }
     #expect(runtime.openedFileCalls.isEmpty)
-    try await renderOffscreenQuickLookAndWaitUntilLoaded(url: svgURL)
 
     // 3) .xml -> native plainText, NEVER Chromium.
     let xmlItem = FileViewerItem(
@@ -979,7 +991,7 @@ struct FileViewerPaneTests {
       engine.suspensionTask?.cancel()
     }
 
-    for ext in ["docx", "pages", "csv", "heic", "mov", "svg"] {
+    for ext in ["docx", "pages", "csv", "heic", "mov"] {
       let url = try makeFile(in: dir, name: "file.\(ext)")
       let item = FileViewerItem(
         id: "ql-\(ext)", url: url, profileID: profileID, downloadsDirectory: dir)

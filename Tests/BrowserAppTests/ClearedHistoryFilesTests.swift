@@ -289,14 +289,17 @@ extension DeletedProfileFilesTests {
       store.cycleSpace(by: 1)
     }
     try await waitForWrites()
-    let beforeDrop = Date().addingTimeInterval(1)
-    manager.capturePreCloseBackup(now: beforeDrop)
-    try await waitForWrites()
+    let beforeDrop = manager.workspace
     for id in closedIDs {
       store.nativeTabClosed(id)
     }
-    manager.capturePreCloseBackup(now: beforeDrop.addingTimeInterval(2))
     try await waitForWrites()
+
+    // Write adjacent snapshots after the ordinary saves have finished. An intermediate
+    // save during a slow close would split the five-tab drop into smaller changes.
+    let start = Date().addingTimeInterval(1)
+    file.saveRollingBackupNow(beforeDrop, now: start)
+    file.saveRollingBackupNow(manager.workspace, now: start.addingTimeInterval(2))
     #expect(!file.listProtectedBackups().isEmpty)
     #expect(
       try files(with: Self.closedPage).contains { $0.hasPrefix("workspace-backups-protected/") })

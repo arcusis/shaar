@@ -53,6 +53,29 @@ extension BrowserEngine {
     return true
   }
 
+  /// Whether `child` shares the exact scheme, host, and effective port of an explicitly allowed
+  /// loopback `opener` URL.
+  static func sharesAllowedLocalOrigin(_ child: URL, with allowed: URL) -> Bool {
+    guard isLoopbackAddress(allowed), isLoopbackAddress(child),
+      let allowedScheme = allowed.scheme?.lowercased(),
+      let childScheme = child.scheme?.lowercased(),
+      allowedScheme == childScheme,
+      let allowedHost = allowed.host()?.lowercased(),
+      let childHost = child.host()?.lowercased(),
+      allowedHost == childHost
+    else { return false }
+    return effectivePort(of: child) == effectivePort(of: allowed)
+  }
+
+  private static func effectivePort(of url: URL) -> Int? {
+    if let port = url.port { return port }
+    switch url.scheme?.lowercased() {
+    case "http": return 80
+    case "https": return 443
+    default: return nil
+    }
+  }
+
   private static func isLoopbackAddress(_ url: URL) -> Bool {
     guard NavigationInput.isWebURL(url), let host = url.host()?.lowercased() else { return false }
     if host == "localhost" || host.hasSuffix(".localhost") { return true }

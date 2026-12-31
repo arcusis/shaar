@@ -1149,7 +1149,14 @@ final class BrowserEngine: PageKeyboard {
       if let url = document {
         if !loading, !address.isEmpty, let local = self.tabEngines[id]?.localPage, local.url != url
         {
-          self.tabEngines[id]?.localPage = nil
+          if Self.sharesAllowedLocalOrigin(url, with: local.url) {
+            switch local {
+            case .existing: self.tabEngines[id]?.localPage = .existing(url)
+            case .allowed: self.tabEngines[id]?.localPage = .allowed(url)
+            }
+          } else {
+            self.tabEngines[id]?.localPage = nil
+          }
         }
         self.inspectors[id]?.documentChanged(url: url)
         self.developerDocumentChanged(id, url: url, profileID: profile)
@@ -1298,9 +1305,16 @@ final class BrowserEngine: PageKeyboard {
         && (openedByAgent || effectiveOpenerID.map(self.shouldSuppressFocusForAgent) == true)
       if openedByAgent || isKeptBehind { self.recordAgentInput(in: id) }
       if isKeptBehind { self.tabsKeptBehind.insert(id) }
+      var allowedChildLocalURL: URL?
       if let opener = effectiveOpenerID.flatMap({ self.tabEngines[$0] }) {
         self.tabEngines[id, default: .init()].visit.opens(from: opener.visit)
         self.tabEngines[id]?.refusesLocalNetwork = opener.refusesLocalNetwork
+        if opener.refusesLocalNetwork,
+          case .allowed(let openerURL) = opener.localPage,
+          Self.sharesAllowedLocalOrigin(url, with: openerURL)
+        {
+          allowedChildLocalURL = url
+        }
       }
       // nativeTabOpened saves, and that save reconciles. Doing it here calls
       // place-tabs while Chromium is still notifying the insertion.
@@ -1311,6 +1325,7 @@ final class BrowserEngine: PageKeyboard {
           foreground: foreground && !isKeptBehind) ?? false
       self.adoptingEngineTab = false
       if accepted {
+        if let allowedChildLocalURL { _ = self.navigateIsolatedPage(id, to: allowedChildLocalURL) }
         if let openerID { self.tellAgent(id, openedBy: openerID) }
         self.scheduleReconcileAfterEngineCallback()
       } else {

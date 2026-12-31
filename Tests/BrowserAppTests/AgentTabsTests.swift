@@ -986,6 +986,104 @@
       #expect(fixture.runtime.navigation[id]?.prefix(3) == [.open(""), .refuse(true), .allow(url)])
     }
 
+    @Test func allowedLocalhostPageOpensSameOriginChildButRefusesOtherPortHostPublicAndLeave()
+      async throws
+    {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let engine = try #require(fixture.store.engine)
+      let openerID = fixture.front
+
+      func openChild(from opener: UUID, url: String) throws -> UUID {
+        try fixture.runtime.openFromPage(opener, url: url)
+      }
+
+      // 1. Localhost page explicitly allowed via goto opens its own same-origin popup/child -> works.
+      _ = try await fixture.ask(
+        .goto, ["tab": fixture.id(openerID), "url": "http://127.0.0.1:49168/opener", "timeout": 0])
+      let sameOriginChild = try openChild(from: openerID, url: "http://127.0.0.1:49168/popup")
+      #expect(
+        fixture.runtime.navigation[sameOriginChild.uuidString]
+          == [.allow("http://127.0.0.1:49168/popup")])
+      #expect(engine.tabEngines[sameOriginChild]?.refusesLocalNetwork == true)
+
+      // 2. Localhost page opens another port, another host, or a private address -> refused.
+      for deniedURL in [
+        "http://127.0.0.1:49169/other-port",
+        "http://localhost:49168/other-host",
+        "http://192.168.1.5:49168/private",
+      ] {
+        let deniedChild = try openChild(from: openerID, url: deniedURL)
+        #expect(fixture.runtime.navigation[deniedChild.uuidString] == nil)
+        #expect(engine.tabEngines[deniedChild]?.refusesLocalNetwork == true)
+        #expect(engine.tabEngines[deniedChild]?.localPage == nil)
+      }
+
+      // 3. Public page opens localhost -> refused.
+      _ = try await fixture.ask(
+        .goto, ["tab": fixture.id(openerID), "url": "https://public.example/page", "timeout": 0])
+      let publicToLocal = try openChild(from: openerID, url: "http://127.0.0.1:49168/secret")
+      #expect(fixture.runtime.navigation[publicToLocal.uuidString] == nil)
+      #expect(engine.tabEngines[publicToLocal]?.refusesLocalNetwork == true)
+      #expect(engine.tabEngines[publicToLocal]?.localPage == nil)
+
+      // 4. Public page opens a tab that redirects to localhost -> refused.
+      let redirectChild = try openChild(from: openerID, url: "https://public.example/bounce")
+      fixture.runtime.onTabChanged?(
+        redirectChild.uuidString, "http://127.0.0.1:49168/secret", "Blocked", false, false, false)
+      #expect(fixture.runtime.navigation[redirectChild.uuidString] == nil)
+      #expect(engine.tabEngines[redirectChild]?.localPage == nil)
+
+      // 5. Same-origin navigation (/ -> /login via pushState AND real navigation) keeps allowance.
+      _ = try await fixture.ask(
+        .goto, ["tab": fixture.id(openerID), "url": "http://127.0.0.1:49168/", "timeout": 0])
+      // pushState (no loading transition):
+      fixture.runtime.onTabChanged?(
+        openerID.uuidString, "http://127.0.0.1:49168/login", "Login", false, true, false)
+      #expect(
+        engine.tabEngines[openerID]?.localPage
+          == .allowed(try #require(URL(string: "http://127.0.0.1:49168/login"))))
+      let afterPushState = try openChild(
+        from: openerID, url: "http://127.0.0.1:49168/oauth-popup")
+      #expect(
+        fixture.runtime.navigation[afterPushState.uuidString]
+          == [.allow("http://127.0.0.1:49168/oauth-popup")])
+
+      // Real same-origin navigation (loading: true -> false):
+      fixture.runtime.onTabChanged?(
+        openerID.uuidString, "http://127.0.0.1:49168/dashboard", "Dashboard", true, true, false)
+      fixture.runtime.onTabChanged?(
+        openerID.uuidString, "http://127.0.0.1:49168/dashboard", "Dashboard", false, true, false)
+      #expect(
+        engine.tabEngines[openerID]?.localPage
+          == .allowed(try #require(URL(string: "http://127.0.0.1:49168/dashboard"))))
+      let afterRealNav = try openChild(
+        from: openerID, url: "http://127.0.0.1:49168/settings-popup")
+      #expect(
+        fixture.runtime.navigation[afterRealNav.uuidString]
+          == [.allow("http://127.0.0.1:49168/settings-popup")])
+
+      // 6. Leaving to a public page clears the allowance; returning to localhost by the page stays refused.
+      fixture.runtime.onTabChanged?(
+        openerID.uuidString, "https://elsewhere.example/done", "Done", false, true, false)
+      #expect(engine.tabEngines[openerID]?.localPage == nil)
+      fixture.runtime.onTabChanged?(
+        openerID.uuidString, "http://127.0.0.1:49168/", "Back", false, true, false)
+      #expect(engine.tabEngines[openerID]?.localPage == nil)
+      let afterReturn = try openChild(from: openerID, url: "http://127.0.0.1:49168/again")
+      #expect(fixture.runtime.navigation[afterReturn.uuidString] == nil)
+      #expect(engine.tabEngines[afterReturn]?.localPage == nil)
+
+      // Child leaving its allowed localhost page also loses its allowance.
+      fixture.runtime.onTabChanged?(
+        sameOriginChild.uuidString, "https://elsewhere.example/done", "Done", false, false, false)
+      #expect(engine.tabEngines[sameOriginChild]?.localPage == nil)
+      let afterLeave = try openChild(from: sameOriginChild, url: "http://127.0.0.1:49168/again")
+      #expect(fixture.runtime.navigation[afterLeave.uuidString] == nil)
+      #expect(engine.tabEngines[afterLeave]?.localPage == nil)
+    }
+
     @Test func redirectCannotGrantANewLocalAllowance() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

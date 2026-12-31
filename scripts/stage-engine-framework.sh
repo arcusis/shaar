@@ -36,6 +36,9 @@ for helper in helpers:
     info.pop("CFBundleIconName", None)
     # UNUserNotificationCenter ignores NSUserNotificationAlertStyle ("alert") and defaults
     # third-party helpers to temporary banners unless UNDefaultSettings opts into modal alerts (#4627).
+    # Note: UNUserNotificationCenter.UNDefaultSettings is an undocumented Apple Info.plist key
+    # read by usernoted for modern UNUserNotificationCenter clients; a future macOS release
+    # could change or stop honoring it.
     info["UNUserNotificationCenter"] = {
         "UNDefaultSettings": {
             "UNSettingAlerts": True,

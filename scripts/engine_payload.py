@@ -822,6 +822,8 @@ class SignedPackaging(NamedTuple):
 
     files: dict[str, bytes]
     removed: set[str]
+    # Info.plist overrides per path; Alerts helpers carry the undocumented Apple
+    # UNUserNotificationCenter.UNDefaultSettings dictionary (#4627).
     info: dict[str, dict[str, Any]]
     localized_names: dict[str, str]
     # Added components must be disjoint from the pinned archive. None denotes

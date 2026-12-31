@@ -86,6 +86,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("page_requests", ("tab_comes_forward", "certificate_choice", "space_questions")),
     ("extensions_settings_pictures", ("extensions_settings_pictures",)),
     ("muted_tabs", ("muted_tabs",)),
+    ("password_secure_input", ("password_secure_input",)),
+    ("tab_sound_ducking", ("tab_sound_ducking",)),
     ("inspector_selected", ("inspector_selected",)),
     ("agents", ("agent_pages", "agent_tabs")),
     ("agent_tools", ("agent_start", "agent_organize", "agent_page_tools")),

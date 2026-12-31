@@ -7,6 +7,7 @@
 
 import AppKit
 import ApplicationServices
+import Carbon
 import CoreAudio
 
 struct Failure: Error, CustomStringConvertible { let description: String }
@@ -1461,6 +1462,7 @@ func run(_ arguments: [String]) throws {
     }
     try printJSON(pixels(in: arguments[1], at: points))
   case ("sounding", 1): try printJSON(soundingPrograms())
+  case ("secure-input", 1): try printJSON(["enabled": IsSecureEventInputEnabled()])
   case ("activate", 2):
     let application = NSRunningApplication(processIdentifier: try process(arguments[1]))
     try printJSON(["activated": application?.activate() ?? false])

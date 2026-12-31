@@ -419,6 +419,15 @@ static void (^ShaarMediaRefreshAfterControl(ARCShaarRuntime *runtime,
                completion:ShaarMediaRefreshAfterControl(self, tabID)];
 }
 
+- (BOOL)setMediaDuckingMultiplier:(double)multiplier tabID:(NSString *)tabID {
+  if (!std::isfinite(multiplier) || multiplier < 0 || multiplier > 1) return NO;
+  NSString *profileID = [self shaarProfileIDForTabID:tabID];
+  if (!profileID) return NO;
+  return [self shaarSubmit:SHAAR_OP_MEDIA_CONTROL profileID:profileID tabID:tabID
+                  payload:@{@"schemaVersion": @1, @"command": @(SHAAR_MEDIA_SET_DUCKING), @"value": @(multiplier)}
+               completion:nil];
+}
+
 @end
 
 static NSString *ARCMediaSessionActionName(ARCMediaSessionAction action) {

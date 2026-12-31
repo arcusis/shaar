@@ -377,6 +377,10 @@ class Desktop:
         """The programs that send sound to a device now, each with its number and its path."""
         return self.call("sounding")
 
+    def secure_input(self) -> bool:
+        """Whether macOS Secure Event Input is currently enabled."""
+        return bool(self.call("secure-input").get("enabled"))
+
     def activate(self, pid: int) -> None:
         self.call("activate", pid)
 

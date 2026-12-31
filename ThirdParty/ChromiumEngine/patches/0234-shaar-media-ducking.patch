@@ -1,0 +1,73 @@
+diff --git a/content/browser/media/session/media_session_impl.cc b/content/browser/media/session/media_session_impl.cc
+index 4d45fb044c..808931f949 100644
+--- a/content/browser/media/session/media_session_impl.cc
++++ b/content/browser/media/session/media_session_impl.cc
+@@ -851,6 +851,11 @@ void MediaSessionImpl::SetDuckingVolumeMultiplier(double multiplier) {
+   ducking_volume_multiplier_ = std::clamp(multiplier, 0.0, 1.0);
+ }
+ 
++void MediaSessionImpl::SetEmbedderVolumeMultiplier(double multiplier) {
++  embedder_volume_multiplier_ = std::clamp(multiplier, 0.0, 1.0);
++  UpdateVolumeMultiplier();
++}
++
+ void MediaSessionImpl::SetAudioFocusGroupId(
+     const base::UnguessableToken& group_id) {
+   audio_focus_group_id_ = group_id;
+@@ -913,7 +918,8 @@ void MediaSessionImpl::UpdateVolumeMultiplier() {
+ }
+ 
+ double MediaSessionImpl::GetVolumeMultiplier() const {
+-  return is_ducking_ ? ducking_volume_multiplier_ : kUnduckedVolumeMultiplier;
++  return (is_ducking_ ? ducking_volume_multiplier_ : kUnduckedVolumeMultiplier) *
++         embedder_volume_multiplier_;
+ }
+ 
+ bool MediaSessionImpl::IsActive() const {
+@@ -1627,6 +1633,8 @@ bool MediaSessionImpl::AddOneShotPlayer(MediaSessionPlayerObserver* observer,
+   if (result == AudioFocusDelegate::AudioFocusResult::kFailed)
+     return false;
+ 
++  observer->OnSetVolumeMultiplier(player_id, GetVolumeMultiplier());
++
+   const PlayerIdentifier identifier(observer, player_id);
+   if (!one_shot_players_.contains(identifier)) {
+     one_shot_players_.insert(identifier);
+diff --git a/content/browser/media/session/media_session_impl.h b/content/browser/media/session/media_session_impl.h
+index 41ef57c623..ef973f70b9 100644
+--- a/content/browser/media/session/media_session_impl.h
++++ b/content/browser/media/session/media_session_impl.h
+@@ -205,6 +205,10 @@ class MediaSessionImpl : public MediaSession,
+   // Set the volume multiplier applied during ducking.
+   CONTENT_EXPORT void SetDuckingVolumeMultiplier(double multiplier) override;
+ 
++  // Set an embedder-controlled volume multiplier applied independently of
++  // audio-focus ducking.
++  CONTENT_EXPORT void SetEmbedderVolumeMultiplier(double multiplier) override;
++
+   // Set the audio focus group id for this media session. Sessions in the same
+   // group can share audio focus. Setting this to null will use the browser
+   // default value.
+@@ -660,6 +664,7 @@ class MediaSessionImpl : public MediaSession,
+   base::UnguessableToken audio_focus_group_id_ = base::UnguessableToken::Null();
+ 
+   double ducking_volume_multiplier_;
++  double embedder_volume_multiplier_ = 1.0;
+ 
+   // True if the WebContents associated with this MediaSessionImpl is focused.
+   bool focused_ = false;
+diff --git a/content/public/browser/media_session.h b/content/public/browser/media_session.h
+index 34787cf9e1..7f605accf8 100644
+--- a/content/public/browser/media_session.h
++++ b/content/public/browser/media_session.h
+@@ -82,6 +82,10 @@ class MediaSession : public media_session::mojom::MediaSession {
+   // Set the volume multiplier applied during ducking.
+   virtual void SetDuckingVolumeMultiplier(double multiplier) = 0;
+ 
++  // Set an embedder-controlled volume multiplier applied independently of
++  // audio-focus ducking.
++  virtual void SetEmbedderVolumeMultiplier(double multiplier) = 0;
++
+   // Set the audio focus group id for this media session. Sessions in the same
+   // group can share audio focus. Setting this to null will use the browser
+   // default value. This will only have any effect if audio focus grouping is

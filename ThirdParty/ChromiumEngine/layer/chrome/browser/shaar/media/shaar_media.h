@@ -32,6 +32,10 @@ void RetargetMediaTracker(MediaTracker* tracker,
 // without this reason Chromium takes a mute back with the next page.
 void SetTabMuted(content::WebContents* contents, bool muted);
 
+// Ducks tab audio via MediaSession multiplier (< 1.0) or soft-ramps back
+// to 1.0 and stops ducking. Does not alter page JS volume or tab mute state.
+void SetTabDucking(content::WebContents* contents, double multiplier);
+
 // A tab that is put to sleep gets new contents, which would be heard again. They
 // take the mute over with its reason, so that Chromium's sound setting of the
 // site still decides about its own mute when the tab wakes up.

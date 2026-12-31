@@ -22,7 +22,11 @@
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "content/public/test/browser_task_environment.h"
 #include "crypto/sha2.h"
+#include "base/logging.h"
+#include "extensions/browser/extension_error.h"
 #include "extensions/browser/extension_install_prompt_client.h"
+#include "extensions/common/install_warning.h"
+#include "extensions/common/stack_frame.h"
 #include "extensions/browser/install_prompt_data.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/permissions/api_permission_set.h"
@@ -74,6 +78,59 @@ TEST(ShaarExtensionsModuleTest,
       content_script_host_is_active = true;
   }
   EXPECT_TRUE(content_script_host_is_active);
+}
+
+TEST(ShaarExtensionsModuleTest,
+     EncodeExtensionErrorsIncludesConsoleAndInstallWarningsBounded) {
+  const std::string ext_id(32, 'a');
+  extensions::ErrorList console_errors;
+  console_errors.push_back(std::make_unique<extensions::ManifestError>(
+      ext_id, u"Invalid manifest permission", "permissions", u"unknown"));
+
+  auto runtime_error = std::make_unique<extensions::RuntimeError>(
+      ext_id, false, u"background.js", u"Uncaught ReferenceError: boom",
+      extensions::StackTrace(), GURL("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/background.js"),
+      logging::LOGGING_ERROR, 0, 0, true);
+  runtime_error->set_occurrences(4);
+  console_errors.push_back(std::move(runtime_error));
+
+  std::vector<extensions::InstallWarning> warnings;
+  // Duplicate of manifest error message must not be repeated.
+  warnings.emplace_back("Invalid manifest permission", "permissions");
+  warnings.emplace_back("Unrecognized manifest key 'foo'.", "foo");
+
+  base::ListValue encoded =
+      shaar::extensions_host::EncodeExtensionErrors(console_errors, warnings);
+  ASSERT_EQ(encoded.size(), 3u);
+
+  const auto& first = encoded[0].GetDict();
+  EXPECT_EQ(*first.FindString("type"), "manifest");
+  EXPECT_EQ(*first.FindString("severity"), "warning");
+  EXPECT_EQ(*first.FindString("message"), "Invalid manifest permission");
+  EXPECT_EQ(*first.FindInt("occurrences"), 1);
+
+  const auto& second = encoded[1].GetDict();
+  EXPECT_EQ(*second.FindString("type"), "runtime");
+  EXPECT_EQ(*second.FindString("severity"), "error");
+  EXPECT_EQ(*second.FindString("message"), "Uncaught ReferenceError: boom");
+  EXPECT_EQ(*second.FindString("source"), "background.js");
+  EXPECT_EQ(*second.FindInt("occurrences"), 4);
+
+  const auto& third = encoded[2].GetDict();
+  EXPECT_EQ(*third.FindString("type"), "manifest");
+  EXPECT_EQ(*third.FindString("severity"), "warning");
+  EXPECT_EQ(*third.FindString("message"), "Unrecognized manifest key 'foo'.");
+  EXPECT_EQ(*third.FindString("source"), "foo");
+  EXPECT_EQ(*third.FindInt("occurrences"), 1);
+
+  // Bounded at 50 entries even when many warnings are present.
+  std::vector<extensions::InstallWarning> many_warnings;
+  for (int i = 0; i < 80; ++i) {
+    many_warnings.emplace_back("Warning #" + std::to_string(i), "key");
+  }
+  base::ListValue bounded = shaar::extensions_host::EncodeExtensionErrors(
+      extensions::ErrorList(), many_warnings);
+  EXPECT_EQ(bounded.size(), 50u);
 }
 
 TEST(ShaarExtensionsModuleTest, ComponentExtensionsStayInternal) {

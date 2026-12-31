@@ -425,6 +425,66 @@ struct SettingsPagesTests {
     #expect(page.element("settings.extensions.unpacked.remove.\(unpackedID)")?.isEnabled == true)
   }
 
+  @Test func unpackedExtensionsSurfaceRealErrorBadgeAndDecodeEngineErrors() async throws {
+    let raw = Data(
+      #"""
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "Broken Dev Extension",
+        "version": "1.2.0",
+        "description": "",
+        "enabled": true,
+        "mayDisable": true,
+        "permissions": [],
+        "hostPermissions": [],
+        "fromWebStore": false,
+        "errors": [
+          {
+            "type": "manifest",
+            "severity": "warning",
+            "message": "Unrecognized manifest key 'foo'.",
+            "source": "manifest.json",
+            "occurrences": 1
+          },
+          {
+            "type": "runtime",
+            "severity": "error",
+            "message": "Uncaught TypeError: Cannot read properties of undefined",
+            "source": "background.js",
+            "occurrences": 3
+          }
+        ]
+      }
+      """#.utf8)
+    let decoded = try JSONDecoder().decode(ManagedExtension.self, from: raw)
+    #expect(decoded.errors.count == 2)
+    #expect(decoded.errors[0].type == .manifest)
+    #expect(decoded.errors[0].severity == .warning)
+    #expect(decoded.errors[1].type == .runtime)
+    #expect(decoded.errors[1].severity == .error)
+    #expect(decoded.errors[1].occurrences == 3)
+
+    let runtime = UnpackedExtensionTestRuntime(initial: [decoded])
+    let preferences = BrowserPreferencesStore()
+    let profileID = UUID()
+    let model = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: profileID)
+    model.setDeveloperMode(true)
+    model.refresh()
+
+    let page = open(
+      Form { UnpackedExtensionSettings(model: model, load: {}) }.formStyle(.grouped))
+    defer { finish(page) }
+
+    #expect(
+      await settles(page) {
+        page.element("settings.extensions.unpacked.errors.\(decoded.id)") != nil
+      })
+    let errorsButton = try #require(
+      page.element("settings.extensions.unpacked.errors.\(decoded.id)"))
+    #expect(errorsButton.text == SettingsL10n.plural("%d Errors", count: 2))
+  }
+
   @Test func theRulesOnThePageAreTheRulesOfTheBrowser() throws {
     for host in ["localhost", "shop.localhost", "shop.test", "127.0.0.1", "[::1]"] {
       let url = try #require(URL(string: "http://\(host)/"))
@@ -615,6 +675,12 @@ private final class UnpackedExtensionTestRuntime: ARCShaarRuntime {
         "description": item.description, "enabled": item.enabled,
         "mayDisable": item.mayDisable, "permissions": item.permissions,
         "hostPermissions": item.hostPermissions, "fromWebStore": item.fromWebStore,
+        "errors": item.errors.map {
+          [
+            "type": $0.type.rawValue, "severity": $0.severity.rawValue,
+            "message": $0.message, "source": $0.source, "occurrences": $0.occurrences,
+          ]
+        },
       ]
     }
     let data = try? JSONSerialization.data(withJSONObject: payload)

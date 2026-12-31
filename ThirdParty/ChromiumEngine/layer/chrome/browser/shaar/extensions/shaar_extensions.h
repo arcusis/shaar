@@ -12,7 +12,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 #include "base/files/file_path.h"
+#include "base/values.h"
+#include "extensions/browser/error_map.h"
+#include "extensions/common/install_warning.h"
 #include "extensions/common/manifest.h"
 
 class Browser;
@@ -49,6 +53,10 @@ bool SharedHomeVersionSatisfied(std::string_view installed,
 namespace shaar::extensions_host {
 // Component extensions remain installed in Chromium but are not user entries.
 bool ShouldListLocation(extensions::mojom::ManifestLocation location);
+// Encodes bounded manifest/runtime errors for an unpacked extension row.
+base::ListValue EncodeExtensionErrors(
+    const extensions::ErrorList& console_errors,
+    const std::vector<extensions::InstallWarning>& install_warnings);
 // Loopback Web Store fixtures are accepted only by verification engine runs.
 bool WebStoreFitURLAllowed(const GURL& url, bool testing);
 // Canonicalizes and restricts the verification component to the marked root.

@@ -8,6 +8,62 @@ import ChromiumBridge
 import CryptoKit
 import Foundation
 
+/// A manifest or runtime error reported by Chromium for an unpacked extension.
+struct ManagedExtensionError: Identifiable, Equatable, Decodable {
+  enum Kind: String, Equatable, Decodable {
+    case manifest
+    case runtime
+    case `internal`
+
+    var label: String {
+      switch self {
+      case .manifest: SettingsL10n.string("Manifest")
+      case .runtime: SettingsL10n.string("Runtime")
+      case .internal: SettingsL10n.string("Internal")
+      }
+    }
+  }
+
+  enum Severity: String, Equatable, Decodable {
+    case warning
+    case error
+  }
+
+  let type: Kind
+  let severity: Severity
+  let message: String
+  let source: String
+  let occurrences: Int
+
+  var id: String { "\(type.rawValue)|\(severity.rawValue)|\(source)|\(message)" }
+
+  init(
+    type: Kind, severity: Severity, message: String, source: String = "", occurrences: Int = 1
+  ) {
+    self.type = type
+    self.severity = severity
+    self.message = BrowserExtensionText.sanitizedForDisplay(message)
+    self.source = BrowserExtensionText.sanitizedForDisplay(source)
+    self.occurrences = max(1, occurrences)
+  }
+
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    let rawType = try values.decodeIfPresent(String.self, forKey: .type) ?? "runtime"
+    let rawSeverity = try values.decodeIfPresent(String.self, forKey: .severity) ?? "error"
+    self.init(
+      type: Kind(rawValue: rawType) ?? .runtime,
+      severity: Severity(rawValue: rawSeverity) ?? .error,
+      message: try values.decode(String.self, forKey: .message),
+      source: try values.decodeIfPresent(String.self, forKey: .source) ?? "",
+      occurrences: try values.decodeIfPresent(Int.self, forKey: .occurrences) ?? 1)
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type, severity, message, source, occurrences
+  }
+}
+
 /// An installed extension as `chrome.management` reports it for one profile.
 struct ManagedExtension: Identifiable, Equatable, Decodable {
   let id: String
@@ -22,11 +78,14 @@ struct ManagedExtension: Identifiable, Equatable, Decodable {
   var incognitoEnabled: Bool? = nil
   /// Installed from the Chrome Web Store. Only these can be made global.
   var fromWebStore = false
+  /// Manifest and runtime errors reported by the engine for unpacked extensions.
+  var errors: [ManagedExtensionError] = []
 
   init(
     id: String, name: String, version: String, description: String, enabled: Bool,
     mayDisable: Bool, permissions: [String], hostPermissions: [String],
-    siteAccess: String? = nil, incognitoEnabled: Bool? = nil, fromWebStore: Bool = false
+    siteAccess: String? = nil, incognitoEnabled: Bool? = nil, fromWebStore: Bool = false,
+    errors: [ManagedExtensionError] = []
   ) {
     self.id = id
     self.name = BrowserExtensionText.sanitizedForDisplay(name)
@@ -39,6 +98,7 @@ struct ManagedExtension: Identifiable, Equatable, Decodable {
     self.siteAccess = siteAccess.map(BrowserExtensionText.sanitizedForDisplay)
     self.incognitoEnabled = incognitoEnabled
     self.fromWebStore = fromWebStore
+    self.errors = errors
   }
 
   init(from decoder: Decoder) throws {
@@ -54,12 +114,13 @@ struct ManagedExtension: Identifiable, Equatable, Decodable {
       hostPermissions: try values.decode([String].self, forKey: .hostPermissions),
       siteAccess: try values.decodeIfPresent(String.self, forKey: .siteAccess),
       incognitoEnabled: try values.decodeIfPresent(Bool.self, forKey: .incognitoEnabled),
-      fromWebStore: try values.decodeIfPresent(Bool.self, forKey: .fromWebStore) ?? false)
+      fromWebStore: try values.decodeIfPresent(Bool.self, forKey: .fromWebStore) ?? false,
+      errors: try values.decodeIfPresent([ManagedExtensionError].self, forKey: .errors) ?? [])
   }
 
   private enum CodingKeys: String, CodingKey {
     case id, name, version, description, enabled, mayDisable, permissions, hostPermissions,
-      siteAccess, incognitoEnabled, fromWebStore
+      siteAccess, incognitoEnabled, fromWebStore, errors
   }
 
   func help(actionTitle: String?) -> String {

@@ -645,6 +645,81 @@ struct LocalhostConsoleNetworkTests {
     tools.clearConsole()
     #expect(tools.console.isEmpty)
   }
+
+  @Test func nativePopoverPresentsFromAnchorUpdatesAndResetsOnTransientClose() throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: -20_000, y: -20_000, width: 400, height: 300),
+      styleMask: [], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+
+    let anchor = LocalhostIssuesPopoverAnchorView(
+      frame: NSRect(x: 320, y: 12, width: 64, height: 24))
+    window.contentView?.addSubview(anchor)
+    #expect(anchor.hitTest(NSPoint(x: 340, y: 20)) == nil)
+
+    var presented = true
+    var closedCount = 0
+    var showCalls: [(NSRect, NSView, NSRectEdge)] = []
+    var closeCalls = 0
+    let coordinator = LocalhostIssuesPopoverCoordinator<Text>(
+      setPresented: { presented = $0 },
+      onDidClose: { closedCount += 1 },
+      showHandler: { _, rect, view, edge in
+        showCalls.append((rect, view, edge))
+      },
+      closeHandler: { _ in
+        closeCalls += 1
+      }
+    )
+    coordinator.anchorView = anchor
+
+    coordinator.sync(isPresented: true, reduceMotion: false, content: Text("one"), asyncShow: false)
+    let popover = try #require(coordinator.popover)
+    #expect(popover.behavior == .transient)
+    #expect(popover.animates)
+    #expect(popover.delegate === coordinator)
+    #expect(coordinator.hostingController?.sizingOptions == .preferredContentSize)
+    #expect(showCalls.count == 1)
+    #expect(showCalls.first?.0 == anchor.bounds)
+    #expect(showCalls.first?.1 === anchor)
+    #expect(showCalls.first?.2 == .maxY)
+
+    // Updating content while shown updates the hosting controller without re-presenting.
+    coordinator.sync(isPresented: true, reduceMotion: true, content: Text("two"), asyncShow: false)
+    #expect(showCalls.count == 1)
+    #expect(!popover.animates)
+
+    // Transient AppKit close resets SwiftUI state and records dismissal for reopen debounce.
+    coordinator.popoverDidClose(Notification(name: NSPopover.didCloseNotification, object: popover))
+    #expect(!presented)
+    #expect(!coordinator.isShowingPopover)
+    #expect(closedCount == 1)
+    #expect(
+      !LocalhostErrorPill.shouldOpenAfterTransientDismiss(
+        now: 100.1, lastDismissedUptime: 100.0))
+    #expect(
+      LocalhostErrorPill.shouldOpenAfterTransientDismiss(
+        now: 100.25, lastDismissedUptime: 100.0))
+
+    // Programmatic dismiss (Open Console / Clear / tab switch) closes the active popover.
+    presented = true
+    coordinator.sync(
+      isPresented: true, reduceMotion: false, content: Text("three"), asyncShow: false)
+    #expect(showCalls.count == 2)
+    coordinator.sync(
+      isPresented: false, reduceMotion: false, content: Text("three"), asyncShow: false)
+    #expect(closeCalls == 1)
+    #expect(!coordinator.isShowingPopover)
+
+    // Dismantle clears delegate and tears down popover state cleanly.
+    coordinator.sync(
+      isPresented: true, reduceMotion: false, content: Text("four"), asyncShow: false)
+    coordinator.closeImmediately()
+    #expect(closeCalls == 2)
+    #expect(coordinator.popover == nil)
+    #expect(coordinator.hostingController == nil)
+  }
 }
 
 @MainActor

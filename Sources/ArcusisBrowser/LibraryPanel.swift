@@ -24,16 +24,28 @@ enum LibraryPanelSearch {
     items: [BrowserBookmark], collapsed: Set<UUID>, query: String
   ) -> [BrowserBookmark] {
     if !query.isEmpty {
-      return items.filter {
-        matches("\($0.title) \($0.address ?? "") \($0.path)", query: query)
+      var matches: [BrowserBookmark] = []
+      for item in items {
+        if Task.isCancelled { return [] }
+        if Self.matches("\(item.title) \(item.address ?? "") \(item.path)", query: query) {
+          matches.append(item)
+        }
       }
+      return matches
     }
+    if collapsed.isEmpty { return items }
     var hiddenDepth: Int?
     return items.filter { item in
       if let hidden = hiddenDepth, item.depth > hidden { return false }
       hiddenDepth = item.isFolder && collapsed.contains(item.id) ? item.depth : nil
       return true
     }
+  }
+
+  @concurrent static func search(_ items: [BrowserBookmark], query: String) async
+    -> [BrowserBookmark]
+  {
+    bookmarkRows(items: items, collapsed: [], query: query)
   }
 
   static func history(_ entries: [BrowserHistoryEntry], query: String) -> [BrowserHistoryEntry] {
@@ -76,6 +88,32 @@ enum LibraryPanelFooterAccessibility {
   }
 }
 
+struct LibraryBookmarkSearch: Equatable {
+  let revision: UUID?
+  let query: String
+}
+
+struct LibraryBookmarkSearchState {
+  private(set) var completed: (search: LibraryBookmarkSearch, rows: [BrowserBookmark])?
+
+  mutating func record(_ rows: [BrowserBookmark], for search: LibraryBookmarkSearch) {
+    completed = (search, rows)
+  }
+
+  mutating func clear() {
+    completed = nil
+  }
+
+  func rows(for search: LibraryBookmarkSearch) -> [BrowserBookmark]? {
+    guard let completed, completed.search.revision == search.revision else { return nil }
+    return completed.rows
+  }
+
+  func isLoading(for search: LibraryBookmarkSearch, hasTree: Bool) -> Bool {
+    !search.query.isEmpty && hasTree && rows(for: search) == nil
+  }
+}
+
 struct LibraryPanel: View {
   let store: BrowserStore
   let profileID: UUID
@@ -83,6 +121,7 @@ struct LibraryPanel: View {
   static var titleAccessibilityTraits: AccessibilityTraits { .isHeader }
   @State private var section: LibrarySection
   @State private var query = ""
+  @State private var searchState = LibraryBookmarkSearchState()
   @State private var collapsed: Set<UUID> = []
   @State private var removing: UUID?
 
@@ -97,9 +136,16 @@ struct LibraryPanel: View {
   private var busy: Bool { store.library.mutating.contains(key) }
   private var loading: Bool { store.library.loading.contains(key) }
   private var tree: BookmarkTree? { store.library.bookmarks[profileID] }
+  private var search: LibraryBookmarkSearch {
+    LibraryBookmarkSearch(
+      revision: store.library.bookmarkRevisions[profileID],
+      query: section == .bookmarks ? query : "")
+  }
+
   private var bookmarks: [BrowserBookmark] {
-    guard let tree else { return [] }
-    return LibraryPanelSearch.bookmarkRows(items: tree.items, collapsed: collapsed, query: query)
+    guard section == .bookmarks, let tree else { return [] }
+    if !query.isEmpty { return searchState.rows(for: search) ?? [] }
+    return LibraryPanelSearch.bookmarkRows(items: tree.items, collapsed: collapsed, query: "")
   }
   private var searchLabel: String {
     PanelsL10n.string(section == .bookmarks ? "Search Bookmarks" : "Search History")
@@ -143,6 +189,7 @@ struct LibraryPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if loading
         && (section == .bookmarks ? tree == nil : store.library.history[profileID] == nil)
+        || searchState.isLoading(for: search, hasTree: tree != nil)
       {
         ProgressView()
           .accessibilityLabel(LibraryPanelAccessibility.loadingLabel())
@@ -204,7 +251,18 @@ struct LibraryPanel: View {
     }
     .padding(24).frame(width: 600, height: 480)
     .background(Color(nsColor: .windowBackgroundColor))
+    .task(id: search) {
+      let request = search
+      guard !request.query.isEmpty, let tree else {
+        searchState.clear()
+        return
+      }
+      let rows = await LibraryPanelSearch.search(tree.items, query: request.query)
+      guard !Task.isCancelled, request == search else { return }
+      searchState.record(rows, for: request)
+    }
     .onChange(of: query) { _, query in
+      if query.isEmpty { searchState.clear() }
       if section == .history { store.library.historySearch.search(query, in: profileID) }
     }
     .onDisappear { store.library.historySearch.stop() }

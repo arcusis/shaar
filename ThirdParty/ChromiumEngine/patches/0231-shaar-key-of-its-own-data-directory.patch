@@ -1,0 +1,17 @@
+diff --git a/chrome/browser/browser_process_impl.cc b/chrome/browser/browser_process_impl.cc
+index 10c7020991..ca70c9235a 100644
+--- a/chrome/browser/browser_process_impl.cc
++++ b/chrome/browser/browser_process_impl.cc
+@@ -1686,7 +1686,11 @@ void BrowserProcessImpl::PreMainMessageLoopRun() {
+ 
+ #if BUILDFLAG(IS_MAC)
+   if (base::FeatureList::IsEnabled(features::kUseKeychainKeyProvider)) {
+-    if (!base::FeatureList::IsEnabled(
++    // Shaar always names its data directory with --user-data-dir. The key for
++    // other directories would lock it out of every cookie, password and
++    // protected setting that earlier versions have saved.
++    if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") ||
++        !base::FeatureList::IsEnabled(
+             features::kKeychainKeyProviderUserDataDirProtection) ||
+         chrome::IsUsingDefaultDataDirectory().value_or(false)) {
+       providers.emplace_back(

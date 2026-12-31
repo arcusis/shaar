@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0044-shaar-quit-cancellation-callback.patch"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
-# Pinned copy of chrome/browser/lifetime/browser_close_manager.cc at tag 157.0.8103.51.
-TAG_SOURCE = ROOT / "Tests/Fixtures/ChromiumSource/157.0.8103.51/chrome/browser/lifetime/browser_close_manager.cc.txt"
-TAG_SOURCE_SHA256 = "313c6a02ed029b6fe3d8ecaa7078faf8b77c2a3b9aa0ef2f214b33ba2aa0e80c"
+# Pinned copy of chrome/browser/lifetime/browser_close_manager.cc at tag 159.0.8154.113.
+TAG_SOURCE = ROOT / "Tests/Fixtures/ChromiumSource/159.0.8154.113/chrome/browser/lifetime/browser_close_manager.cc.txt"
+TAG_SOURCE_SHA256 = "1fd810d62001941363f5683802eea73d139b2895815cce90e47a2d851563430c"
 RELEASE_QUIT_EXPORTS = (
     "_shaar_test_quit_dialog_audit",
     "_shaar_test_quit_dialog_cancel",

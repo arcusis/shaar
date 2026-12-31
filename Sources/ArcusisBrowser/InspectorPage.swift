@@ -23,7 +23,8 @@ struct InspectorPage: View {
           #endif
           ChromiumPage(
             engine: engine, tabID: tabID, autofocus: autofocus,
-            isInWebKit: engine.webKitTabs.page(tabID) != nil
+            isInWebKit: engine.webKitTabs.page(tabID) != nil,
+            isNativeFile: engine.nativeFileTabs.page(tabID) != nil
           )
           .overlay(alignment: .bottomTrailing) {
             if let state = engine.localhostErrorPills[tabID],
@@ -67,7 +68,8 @@ extension InspectorModel {
   var viewportTarget: TabPanelLeaseCenter.Target? {
     guard isOpen, !isPrivate, target.origin != nil, let engine, !engine.isClosed,
       engine.store?.session.profileID(forTabID: target.tabID) == target.profileID,
-      engine.webKitTabs.page(target.tabID) == nil
+      engine.webKitTabs.page(target.tabID) == nil,
+      engine.nativeFileTabs.page(target.tabID) == nil
     else { return nil }
     return TabPanelLeaseCenter.Target(
       tabID: target.tabID.uuidString, profileID: target.profileID.uuidString,

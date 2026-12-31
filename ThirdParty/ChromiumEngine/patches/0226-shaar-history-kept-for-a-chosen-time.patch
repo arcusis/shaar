@@ -1,24 +1,26 @@
 diff --git a/components/history/core/browser/expire_history_backend.h b/components/history/core/browser/expire_history_backend.h
+index 7660bab888..bac33a63de 100644
 --- a/components/history/core/browser/expire_history_backend.h
 +++ b/components/history/core/browser/expire_history_backend.h
-@@ -81,6 +81,12 @@
-   // Begins periodic expiration of history older than the given threshold. This
+@@ -84,6 +84,12 @@ class ExpireHistoryBackend {
    // will continue until the object is deleted.
    void StartExpiringOldStuff(base::TimeDelta expiration_threshold);
-+
+ 
 +  // Zero until StartExpiringOldStuff(). The setter is for the time after it.
 +  base::TimeDelta expiration_threshold() const { return expiration_threshold_; }
 +  void set_expiration_threshold(base::TimeDelta threshold) {
 +    expiration_threshold_ = threshold;
 +  }
- 
++
    // Deletes everything associated with a URL until `end_time`.
    void DeleteURL(const GURL& url, base::Time end_time);
+ 
 diff --git a/components/history/core/browser/history_backend.cc b/components/history/core/browser/history_backend.cc
+index b210bed27c..1491d7924a 100644
 --- a/components/history/core/browser/history_backend.cc
 +++ b/components/history/core/browser/history_backend.cc
-@@ -1392,8 +1392,11 @@
-   db_->GetStartDate(&first_recorded_time_);
+@@ -1372,8 +1372,11 @@ void HistoryBackend::InitImpl(
+   BeginSingletonTransaction();
  
    // Start expiring old stuff.
 -  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("keep-old-history"))
@@ -30,7 +32,7 @@ diff --git a/components/history/core/browser/history_backend.cc b/components/his
  }
  
  void HistoryBackend::CloseAllDatabases() {
-@@ -1621,7 +1624,7 @@
+@@ -1591,7 +1594,7 @@ void HistoryBackend::AddPagesWithDetails(const URLRows& urls,
  }
  
  bool HistoryBackend::IsExpiredVisitTime(const base::Time& time) const {
@@ -39,7 +41,7 @@ diff --git a/components/history/core/browser/history_backend.cc b/components/his
      return false;
    return time < expirer_.GetCurrentExpirationTime();
  }
-@@ -3764,6 +3767,26 @@
+@@ -3740,6 +3743,26 @@ void HistoryBackend::DeleteURLsUntil(
    Commit();
  }
  
@@ -67,16 +69,55 @@ diff --git a/components/history/core/browser/history_backend.cc b/components/his
      const std::set<GURL>& restrict_urls,
      std::optional<std::string> restrict_app_id,
 diff --git a/components/history/core/browser/history_backend.h b/components/history/core/browser/history_backend.h
+index f254a7ea5d..8ca2a1c851 100644
 --- a/components/history/core/browser/history_backend.h
 +++ b/components/history/core/browser/history_backend.h
-@@ -806,6 +806,10 @@
-   // Deletes all visits to urls until the corresponding timestamp.
+@@ -802,6 +802,10 @@ class HistoryBackend : public base::RefCountedThreadSafe<HistoryBackend>,
    void DeleteURLsUntil(
        const std::vector<std::pair<GURL, base::Time>>& urls_and_timestamps);
-+
+ 
 +  // Deletes everything older than `time` now, and from now on whatever gets
 +  // older. Shaar's backends delete nothing by age before the first call.
 +  void KeepHistoryFor(base::TimeDelta time);
- 
++
    // Calls ExpireHistoryBackend::ExpireHistoryBetween and commits the change.
    void ExpireHistoryBetween(const std::set<GURL>& restrict_urls,
+                             std::optional<std::string> restrict_app_id,
+diff --git a/components/history/core/browser/visit_database.cc b/components/history/core/browser/visit_database.cc
+index 524d8ede67..2b0d095fac 100644
+--- a/components/history/core/browser/visit_database.cc
++++ b/components/history/core/browser/visit_database.cc
+@@ -1315,6 +1315,18 @@ DailyVisitsResult VisitDatabase::GetDailyVisitsToOrigin(
+   return result;
+ }
+ 
++bool VisitDatabase::GetStartDate(base::Time* first_visit) {
++  sql::Statement statement(GetDB().GetCachedStatement(
++      SQL_FROM_HERE,
++      "SELECT MIN(visit_time) FROM visits WHERE visit_time != 0"));
++  if (!statement.Step() || statement.ColumnInt64(0) == 0) {
++    *first_visit = base::Time::Now();
++    return false;
++  }
++  *first_visit = statement.ColumnTime(0);
++  return true;
++}
++
+ VisitID VisitDatabase::GetMaxVisitIDInUse() {
+   sql::Statement statement(
+       GetDB().GetCachedStatement(SQL_FROM_HERE, "SELECT MAX(id) FROM visits"));
+diff --git a/components/history/core/browser/visit_database.h b/components/history/core/browser/visit_database.h
+index 225a933774..4b286c83b9 100644
+--- a/components/history/core/browser/visit_database.h
++++ b/components/history/core/browser/visit_database.h
+@@ -277,6 +277,10 @@ class VisitDatabase {
+       base::Time end_time,
+       VisitQuery404sPolicy policy_for_404_visits);
+ 
++  // Finds the time of the oldest visit. Without any visit the answer is false
++  // and the time is now.
++  bool GetStartDate(base::Time* first_visit);
++
+   // Returns the maximum VisitID that is currently used in the DB. Due to
+   // AUTOINCREMENT, any VisitIDs created after this call are guaranteed to be
+   // larger than the returned value.

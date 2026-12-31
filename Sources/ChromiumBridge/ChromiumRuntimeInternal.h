@@ -54,6 +54,7 @@ void ARCSetPictureInPictureWindowObserver(ARCPictureInPictureWindowObserver obse
                      capability:(NSUInteger)capability tabID:(NSString *)tabID
                        windowID:(NSString *)windowID contextID:(NSString *)contextID
                      completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion;
+- (void)forgetDevToolsDecodeQueueForTabID:(NSString *)tabID;
 @end
 
 @interface ARCShaarRuntime (ExtensionPopupOwner)

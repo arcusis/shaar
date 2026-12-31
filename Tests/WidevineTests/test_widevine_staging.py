@@ -51,7 +51,7 @@ class WidevineSignatureTests(unittest.TestCase):
                 "4.10.1.2", "a" * 64, 32))
             request = json.loads(open_url.call_args.args[0].data)["request"]
             self.assertEqual(request["@updater"], "chrome")
-            self.assertEqual(request["prodversion"], "157.0.8103.51")
+            self.assertEqual(request["prodversion"], "159.0.8154.113")
             self.assertEqual(request["prodchannel"], "stable")
             self.assertEqual(request["nacl_arch"], "arm64")
             self.assertEqual(request["acceptformat"], "crx3,download,puff")

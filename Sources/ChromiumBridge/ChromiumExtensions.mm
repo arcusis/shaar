@@ -224,6 +224,10 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
           completion(rows ? ShaarJSONString(rows) : nil);
         } else {
           [ShaarExtensionState(self).lists removeObjectForKey:validated];
+          if (operation == ARCExtensionManagementOperationUninstall ||
+              (operation == ARCExtensionManagementOperationSetEnabled && !enabled)) {
+            [self shaarClosePopupsForExtensionID:extensionID profileID:validated];
+          }
           completion(@"true");
         }
       }];
@@ -245,7 +249,16 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   BOOL accepted = [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_MANAGE
       profileID:validated tabID:tab payload:payload
       completion:^(NSString *json, shaar_error_code code) {
-        if (code == SHAAR_OK) [ShaarExtensionState(self).lists removeObjectForKey:validated];
+        if (code == SHAAR_OK) {
+          [ShaarExtensionState(self).lists removeObjectForKey:validated];
+          NSString *action = [payload[@"action"] isKindOfClass:NSString.class] ? payload[@"action"] : nil;
+          NSString *extensionID = [payload[@"extensionId"] isKindOfClass:NSString.class] ? payload[@"extensionId"] : nil;
+          BOOL disabling = [action isEqualToString:@"setEnabled"] &&
+              [payload[@"enabled"] isKindOfClass:NSNumber.class] && ![payload[@"enabled"] boolValue];
+          if (extensionID.length && ([action isEqualToString:@"uninstall"] || disabling)) {
+            [self shaarClosePopupsForExtensionID:extensionID profileID:validated];
+          }
+        }
         completion(json, (NSInteger)code);
       } syncCode:&syncCode];
   if (!accepted) completion(nil, syncCode == SHAAR_OK ? SHAAR_CHROMIUM_ERROR : syncCode);
@@ -351,6 +364,40 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   if (![self viewForExtensionPopupID:popupID]) return nil;
   return @{@"windowID": windowID, @"tabID": tabID, @"profileID": profileID};
 }
+- (void)shaarReconcileExtensionPopupForWindowID:(NSString *)windowID
+                                  selectedTabID:(nullable NSString *)tabID
+                                      profileID:(nullable NSString *)profileID {
+  if (!windowID.length) return;
+  ARCShaarExtensionState *state = ShaarExtensionState(self);
+  NSString *popupID = state.popupIDs[windowID];
+  if (!popupID) return;
+  NSDictionary *info = state.popupInfo[popupID];
+  NSString *popupProfileID = info[@"profileID"];
+  if (ARCProfileIDsMatch(popupProfileID, profileID)) {
+    if (tabID.length && ![info[@"tabID"] isEqualToString:tabID]) {
+      // Atomic rebind: update popupInfo[popupID][@"tabID"] in the same step as
+      // tab selection so shaarExtensionPopupOwnerForID: never points at the old tab.
+      NSMutableDictionary *updated = [info mutableCopy];
+      updated[@"tabID"] = tabID;
+      state.popupInfo[popupID] = [updated copy];
+    }
+    return;
+  }
+  [self closeExtensionPopupForWindowID:windowID];
+}
+
+- (void)shaarClosePopupsForExtensionID:(NSString *)extensionID profileID:(NSString *)profileID {
+  if (!extensionID.length || !profileID.length) return;
+  ARCShaarExtensionState *state = ShaarExtensionState(self);
+  for (NSString *popupID in state.popupInfo.allKeys) {
+    NSDictionary *info = state.popupInfo[popupID];
+    if ([info[@"extensionID"] isEqualToString:extensionID] &&
+        ARCProfileIDsMatch(info[@"profileID"], profileID)) {
+      [self closeExtensionPopupForWindowID:info[@"windowID"]];
+    }
+  }
+}
+
 - (void)closeExtensionPopup { [self closeExtensionPopupForWindowID:self.primaryWindowID]; }
 - (void)closeExtensionPopupForWindowID:(NSString *)windowID {
   ARCShaarExtensionState *state = ShaarExtensionState(self);
@@ -364,8 +411,8 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   [state.popupInfo removeObjectForKey:popupID];
   NSString *profileID = info[@"profileID"];
   NSString *tabID = info[@"tabID"];
-  if (profileID && tabID) [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_POPUP_CLOSE
-      profileID:profileID tabID:tabID allowsProfileOnly:NO
+  if (profileID.length) [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_POPUP_CLOSE
+      profileID:profileID tabID:tabID allowsProfileOnly:(tabID.length == 0)
       payload:@{@"schemaVersion": @1, @"popupId": popupID}
       completion:nil];
   if (self.onExtensionPopupClosed) self.onExtensionPopupClosed(popupID);
@@ -395,14 +442,35 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
     for (NSString *key in state.actionTitles.allKeys)
       if ([key hasPrefix:prefix]) [state.actionTitles removeObjectForKey:key];
   }
-  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqualToString:@"closed"])
+  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqualToString:@"closed"]) {
     [fit shaarTabWillCloseID:tabID];
-  if ((event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqualToString:@"closed"]) ||
-      (event->kind == SHAAR_EVENT_NAVIGATION && [payload[@"phase"] isEqualToString:@"started"])) {
     for (NSString *popupID in state.popupInfo.allKeys) {
       NSDictionary *info = state.popupInfo[popupID];
-      if ([info[@"tabID"] isEqualToString:tabID])
-        [self closeExtensionPopupForWindowID:info[@"windowID"]];
+      if (![info[@"tabID"] isEqualToString:tabID]) continue;
+      NSString *windowID = info[@"windowID"];
+      NSString *profileID = info[@"profileID"];
+      if (![self shaarExtensionPopupViewForID:popupID windowID:windowID]) {
+        [self closeExtensionPopupForWindowID:windowID];
+        continue;
+      }
+      NSString *selected = [self shaarSelectedTabIDForWindowID:windowID
+                                                     profileID:profileID
+                                                excludingTabID:tabID];
+      if (selected.length) {
+        NSMutableDictionary *updated = [info mutableCopy];
+        updated[@"tabID"] = selected;
+        state.popupInfo[popupID] = [updated copy];
+      } else if ([self shaarHasRemainingTabInWindowID:windowID
+                                            profileID:profileID
+                                       excludingTabID:tabID]) {
+        // Never pick a random background tab: leave the popup unbound until the next
+        // tab of this profile is selected so nothing can fill or prompt in the meantime.
+        NSMutableDictionary *updated = [info mutableCopy];
+        [updated removeObjectForKey:@"tabID"];
+        state.popupInfo[popupID] = [updated copy];
+      } else {
+        [self closeExtensionPopupForWindowID:windowID];
+      }
     }
   }
   if (event->kind == SHAAR_EVENT_NAVIGATION)

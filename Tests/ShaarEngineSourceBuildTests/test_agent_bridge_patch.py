@@ -30,8 +30,9 @@ class AgentBridgePatchTests(unittest.TestCase):
             self.assertIn(guard, patch)
 
     def test_patch_starts_by_creating_the_agent_bridge_header(self):
-        self.assertTrue(PATCH.read_text().startswith(
-            '--- /dev/null\n+++ b/content/public/browser/shaar_agent_bridge.h\n'
+        first_file = PATCH.read_text().split("\n@@", 1)[0]
+        self.assertTrue(first_file.endswith(
+            "--- /dev/null\n+++ b/content/public/browser/shaar_agent_bridge.h"
         ))
 
 

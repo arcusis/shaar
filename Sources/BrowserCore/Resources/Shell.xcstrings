@@ -2805,6 +2805,22 @@
         }
       }
     },
+    "from %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "from %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מ־%@"
+          }
+        }
+      }
+    },
     "Previous session available (%d tabs)": {
       "localizations": {
         "en": {

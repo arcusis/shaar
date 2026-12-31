@@ -1,7 +1,8 @@
 diff --git a/ui/base/cocoa/base_view.mm b/ui/base/cocoa/base_view.mm
+index 536291a2d6..8d92a80915 100644
 --- a/ui/base/cocoa/base_view.mm
 +++ b/ui/base/cocoa/base_view.mm
-@@ -58,6 +58,15 @@
+@@ -58,6 +58,15 @@ - (void)disableTracking {
    }
  }
  
@@ -15,9 +16,9 @@ diff --git a/ui/base/cocoa/base_view.mm b/ui/base/cocoa/base_view.mm
 +}
 +
  - (void)handleLeftMouseUp:(NSEvent*)theEvent {
-   DCHECK_EQ(theEvent.type, NSEventTypeLeftMouseUp);
+   CHECK_EQ(theEvent.type, NSEventTypeLeftMouseUp, base::NotFatalUntil::M163);
    _dragging = NO;
-@@ -174,9 +183,16 @@
+@@ -174,9 +183,16 @@ - (void)viewDidUnhide {
    // Re-create the tracking area when unhiding so AppKit re-evaluates cursor
    // containment and sends mouseEntered:/mouseMoved: if the cursor is inside
    // the unhidden view (balancing the synthesized mouseExited: in -viewDidHide).

@@ -20,7 +20,7 @@ class HeadlessCGWindowRegistryPatchTests(unittest.TestCase):
         paths = [entry["file"] for entry in entries]
         position = paths.index(str(PATCH.relative_to(ROOT)))
         self.assertEqual(
-            "ThirdParty/ChromiumEngine/patches/0150-shaar-pinned-build-tools.patch",
+            "ThirdParty/ChromiumEngine/patches/0085-shaar-javascript-dialogs.patch",
             paths[position - 1],
         )
 

@@ -28,14 +28,28 @@
 namespace shaar {
 namespace {
 
-// Match Chromium's UnitTestTestSuite cleanup: a BrowserTaskEnvironment destroys
-// its in-process service, but the cached Mojo remote otherwise survives into
-// the next test and can reference the previous DNS notifier.
-class NetworkServiceReset final : public testing::EmptyTestEventListener {
+// Like Chromium's own unit tests, each test has a browser process of its own:
+// it is torn down with the task environment of the test. The cached Mojo remote
+// of the in-process network service would otherwise survive into the next test
+// and could reference the previous DNS notifier.
+class BrowserProcessForEachTest final : public testing::EmptyTestEventListener {
  public:
+  void OnTestStart(const testing::TestInfo&) override {
+    TestingBrowserProcess::CreateInstance();
+    publisher_host_factory_resetter_ =
+        apps::AppServiceProxyFactory::GetInstance()->SetPublisherHostFactory(
+            std::make_unique<apps::PublisherHostFactoryImpl>());
+  }
+
   void OnTestEnd(const testing::TestInfo&) override {
+    publisher_host_factory_resetter_.reset();
+    TestingBrowserProcess::TearDownAndDeleteInstance();
     content::ResetNetworkServiceForTesting();
   }
+
+ private:
+  std::optional<base::AutoReset<std::unique_ptr<apps::PublisherHostFactory>>>
+      publisher_host_factory_resetter_;
 };
 
 class ShaarTestSuite final : public content::ContentTestSuiteBase {
@@ -65,16 +79,11 @@ class ShaarTestSuite final : public content::ContentTestSuiteBase {
     content::ContentTestSuiteBase::RegisterContentSchemes(
         content::GetContentClientForTesting());
     content::ContentTestSuiteBase::RegisterInProcessThreads();
-    publisher_host_factory_resetter_ =
-        apps::AppServiceProxyFactory::GetInstance()->SetPublisherHostFactory(
-            std::make_unique<apps::PublisherHostFactoryImpl>());
-    TestingBrowserProcess::CreateInstance();
-    testing::UnitTest::GetInstance()->listeners().Append(new NetworkServiceReset());
+    testing::UnitTest::GetInstance()->listeners().Append(
+        new BrowserProcessForEachTest());
   }
 
   void Shutdown() override {
-    TestingBrowserProcess::TearDownAndDeleteInstance();
-    publisher_host_factory_resetter_.reset();
     content_client_initializer_.reset();
     ui::ResourceBundle::CleanupSharedInstance();
     content::ContentTestSuiteBase::Shutdown();
@@ -83,8 +92,6 @@ class ShaarTestSuite final : public content::ContentTestSuiteBase {
  private:
   std::unique_ptr<content::TestContentClientInitializer>
       content_client_initializer_;
-  std::optional<base::AutoReset<std::unique_ptr<apps::PublisherHostFactory>>>
-      publisher_host_factory_resetter_;
 };
 
 }  // namespace

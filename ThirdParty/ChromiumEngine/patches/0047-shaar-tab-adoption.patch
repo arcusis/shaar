@@ -1,6 +1,8 @@
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+index 4a8fc85cff..6c9b200352 100644
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-@@ -17,6 +17,7 @@
+@@ -20,6 +20,7 @@
  #include "chrome/browser/content_settings/page_specific_content_settings_delegate.h"
  #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
  #include "chrome/browser/devtools/devtools_window.h"
@@ -8,7 +10,7 @@
  #include "chrome/browser/file_select_helper.h"
  #include "chrome/browser/headless/headless_mode_util.h"
  #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
-@@ -666,6 +667,11 @@
+@@ -725,6 +726,11 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
      const blink::mojom::WindowFeatures& window_features,
      bool user_gesture,
      bool* was_blocked) {
@@ -17,10 +19,10 @@
 +          user_gesture)) {
 +    return nullptr;
 +  }
-   FullscreenController* fullscreen_controller =
-       exclusive_access_manager_->fullscreen_controller();
- #if BUILDFLAG(IS_MAC)
-@@ -745,6 +751,7 @@
+   // Handle a window.open() split tab request. The renderer chooses a tab or
+   // popup disposition as the fallback, and the browser decides whether to
+   // create the split. The renderer doesn't send the request if the user's
+@@ -832,6 +838,7 @@ void BrowserWebContentsDelegate::ActivateContents(
    }
    browser_->GetTabStripModel()->ActivateTabAt(index);
    window_->Activate();

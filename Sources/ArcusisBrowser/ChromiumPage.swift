@@ -33,6 +33,7 @@ struct ChromiumPage: NSViewRepresentable {
   /// A tab keeps its place when it changes its engine. SwiftUI then replaces the page's view only
   /// because this value is another one.
   var isInWebKit = false
+  var isNativeFile = false
 
   func makeNSView(context: Context) -> ChromiumPageContainerView {
     ChromiumPageContainerView()
@@ -318,7 +319,7 @@ final class ChromiumPageContainerView: NSView {
   func usesFallbackMenu(
     for page: NSView, lookup: (String) -> Protocol? = NSProtocolFromString
   ) -> Bool {
-    !(page is WKWebView) && nativeMenuPage !== page
+    !(page is WKWebView) && !(page is NativeFilePageHostView) && nativeMenuPage !== page
       && lookup("ShaarPageMenuExtension") == nil
   }
 

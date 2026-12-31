@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+#include "build/branding_buildflags.h"
 #include "chrome/browser/shaar/engine/shaar_module_registry.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 
@@ -40,6 +41,18 @@ TEST(ShaarLifecycleQuitTest, QuitWithOptionsChecksInputBeforeEngineState) {
   EXPECT_FALSE(shaar::lifecycle::QuitSkipsBeforeUnload(nullptr));
 }
 
+// Chromium without Google branding asks a server for field trials only if a
+// switch names that server.
+TEST(ShaarLifecycleProbeTest, NothingAsksAServerForFieldTrials) {
+  EXPECT_FALSE(BUILDFLAG(GOOGLE_CHROME_BRANDING));
+  for (const bool testing : {false, true}) {
+    for (const std::string& argument : shaar::lifecycle::ChromeMainArguments(
+             "/test/Shaar", "/tmp/data", "en", testing)) {
+      EXPECT_FALSE(argument.contains("variations")) << argument;
+    }
+  }
+}
+
 TEST(ShaarLifecycleProbeTest, BackgroundSwitchesAreVerificationOnly) {
   const auto production = shaar::lifecycle::ChromeMainArguments(
       "/test/Shaar", "/tmp/prod", "en", false);
@@ -53,7 +66,9 @@ TEST(ShaarLifecycleProbeTest, BackgroundSwitchesAreVerificationOnly) {
   for (const auto& arguments : {production, verification}) {
     for (const char* option : {"--shaar-embedder", "--no-first-run",
                                "--skia-graphite-dawn-backend=metal",
-                               "--disable-features=HttpsFirstDialogUi,FedCm",
+                               "--disable-features=HttpsFirstDialogUi,FedCm,"
+                               "WebAppInstallation,InstallElement,"
+                               "WebAuthenticationAmbientSignin",
                                "--enable-features=DocumentPipStandaloneWindow,SkiaGraphite,BackForwardCache"}) {
       EXPECT_NE(std::find(arguments.begin(), arguments.end(), option),
                 arguments.end());

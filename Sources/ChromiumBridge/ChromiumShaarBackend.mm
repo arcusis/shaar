@@ -90,12 +90,14 @@ BOOL ShaarHiddenBrowserCannotBecomeKeyOrMain(id self, SEL _cmd) {
   return NO;
 }
 
+static ARCActivationGuard *gShaarActivationGuard = nil;
+
 void KeepShaarBehindOtherApps(Class hiddenBrowserClass) {
-  static ARCActivationGuard *guard = nil;
-  guard = [[ARCActivationGuard alloc] init];
-  [guard watchApplicationWithCenter:NSNotificationCenter.defaultCenter];
-  [guard guardWindowClass:hiddenBrowserClass];
-  [guard watchNotificationDelegateClass:NSClassFromString(@"AlertUNNotificationCenterDelegate")];
+  gShaarActivationGuard = [[ARCActivationGuard alloc] init];
+  [gShaarActivationGuard watchApplicationWithCenter:NSNotificationCenter.defaultCenter];
+  [gShaarActivationGuard guardWindowClass:hiddenBrowserClass];
+  [gShaarActivationGuard
+      watchNotificationDelegateClass:NSClassFromString(@"AlertUNNotificationCenterDelegate")];
 }
 
 void InstallHiddenBrowserWindowSuppressionGuard(void) {
@@ -1559,7 +1561,13 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     // accepting a different tab also invalidates stale host completions.
     if (ARCShouldIgnoreHostTabActivation(payload[@"source"], tabID,
                                          _shaarSelectedTabs[windowID])) return;
+    NSString *previousTabID = _shaarSelectedTabs[windowID];
     _shaarSelectedTabs[windowID] = tabID;
+    if (![previousTabID isEqualToString:tabID]) {
+      [self shaarReconcileExtensionPopupForWindowID:windowID
+                                      selectedTabID:tabID
+                                          profileID:profileID];
+    }
     if (self.onTabActivated)
       self.onTabActivated(tabID, profileID);
     return;
@@ -1589,6 +1597,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (windowID && [_shaarSelectedTabs[windowID] isEqualToString:tabID])
       [_shaarSelectedTabs removeObjectForKey:windowID];
     [_devToolsSessions removeObjectForKey:tabID];
+    [self forgetDevToolsDecodeQueueForTabID:tabID];
     [_shaarTabs removeObjectForKey:tabID];
     [_shaarClearedActiveTabs removeObject:tabID];
     [self forgetShaarMediaForTabID:tabID];
@@ -1830,7 +1839,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (NSString *)primaryWindowID { return _shaarPrimaryWindowID; }
 - (BOOL)isQuitting { return _shaarQuitting; }
-- (NSString *)chromiumVersion { return @"157.0.8103.51"; }
+- (NSString *)chromiumVersion { return @"159.0.8154.113"; }
 - (NSWindow *)window { return [self windowForID:_shaarPrimaryWindowID]; }
 - (NSView *)hostView { return [self hostViewForWindowID:_shaarPrimaryWindowID]; }
 
@@ -1951,6 +1960,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (findID) { [_shaarFindTokens removeObjectForKey:findID]; [_shaarFindRequests removeObjectForKey:tabID]; }
     [_shaarClearedActiveTabs removeObject:tabID];
     [_devToolsSessions removeObjectForKey:tabID];
+    [self forgetDevToolsDecodeQueueForTabID:tabID];
     [_shaarTabs removeObjectForKey:tabID];
     [_shaarTabWindows removeObjectForKey:tabID];
     [_shaarTabProfiles removeObjectForKey:tabID];
@@ -2164,9 +2174,14 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   if (!window || !tab) return;
   shaar_error error = EmptyError();
   if (_symbols.tab_view_attach(_shaarEngine, window, tab, &error) != SHAAR_OK) return;
-  if (![_shaarSelectedTabs[windowID] isEqualToString:tabID])
-    [self closeExtensionPopupForWindowID:windowID];
+  NSString *previousTabID = _shaarSelectedTabs[windowID];
+  NSString *nextProfileID = _shaarTabProfiles[tabID];
   _shaarSelectedTabs[windowID] = tabID;
+  if (![previousTabID isEqualToString:tabID]) {
+    [self shaarReconcileExtensionPopupForWindowID:windowID
+                                    selectedTabID:tabID
+                                        profileID:nextProfileID];
+  }
   [_shaarClearedActiveTabs removeObject:tabID];
   // Native notifications must unwind before reentering TabStripModel. Host
   // actions can activate immediately, without waiting behind Chromium's pump.
@@ -2342,6 +2357,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (void)activateProfileID:(NSString *)profileID windowID:(NSString *)windowID {
   NSString *canonicalID = ARCCanonicalProfileID(profileID);
   if (!canonicalID) return;
+  [self shaarReconcileExtensionPopupForWindowID:windowID
+                                  selectedTabID:nil
+                                      profileID:profileID];
   [self submitWindowID:windowID profileID:profileID
              operation:SHAAR_OP_WINDOW_SET_ACTIVE_PROFILE
                payload:@{@"schemaVersion": @1, @"profileID": canonicalID}];
@@ -2538,6 +2556,23 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   ARCShaarRepliesInternal::ShaarReplyHandler reply = nil;
   if (completion) reply = ^(const shaar_result *result) {
     NSError *failure = ShaarResultError(result, @"Shaar profile operation failed.");
+    if (operation == SHAAR_OP_BOOKMARK_TREE && ARCShaarRepliesInternal::ShaarResultReadable(result) &&
+        result->payload_json.data && result->payload_json.size) {
+      // The ABI owns the bytes only until this callback returns.
+      NSData *bytes = [NSData dataWithBytes:result->payload_json.data length:result->payload_json.size];
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        id object = [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil];
+        NSDictionary *tree = [object isKindOfClass:NSDictionary.class] ? object : nil;
+        NSError *error = failure;
+        if (failure && [tree[@"tooLarge"] isEqual:@YES]) {
+          error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadTooLargeError userInfo:nil];
+        } else if (!error && !tree) {
+          error = ShaarError(@"Shaar returned an invalid profile response.");
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(error ? nil : tree, error); });
+      });
+      return;
+    }
     if (failure) { completion(nil, failure); return; }
     NSDictionary *value = ARCShaarRepliesInternal::ShaarPayloadObject(result);
     completion(value, value ? nil : ShaarError(@"Shaar returned an invalid profile response."));
@@ -3026,6 +3061,32 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   return popupView ? (__bridge NSView *)popupView(_shaarEngine, window, Bytes(popupID)) : nil;
 }
 
+- (nullable NSString *)shaarSelectedTabIDForWindowID:(NSString *)windowID
+                                           profileID:(NSString *)profileID
+                                      excludingTabID:(NSString *)excludedTabID {
+  if (!windowID.length || !profileID.length) return nil;
+  NSString *selected = _shaarSelectedTabs[windowID];
+  if (selected.length && ![selected isEqualToString:excludedTabID] && _shaarTabs[selected] &&
+      ARCProfileIDsMatch(_shaarTabProfiles[selected], profileID)) {
+    return selected;
+  }
+  return nil;
+}
+
+- (BOOL)shaarHasRemainingTabInWindowID:(NSString *)windowID
+                             profileID:(NSString *)profileID
+                        excludingTabID:(NSString *)excludedTabID {
+  if (!windowID.length || !profileID.length) return NO;
+  for (NSString *candidate in _shaarTabs.allKeys) {
+    if ([candidate isEqualToString:excludedTabID]) continue;
+    if ([_shaarTabWindows[candidate] isEqualToString:windowID] &&
+        ARCProfileIDsMatch(_shaarTabProfiles[candidate], profileID)) {
+      return YES;
+    }
+  }
+  return NO;
+}
+
 - (void)quit {
   [self quitWithOptions:0];
 }
@@ -3112,10 +3173,49 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [self endStalledQuit];
 }
 
+void ARCRunWithHardCap(
+    NSTimeInterval timeoutSeconds, dispatch_block_t cleanup, dispatch_block_t onExit) {
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  __block _Atomic(bool) exited = false;
+  dispatch_block_t exitOnce = ^{
+    bool expected = false;
+    if (__c11_atomic_compare_exchange_strong(&exited, &expected, true,
+                                              __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+      onExit();
+    }
+  };
+  int64_t timeoutNanos = (int64_t)(MAX(0.0, timeoutSeconds) * (double)NSEC_PER_SEC);
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, timeoutNanos)) != 0) {
+      exitOnce();
+    }
+  });
+  cleanup();
+  dispatch_semaphore_signal(done);
+  exitOnce();
+}
+
 /// Chromium's shutdown stalls on an invisible modal or extension keep-alive. End at once, so
-/// relaunching Shaar is never blocked.
+/// relaunching Shaar is never blocked. Release AppKit text input sessions (and any AutoFill panel)
+/// before _exit(0) with a hard 200 ms cap so quit itself never hangs.
 - (void)endStalledQuit {
-  _exit(0);
+  ARCRunWithHardCap(
+      0.2,
+      ^{
+        for (NSWindow *window in [NSApp windows]) {
+          [window endEditingFor:nil];
+          if (window.firstResponder != window) {
+            [window makeFirstResponder:nil];
+          }
+        }
+        NSTextInputContext *context = [NSTextInputContext currentInputContext];
+        [context discardMarkedText];
+        [context deactivate];
+        [NSApp updateWindows];
+      },
+      ^{
+        _exit(0);
+      });
 }
 
 - (void)resolveInstallRequestID:(NSString *)requestID accepted:(BOOL)accepted {
@@ -3667,4 +3767,8 @@ BOOL ARCShaarShouldSuppressStatusSurfaceFocus(NSWindow *window) {
   if (!window || window.parentWindow != nil) return NO;
   return window.styleMask == NSWindowStyleMaskBorderless &&
          window.level == NSStatusWindowLevel;
+}
+
+extern "C" ARCActivationGuard *ARCShaarActivationGuard(void) {
+  return gShaarActivationGuard;
 }

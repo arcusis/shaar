@@ -388,7 +388,8 @@ class FloatingVideoTests(unittest.TestCase):
             desktop.pixels.side_effect = pixels
             app = mock.Mock(desktop=desktop)
             app.floating_windows.return_value = [{"title": title, "layer": 3, "frame": self.FRAME} for title in titles]
-            departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
+            with mock.patch.object(departures, "FOLLOW_UP_SECONDS", 0):
+                departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
             return ev.checks[0].status
 
     def test_the_video_counts_with_and_without_the_shade(self):
@@ -409,6 +410,81 @@ class FloatingVideoTests(unittest.TestCase):
 
     def test_no_window_fails(self):
         self.assertEqual(self.status([214, 91, 15], []), evidence.FAIL)
+
+    def test_draw_pass_has_no_followup_overhead(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev, desktop = evidence.Evidence(Path(directory)), fake_desktop()
+            desktop.pixels.side_effect = lambda _, points: [[214, 91, 15]] * len(points)
+            app = mock.Mock(desktop=desktop)
+            app.floating_windows.return_value = [{"title": "Picture in Picture", "layer": 3, "frame": self.FRAME}]
+            with (
+                mock.patch.object(departures, "crop_window") as crop,
+                mock.patch.object(departures.time, "sleep") as sleep,
+            ):
+                departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
+            self.assertEqual(ev.checks[0].status, evidence.PASS)
+            desktop.screenshot.assert_not_called()
+            crop.assert_not_called()
+            sleep.assert_not_called()
+            self.assertFalse(list(Path(directory).rglob("*followup.json")))
+
+    def test_draw_failure_captures_ten_cropped_followups_and_stays_red(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev, desktop = evidence.Evidence(Path(directory)), fake_desktop()
+            desktop.pixels.side_effect = lambda _, points: [[25, 25, 25]] * len(points)
+            app = mock.Mock(desktop=desktop)
+            app.floating_windows.return_value = [{"title": "Picture in Picture", "layer": 3, "frame": self.FRAME}]
+            cropped_names = []
+
+            def fake_crop(frame, path):
+                cropped_names.append(path.name)
+                return True
+
+            with (
+                mock.patch.object(departures, "FOLLOW_UP_INTERVAL", 0),
+                mock.patch.object(departures, "crop_window", side_effect=fake_crop),
+            ):
+                departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
+
+            self.assertEqual(ev.checks[0].status, evidence.FAIL)
+            self.assertEqual(desktop.screenshot.call_count, 10)
+            self.assertEqual(cropped_names, [f"round 1-draw-fail-+{second:02d}s.png" for second in range(1, 11)])
+            desktop.move.assert_not_called()
+            desktop.click.assert_not_called()
+            followup_files = list(Path(directory).rglob("round 1-draw-fail-followup.json"))
+            self.assertEqual(len(followup_files), 1)
+            samples = json.loads(followup_files[0].read_text(encoding="utf-8"))
+            self.assertEqual([item["second"] for item in samples], list(range(1, 11)))
+            self.assertTrue(all(item["center"] == [25, 25, 25] and item["frame"] == self.FRAME for item in samples))
+            self.assertTrue(all(item["drawn"] is False for item in samples))
+
+    def test_draw_failure_without_window_skips_followup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev, desktop = evidence.Evidence(Path(directory)), fake_desktop()
+            app = mock.Mock(desktop=desktop)
+            app.floating_windows.return_value = []
+            with mock.patch.object(departures, "crop_window") as crop:
+                departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
+            self.assertEqual(ev.checks[0].status, evidence.FAIL)
+            desktop.screenshot.assert_not_called()
+            crop.assert_not_called()
+
+    def test_draw_failure_followup_errors_do_not_abort_round(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev, desktop = evidence.Evidence(Path(directory)), fake_desktop()
+            desktop.pixels.side_effect = lambda _, points: [[25, 25, 25]] * len(points)
+            desktop.screenshot.side_effect = RuntimeError("screencapture failed")
+            app = mock.Mock(desktop=desktop)
+            app.floating_windows.return_value = [{"title": "Picture in Picture", "layer": 3, "frame": self.FRAME}]
+            with mock.patch.object(departures, "FOLLOW_UP_INTERVAL", 0):
+                departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
+            self.assertEqual([(c.name, c.status) for c in ev.checks],
+                             [(f"{departures.DRAWN} (round 1)", evidence.FAIL)])
+            followup_files = list(Path(directory).rglob("round 1-draw-fail-followup.json"))
+            self.assertEqual(len(followup_files), 1)
+            samples = json.loads(followup_files[0].read_text(encoding="utf-8"))
+            self.assertEqual([item["second"] for item in samples], list(range(1, 11)))
+            self.assertTrue(all("screencapture failed" in item.get("error", "") for item in samples))
 
     def above_dock(self, *tops):
         """The results for a video at this place, on the screen of a hosted runner."""

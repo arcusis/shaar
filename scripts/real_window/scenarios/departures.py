@@ -12,7 +12,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 import contextlib
 from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 import time
 
 from browser import Browser, BrowserError
@@ -26,6 +28,8 @@ from steps import Case, run_cases, with_new_profile
 ROUNDS = 10
 OPEN_SPACE_ROUNDS = 3
 HOLD_SECONDS = 3
+FOLLOW_UP_SECONDS = 10
+FOLLOW_UP_INTERVAL = 1.0
 SECONDS_BEFORE = 1  # What the page reported just before a departure is kept too.
 DRAWN = "the floating video is drawn on the screen"
 ABOVE_DOCK = "the whole video is above the Dock"
@@ -51,6 +55,21 @@ def place_in_the_corner(browser: Browser) -> tuple[float, float]:
 
 def open_again(browser: Browser) -> None:
     subprocess.run(["open", "-a", browser.app], check=True)
+
+
+def crop_window(frame: dict, path: Path) -> bool:
+    """Saves a cropped screenshot of frame using macOS screencapture. Returns True when written."""
+    width, height = int(round(frame["width"])), int(round(frame["height"]))
+    if width <= 0 or height <= 0:
+        return False
+    rect = f"{int(round(frame['x']))},{int(round(frame['y']))},{width},{height}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        done = subprocess.run(["screencapture", "-x", "-R", rect, str(path)],
+                              capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0 and path.is_file()
 
 
 def restore_from_dock(browser: Browser) -> None:
@@ -183,6 +202,63 @@ class Departure:
         self.view.check(f"{DRAWN} ({label})", drawn,
                         {"pixels": rows, "windows": [{key: item[key] for key in ("title", "layer", "frame")}
                                                        for item in windows]})
+        if not drawn and windows:
+            self.capture_draw_failure_followup(label, windows[0]["frame"])
+
+    def capture_draw_failure_followup(self, label: str, initial_frame: dict) -> None:
+        """Captures 1 cropped PiP screenshot per second for 10s after a draw failure without touching the mouse."""
+        if FOLLOW_UP_SECONDS <= 0:
+            return
+        samples: list[dict] = []
+        started = time.monotonic()
+        try:
+            with tempfile.TemporaryDirectory() as scratch:
+                tmp_full = Path(scratch) / "full.png"
+                for second in range(1, FOLLOW_UP_SECONDS + 1):
+                    remaining = started + second * FOLLOW_UP_INTERVAL - time.monotonic()
+                    if remaining > 0:
+                        time.sleep(remaining)
+                    entry: dict[str, object] = {"second": second, "frame": initial_frame}
+                    try:
+                        windows = self.browser.floating_windows()
+                        frame = windows[0]["frame"] if windows else initial_frame
+                        crop_path = self.view.path(f"{label}-draw-fail-+{second:02d}s.png")
+                        self.browser.desktop.screenshot(tmp_full)
+                        cx, cy = frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2
+                        center_pixels = self.browser.desktop.pixels(tmp_full, [(cx, cy)])
+                        center_rgb = center_pixels[0] if center_pixels else None
+                        rows = [self.clip_row(tmp_full, frame, height) for height in CLIP_ROWS]
+                        saved_png: str | None = None
+                        if crop_window(frame, crop_path):
+                            saved_png = crop_path.name
+                        elif tmp_full.is_file():
+                            crop_path.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(tmp_full, crop_path)
+                            saved_png = crop_path.name
+                        shaded = any(sum(map(is_shaded_clip, row)) >= 2 for row in rows)
+                        entry.update({
+                            "png": saved_png,
+                            "frame": frame,
+                            "window_present": bool(windows),
+                            "center": center_rgb,
+                            "pixels": rows,
+                            "drawn": shaded,
+                        })
+                        print(
+                            f"[draw-fail-followup] {self.view.name} {label} +{second:02d}s "
+                            f"center={center_rgb} drawn={shaded} frame={frame}",
+                            flush=True,
+                        )
+                    except Exception as error:
+                        entry["error"] = str(error)
+                        print(
+                            f"[draw-fail-followup] {self.view.name} {label} +{second:02d}s error={error}",
+                            flush=True,
+                        )
+                    samples.append(entry)
+            self.view.save(f"{label}-draw-fail-followup.json", samples)
+        except Exception as error:
+            print(f"[draw-fail-followup] {self.view.name} {label} failed to save followup: {error}", flush=True)
 
     def check_above_dock(self, label: str) -> None:
         """The Dock ends the screen area that macOS calls visible. No window at all is for the other checks."""

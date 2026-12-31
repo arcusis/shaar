@@ -1,0 +1,35 @@
+From: Shaar Chromium 159 Engine 83
+Subject: [PATCH] confirm DevTools folder access in the Shaar host window
+
+diff --git a/chrome/browser/devtools/devtools_ui_bindings.cc b/chrome/browser/devtools/devtools_ui_bindings.cc
+--- a/chrome/browser/devtools/devtools_ui_bindings.cc
++++ b/chrome/browser/devtools/devtools_ui_bindings.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/devtools/devtools_ui_bindings.h"
+ #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
++#include "chrome/browser/shaar/devtools/shaar_devtools_folder_permission.h"
+ 
+ #include <stddef.h>
+ 
+@@ -2883,6 +2884,20 @@
+     const std::string& directory_path,
+     const std::u16string& message,
+     DevToolsInfoBarDelegate::Callback callback) {
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    shaar::devtools::ConfirmDirectoryPermission(
++        web_contents_,
++        l10n_util::GetStringUTF16(
++            IDS_DEV_TOOLS_EDIT_DIRECTORY_PERMISSION_TITLE),
++        l10n_util::GetStringFUTF16(
++            IDS_FILE_SYSTEM_ACCESS_WRITE_PERMISSION_DIRECTORY_TEXT, u"DevTools",
++            base::FilePath::FromUTF8Unsafe(directory_path).LossyDisplayName()),
++        l10n_util::GetStringUTF16(
++            IDS_FILE_SYSTEM_ACCESS_EDIT_DIRECTORY_PERMISSION_ALLOW_TEXT),
++        l10n_util::GetStringUTF16(IDS_DEV_TOOLS_CONFIRM_DENY_BUTTON),
++        std::move(callback));
++    return;
++  }
+   if (base::FeatureList::IsEnabled(::features::kDevToolsNewPermissionDialog)) {
+     ShowDirectoryPermissionDialog(directory_path, std::move(callback));
+   } else {

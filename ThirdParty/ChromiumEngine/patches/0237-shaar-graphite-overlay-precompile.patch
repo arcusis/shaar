@@ -1,0 +1,164 @@
+From: Shaar Chromium 159 Engine 85
+Subject: [PATCH] precompile macOS DisplayP3 and overlay Graphite pipelines after startup
+
+diff --git a/gpu/command_buffer/service/graphite_precompile.h b/gpu/command_buffer/service/graphite_precompile.h
+--- a/gpu/command_buffer/service/graphite_precompile.h
++++ b/gpu/command_buffer/service/graphite_precompile.h
+@@ -19,6 +19,10 @@
+ void GraphitePerformPrecompilation(
+     std::unique_ptr<skgpu::graphite::PrecompileContext> precompileContext);
+ 
++GPU_GLES2_EXPORT
++void GraphitePerformOverlayPrecompilation(
++    std::unique_ptr<skgpu::graphite::PrecompileContext> precompileContext);
++
+ }  // namespace gpu
+ 
+ #endif  // GPU_COMMAND_BUFFER_SERVICE_GRAPHITE_PRECOMPILE_H_
+diff --git a/gpu/command_buffer/service/graphite_precompile.cc b/gpu/command_buffer/service/graphite_precompile.cc
+--- a/gpu/command_buffer/service/graphite_precompile.cc
++++ b/gpu/command_buffer/service/graphite_precompile.cc
+@@ -382,4 +382,91 @@
+   }
+ }
+ 
++void GraphitePerformOverlayPrecompilation(
++    std::unique_ptr<skgpu::graphite::PrecompileContext> precompileContext) {
++  if (!precompileContext) {
++    return;
++  }
++
++  auto make_yuv_p3 = []() {
++    SkColorInfo ci{kRGBA_8888_SkColorType, kPremul_SkAlphaType,
++                   SkColorSpace::MakeRGB(SkNamedTransferFn::kSRGB,
++                                         SkNamedGamut::kDisplayP3)};
++    PaintOptions paintOptions;
++    paintOptions.setShaders({::skgpu::graphite::PrecompileShaders::YUVImage(
++        YUVImageShaderFlags::kExcludeCubic, {&ci, 1})});
++    paintOptions.setBlendModes({SkBlendMode::kSrcOver});
++    return paintOptions;
++  };
++
++  auto make_yuv_srgb = []() {
++    SkColorInfo ci{kRGBA_8888_SkColorType, kPremul_SkAlphaType,
++                   SkColorSpace::MakeSRGB()};
++    PaintOptions paintOptions;
++    paintOptions.setShaders({::skgpu::graphite::PrecompileShaders::YUVImage(
++        YUVImageShaderFlags::kExcludeCubic, {&ci, 1})});
++    paintOptions.setBlendModes({SkBlendMode::kSrcOver});
++    return paintOptions;
++  };
++
++  const sk_sp<SkColorSpace> kDisplayP3 = SkColorSpace::MakeRGB(
++      SkNamedTransferFn::kSRGB, SkNamedGamut::kDisplayP3);
++  const sk_sp<SkColorSpace> kSRGB = SkColorSpace::MakeSRGB();
++
++  const RenderPassProperties kBGRA_1_N{DepthStencilFlags::kNone,
++                                       kBGRA_8888_SkColorType,
++                                       /* fDstCS= */ nullptr,
++                                       /* fRequiresMSAA= */ false};
++  const RenderPassProperties kBGRA_1_N_SRGB{DepthStencilFlags::kNone,
++                                            kBGRA_8888_SkColorType, kSRGB,
++                                            /* fRequiresMSAA= */ false};
++  const RenderPassProperties kBGRA_1_N_P3{DepthStencilFlags::kNone,
++                                          kBGRA_8888_SkColorType, kDisplayP3,
++                                          /* fRequiresMSAA= */ false};
++  const RenderPassProperties kBGRA_1_D_SRGB{DepthStencilFlags::kDepth,
++                                            kBGRA_8888_SkColorType, kSRGB,
++                                            /* fRequiresMSAA= */ false};
++  const RenderPassProperties kBGRA_1_D_P3{DepthStencilFlags::kDepth,
++                                          kBGRA_8888_SkColorType, kDisplayP3,
++                                          /* fRequiresMSAA= */ false};
++  const RenderPassProperties kBGRA_4_DS_SRGB{DepthStencilFlags::kDepthStencil,
++                                             kBGRA_8888_SkColorType, kSRGB,
++                                             /* fRequiresMSAA= */ true};
++  const RenderPassProperties kBGRA_4_DS_P3{DepthStencilFlags::kDepthStencil,
++                                           kBGRA_8888_SkColorType, kDisplayP3,
++                                           /* fRequiresMSAA= */ true};
++
++  constexpr DrawTypeFlags kRRectAndNonAARect = static_cast<DrawTypeFlags>(
++      DrawTypeFlags::kAnalyticRRect | DrawTypeFlags::kNonAAFillRect);
++  constexpr DrawTypeFlags kQuadAndNonAARect = static_cast<DrawTypeFlags>(
++      DrawTypeFlags::kPerEdgeAAQuad | DrawTypeFlags::kNonAAFillRect);
++
++  const RenderPassProperties kOverlayTargets[] = {
++      kBGRA_1_N,      kBGRA_1_N_SRGB,  kBGRA_1_N_P3,
++      kBGRA_1_D_SRGB, kBGRA_1_D_P3,    kBGRA_4_DS_SRGB, kBGRA_4_DS_P3,
++  };
++
++  const struct OverlayPrecompileCase {
++    PaintOptions fPaintOptions;
++    DrawTypeFlags fDrawTypeFlags;
++  } kOverlayCases[] = {
++      {make_yuv_p3(), DrawTypeFlags::kSimpleShape},
++      {make_yuv_srgb(), DrawTypeFlags::kSimpleShape},
++      {yuv_image_srgb_no_cubic_srcover(), DrawTypeFlags::kSimpleShape},
++      {image_premul_no_cubic_srcover(), kRRectAndNonAARect},
++      {image_premul_no_cubic_src_srcover(), kQuadAndNonAARect},
++      {image_hw_only_srgb_srcover(), kRRectAndNonAARect},
++      {xparent_paint_image_premul_hw_and_clamp_srcover(), kQuadAndNonAARect},
++      {solid_src_srcover(), kRRectAndNonAARect},
++      {solid_clear_src_srcover(), DrawTypeFlags::kNonAAFillRect},
++      {linear_grad_SRGB_sm_med_srcover(), kRRectAndNonAARect},
++      {blend_porter_duff_cf_srcover(), DrawTypeFlags::kBitmapText_Mask},
++  };
++
++  for (const auto& c : kOverlayCases) {
++    Precompile(precompileContext.get(), c.fPaintOptions, c.fDrawTypeFlags,
++               kOverlayTargets);
++  }
++}
++
+ }  // namespace gpu
+diff --git a/gpu/command_buffer/service/shared_context_state.cc b/gpu/command_buffer/service/shared_context_state.cc
+--- a/gpu/command_buffer/service/shared_context_state.cc
++++ b/gpu/command_buffer/service/shared_context_state.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "gpu/command_buffer/service/shared_context_state.h"
++
++#include <atomic>
+ 
+ #include "base/atomic_sequence_num.h"
+ #include "base/compiler_specific.h"
+@@ -120,6 +122,29 @@
+       skgpu::graphite::PrecompileContext::StatOptions::kPrecompile);
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++void InitiateShaarOverlayPrecompilation(gpu::GraphiteSharedContext* context) {
++  static std::atomic<bool> scheduled{false};
++  if (scheduled.exchange(true, std::memory_order_acq_rel)) {
++    return;
++  }
++  constexpr base::TaskTraits precompile_traits = {
++      base::TaskPriority::BEST_EFFORT,
++      base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN};
++  std::unique_ptr<skgpu::graphite::PrecompileContext> precompile_context =
++      context->makePrecompileContext();
++  if (!precompile_context) {
++    return;
++  }
++  // Delay >10s so first-window and first-page startup are never contended.
++  base::ThreadPool::PostDelayedTask(
++      FROM_HERE, precompile_traits,
++      base::BindOnce(&GraphitePerformOverlayPrecompilation,
++                     std::move(precompile_context)),
++      base::Seconds(12));
++}
++#endif  // BUILDFLAG(IS_MAC)
++
+ void InitiatePrecompilation(gpu::GraphiteSharedContext* context) {
+   constexpr base::TaskTraits precompile_traits = {
+       base::TaskPriority::BEST_EFFORT,
+@@ -651,6 +676,9 @@
+     return false;
+   }
+ 
++#if BUILDFLAG(IS_MAC)
++  InitiateShaarOverlayPrecompilation(graphite_shared_context);
++#endif
+   if (gpu_preferences.perform_graphite_precompilation) {
+     InitiatePrecompilation(graphite_shared_context);
+ 

@@ -4,25 +4,59 @@
 
 #include "chrome/browser/shaar/devtools/shaar_devtools_folder_permission.h"
 
+#import <AppKit/AppKit.h>
+
 #include <optional>
 
 #include "base/functional/bind.h"
 #include "content/public/test/browser_task_environment.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
+@interface ShaarFolderPermissionTestWindow : NSWindow
+@property(nonatomic) BOOL testVisible;
+@property(nonatomic) BOOL testMiniaturized;
+@property(nonatomic, strong) NSWindow* testAttachedSheet;
+@end
+
+@implementation ShaarFolderPermissionTestWindow
+- (BOOL)isVisible {
+  return self.testVisible;
+}
+- (BOOL)isMiniaturized {
+  return self.testMiniaturized;
+}
+- (NSWindow*)attachedSheet {
+  return self.testAttachedSheet;
+}
+@end
+
 namespace shaar::devtools {
 namespace {
 
-TEST(ShaarDevToolsFolderPermissionTest, AllowsVisibleWindowWithoutSheet) {
+TEST(ShaarDevToolsFolderPermissionTest, AllowsVisibleWindowEvenWithClosingSheet) {
+  ShaarFolderPermissionTestWindow* host = [[ShaarFolderPermissionTestWindow alloc]
+      initWithContentRect:NSMakeRect(0, 0, 400, 300)
+                styleMask:NSWindowStyleMaskTitled
+                  backing:NSBackingStoreBuffered
+                    defer:YES];
+  NSWindow* chooser_sheet = [[NSWindow alloc]
+      initWithContentRect:NSMakeRect(0, 0, 300, 200)
+                styleMask:NSWindowStyleMaskTitled
+                  backing:NSBackingStoreBuffered
+                    defer:YES];
+  host.testVisible = YES;
+  host.testMiniaturized = NO;
+  host.testAttachedSheet = chooser_sheet;
+  ASSERT_NE(host.attachedSheet, nil);
+
   EXPECT_TRUE(CanPromptForDirectoryPermission({
-      .has_window = true,
-      .window_visible = true,
-      .window_miniaturized = false,
-      .has_attached_sheet = false,
+      .has_window = host != nil,
+      .window_visible = static_cast<bool>(host.visible),
+      .window_miniaturized = static_cast<bool>(host.miniaturized),
   }));
 }
 
-TEST(ShaarDevToolsFolderPermissionTest, RefusesHiddenMinimizedOrBusyHost) {
+TEST(ShaarDevToolsFolderPermissionTest, RefusesHiddenOrMinimizedHost) {
   EXPECT_FALSE(CanPromptForDirectoryPermission({}));
   EXPECT_FALSE(CanPromptForDirectoryPermission({
       .has_window = true,
@@ -32,11 +66,6 @@ TEST(ShaarDevToolsFolderPermissionTest, RefusesHiddenMinimizedOrBusyHost) {
       .has_window = true,
       .window_visible = true,
       .window_miniaturized = true,
-  }));
-  EXPECT_FALSE(CanPromptForDirectoryPermission({
-      .has_window = true,
-      .window_visible = true,
-      .has_attached_sheet = true,
   }));
 }
 

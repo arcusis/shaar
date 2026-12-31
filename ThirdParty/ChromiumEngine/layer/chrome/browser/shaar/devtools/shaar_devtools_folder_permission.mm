@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "base/check.h"
+#include "base/logging.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/sys_string_conversions.h"
 #include "content/public/browser/browser_thread.h"
@@ -60,6 +61,18 @@ class DirectoryPermissionPrompt final : public content::WebContentsObserver {
   base::OnceCallback<void(bool)> callback_;
 };
 
+NSWindow* ResolveHostWindow(content::WebContents* web_contents) {
+  if (!web_contents) {
+    return nil;
+  }
+  NSWindow* host = web_contents->GetTopLevelNativeWindow().GetNativeNSWindow();
+  if (!host) {
+    NSView* view = web_contents->GetNativeView().GetNativeNSView();
+    host = view.window;
+  }
+  return host;
+}
+
 NSAlert* BuildDirectoryPermissionAlert(const std::u16string& title,
                                        const std::u16string& body,
                                        const std::u16string& allow_label,
@@ -86,8 +99,7 @@ NSAlert* BuildDirectoryPermissionAlert(const std::u16string& title,
 }  // namespace
 
 bool CanPromptForDirectoryPermission(const FolderPermissionHostState& state) {
-  return state.has_window && state.window_visible &&
-         !state.window_miniaturized && !state.has_attached_sheet;
+  return state.has_window && state.window_visible && !state.window_miniaturized;
 }
 
 void ConfirmDirectoryPermission(content::WebContents* web_contents,
@@ -98,19 +110,22 @@ void ConfirmDirectoryPermission(content::WebContents* web_contents,
                                 base::OnceCallback<void(bool)> callback) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
   if (!web_contents) {
+    LOG(WARNING) << "Shaar DevTools folder permission refused: null web_contents";
     std::move(callback).Run(false);
     return;
   }
 
-  NSWindow* host = web_contents->GetTopLevelNativeWindow().GetNativeNSWindow();
+  NSWindow* host = ResolveHostWindow(web_contents);
   const FolderPermissionHostState state{
       .has_window = host != nil,
       .window_visible = host != nil && static_cast<bool>(host.visible),
       .window_miniaturized =
           host != nil && static_cast<bool>(host.miniaturized),
-      .has_attached_sheet = host != nil && host.attachedSheet != nil,
   };
   if (!CanPromptForDirectoryPermission(state)) {
+    LOG(WARNING) << "Shaar DevTools folder permission refused: has_window="
+                 << state.has_window << " visible=" << state.window_visible
+                 << " miniaturized=" << state.window_miniaturized;
     std::move(callback).Run(false);
     return;
   }
@@ -119,6 +134,8 @@ void ConfirmDirectoryPermission(content::WebContents* web_contents,
       BuildDirectoryPermissionAlert(title, body, allow_label, cancel_label);
   auto prompt = std::make_shared<DirectoryPermissionPrompt>(
       web_contents, host, alert.window, std::move(callback));
+  // AppKit queues the confirmation sheet automatically if the folder chooser
+  // sheet is still dismissing on `host`.
   [alert beginSheetModalForWindow:host
                 completionHandler:^(NSModalResponse response) {
                   prompt->OnSheetResponse(response);

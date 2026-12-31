@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import Foundation
+import ShaarEngineC
 import Testing
 
 @testable import ArcusisBrowser
@@ -95,6 +96,30 @@ struct ExtensionManagementTests {
     #expect(errors.count == 1)
     #expect(errors[0]["message"] as? String == "Unrecognized permission")
     #expect(rows[1]["errors"] == nil)
+  }
+
+  @Test func installFailureDetailExtractsBoundedJSONErrorAndMapsRefusalCodes() {
+    let longError = String(repeating: "x", count: 320)
+    let json = #"{"schemaVersion":1,"error":""# + longError + #""}"#
+    let chromiumError = Int(SHAAR_CHROMIUM_ERROR.rawValue)
+    let bounded = ExtensionInstallNotice.failureDetail(json: json, code: chromiumError)
+    #expect(bounded?.count == ExtensionInstallNotice.maxFailureDetailLength)
+
+    #expect(
+      ExtensionInstallNotice.failureDetail(
+        json: #"{"error":"Service worker registration failed."}"#, code: chromiumError)
+        == "Service worker registration failed.")
+    #expect(
+      ExtensionInstallNotice.failureDetail(json: nil, code: Int(SHAAR_NOT_READY.rawValue)) != nil)
+    #expect(
+      ExtensionInstallNotice.failureDetail(json: nil, code: Int(SHAAR_WRONG_PROFILE.rawValue))
+        != nil)
+    #expect(
+      ExtensionInstallNotice.failureDetail(json: nil, code: Int(SHAAR_POLICY_BLOCKED.rawValue))
+        != nil)
+    #expect(
+      ExtensionInstallNotice.failureDetail(json: nil, code: Int(SHAAR_IO_ERROR.rawValue)) != nil)
+    #expect(ExtensionInstallNotice.failureDetail(json: nil, code: chromiumError) == nil)
   }
 
   @Test func shaarListRejectsBooleanSchemaVersion() throws {

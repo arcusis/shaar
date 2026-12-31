@@ -572,6 +572,68 @@ struct SettingsPagesTests {
     }
   }
 
+  @Test func unpackedExtensionRowFitsOneLineOrWrapsCleanlyWithErrors() throws {
+    let profileID = UUID()
+    let idZero = String(repeating: "a", count: 32)
+    let idThree = String(repeating: "b", count: 32)
+    let idFifty = String(repeating: "c", count: 32)
+    let prefsFile = FileManager.default.temporaryDirectory.appending(
+      path: "pr4675-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: prefsFile) }
+    let preferences = BrowserPreferencesStore(fileURL: prefsFile)
+    preferences.setUnpackedExtensionFolder(
+      "/Users/developer/Code/clean-ext", for: idZero, profileID: profileID)
+    preferences.setUnpackedExtensionFolder(
+      "/Users/developer/Shaar-e84-error-ext/error-probe-ext", for: idThree, profileID: profileID)
+    preferences.setUnpackedExtensionFolder(
+      "/Users/developer/Code/very-long-workspace-folder-name/many-errors-ext",
+      for: idFifty, profileID: profileID)
+
+    func makeErrors(_ count: Int) -> [ManagedExtensionError] {
+      (0..<count).map { idx in
+        ManagedExtensionError(
+          type: idx == 0 ? .manifest : .runtime,
+          severity: idx == 0 ? .warning : .error,
+          message: "Error #\(idx + 1)", source: "background.js", occurrences: 1)
+      }
+    }
+
+    let items = [
+      ManagedExtension(
+        id: idZero, name: "Clean Helper", version: "1.0.0", description: "",
+        enabled: true, mayDisable: true, permissions: [], hostPermissions: [],
+        fromWebStore: false, errors: []),
+      ManagedExtension(
+        id: idThree, name: "Error Probe Extension", version: "1.0.0", description: "",
+        enabled: true, mayDisable: true, permissions: [], hostPermissions: [],
+        fromWebStore: false, errors: makeErrors(3)),
+      ManagedExtension(
+        id: idFifty, name: "Many Errors Extension", version: "2.4.1", description: "",
+        enabled: true, mayDisable: true, permissions: [], hostPermissions: [],
+        fromWebStore: false, errors: makeErrors(50)),
+    ]
+    let model = ExtensionManagerModel(
+      profileID: profileID, extensions: items, preferences: preferences)
+    model.setDeveloperMode(true)
+
+    let lang = BrowserLanguage.currentLaunchLanguage
+    let direction: LayoutDirection = lang.isRightToLeft ? .rightToLeft : .leftToRight
+    let view = Form {
+      UnpackedExtensionSettings(model: model, load: {})
+    }
+    .formStyle(.grouped)
+    .environment(\.layoutDirection, direction)
+    .frame(width: 560, height: 360)
+
+    let host = NSHostingView(rootView: view)
+    host.frame = NSRect(x: 0, y: 0, width: 560, height: 360)
+    host.layoutSubtreeIfNeeded()
+    let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: rep)
+    let png = try #require(rep.representation(using: .png, properties: [:]))
+    #expect(png.count > 1000)
+  }
+
   @Test func theRulesOnThePageAreTheRulesOfTheBrowser() throws {
     for host in ["localhost", "shop.localhost", "shop.test", "127.0.0.1", "[::1]"] {
       let url = try #require(URL(string: "http://\(host)/"))

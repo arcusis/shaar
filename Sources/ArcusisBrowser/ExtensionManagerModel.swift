@@ -37,6 +37,7 @@ final class ExtensionManagerModel {
   private(set) var developerMode = false
   private(set) var unpackedExtensionFolders: [String: URL] = [:]
   private(set) var status: String?
+  private(set) var statusDetail: String?
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var iconTask: Task<Void, Never>?
   @ObservationIgnored private var hasLoadedProfile = false
@@ -441,7 +442,7 @@ final class ExtensionManagerModel {
     _ payload: [String: Any], validated: ExtensionUnpackedFolder.Validated, tabID: UUID?,
     request: UUID
   ) {
-    submitManage(payload, tabID: tabID) { [weak self] reply in
+    submitManageWithDetail(payload, tabID: tabID) { [weak self] reply, detail in
       guard let self, self.developerModeRequestID == request else { return }
       switch reply {
       case .prompted:
@@ -454,7 +455,7 @@ final class ExtensionManagerModel {
       case .unsupported:
         self.updateStatus(ExtensionInstallNotice.needsNewerEngine, for: request)
       case .failed:
-        self.updateStatus(ExtensionInstallNotice.installFailed, for: request)
+        self.updateStatus(ExtensionInstallNotice.installFailed, detail: detail, for: request)
       }
     }
   }
@@ -558,9 +559,10 @@ final class ExtensionManagerModel {
     return request
   }
 
-  private func updateStatus(_ value: String?, for request: UUID) {
+  private func updateStatus(_ value: String?, detail: String? = nil, for request: UUID) {
     guard statusRequestID == request else { return }
     status = value
+    statusDetail = value == nil ? nil : detail
   }
 
   private func mutate(_ operation: ExtensionManagementOperation) {
@@ -579,6 +581,18 @@ final class ExtensionManagerModel {
       return
     }
     runtime.submitExtensionManage(
+      profileID: profileID, tabID: tabID, payload: payload, completion: completion)
+  }
+
+  private func submitManageWithDetail(
+    _ payload: [String: Any], tabID: UUID?,
+    completion: @escaping @MainActor (ExtensionManageReply, String?) -> Void
+  ) {
+    guard let runtime else {
+      completion(.unsupported, nil)
+      return
+    }
+    runtime.submitExtensionManageWithDetail(
       profileID: profileID, tabID: tabID, payload: payload, completion: completion)
   }
 

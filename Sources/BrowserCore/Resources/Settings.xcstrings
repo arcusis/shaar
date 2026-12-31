@@ -2990,7 +2990,47 @@
     "%d Errors": {"localizations": {"en": {"variations": {"plural": {"one": {"stringUnit": {"state": "translated", "value": "1 Error"}}, "other": {"stringUnit": {"state": "translated", "value": "%d Errors"}}}}}, "he": {"variations": {"plural": {"one": {"stringUnit": {"state": "translated", "value": "שגיאה אחת"}}, "two": {"stringUnit": {"state": "translated", "value": "שתי שגיאות"}}, "other": {"stringUnit": {"state": "translated", "value": "%d שגיאות"}}}}}}},
     "Manifest": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Manifest"}}, "he": {"stringUnit": {"state": "translated", "value": "מניפסט"}}}},
     "Runtime": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Runtime"}}, "he": {"stringUnit": {"state": "translated", "value": "זמן ריצה"}}}},
-    "Internal": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Internal"}}, "he": {"stringUnit": {"state": "translated", "value": "פנימי"}}}}
+    "Internal": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Internal"}}, "he": {"stringUnit": {"state": "translated", "value": "פנימי"}}}},
+    "Extension developer mode is disabled for this profile." : {
+      "localizations" : {
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מצב מפתח לתוספים מושבת בפרופיל זה."
+          }
+        }
+      }
+    },
+    "Open a browser tab in this profile before loading an unpacked extension." : {
+      "localizations" : {
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "יש לפתוח לשונית דפדפן בפרופיל זה לפני טעינת תוסף לא ארוז."
+          }
+        }
+      }
+    },
+    "The extension manifest could not be read or parsed." : {
+      "localizations" : {
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "לא ניתן לקרוא או לנתח את קובץ המניפסט של התוסף."
+          }
+        }
+      }
+    },
+    "The selected tab belongs to a different profile." : {
+      "localizations" : {
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הלשונית שנבחרה שייכת לפרופיל אחר."
+          }
+        }
+      }
+    }
   },
   "version": "1.0"
 }

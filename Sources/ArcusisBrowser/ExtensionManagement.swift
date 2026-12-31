@@ -7,6 +7,7 @@ import BrowserCore
 import ChromiumBridge
 import CryptoKit
 import Foundation
+import ShaarEngineC
 
 /// A manifest or runtime error reported by Chromium for an unpacked extension.
 struct ManagedExtensionError: Identifiable, Equatable, Decodable {
@@ -196,6 +197,36 @@ enum ExtensionInstallNotice {
 
   static var installFailed: String {
     SettingsL10n.string("The extension could not be installed.")
+  }
+
+  static let maxFailureDetailLength = 240
+
+  static func failureDetail(json: String?, code: Int) -> String? {
+    if let data = json?.data(using: .utf8),
+      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    {
+      for key in ["error", "message", "detail"] {
+        if let raw = object[key] as? String {
+          let cleaned = BrowserExtensionText.sanitizedForDisplay(raw)
+          if !cleaned.isEmpty {
+            return String(cleaned.prefix(maxFailureDetailLength))
+          }
+        }
+      }
+    }
+    switch code {
+    case Int(SHAAR_NOT_READY.rawValue):
+      return SettingsL10n.string(
+        "Open a browser tab in this profile before loading an unpacked extension.")
+    case Int(SHAAR_WRONG_PROFILE.rawValue):
+      return SettingsL10n.string("The selected tab belongs to a different profile.")
+    case Int(SHAAR_POLICY_BLOCKED.rawValue):
+      return SettingsL10n.string("Extension developer mode is disabled for this profile.")
+    case Int(SHAAR_IO_ERROR.rawValue):
+      return SettingsL10n.string("The extension manifest could not be read or parsed.")
+    default:
+      return nil
+    }
   }
 
   static var developerModeFailed: String {
@@ -480,12 +511,26 @@ extension ARCChromiumRuntime {
     profileID: UUID, tabID: UUID?, payload: [String: Any],
     completion: @escaping @MainActor @Sendable (ExtensionManageReply) -> Void
   ) {
+    submitExtensionManageWithDetail(profileID: profileID, tabID: tabID, payload: payload) {
+      reply, _ in
+      completion(reply)
+    }
+  }
+
+  func submitExtensionManageWithDetail(
+    profileID: UUID, tabID: UUID?, payload: [String: Any],
+    completion: @escaping @MainActor @Sendable (ExtensionManageReply, String?) -> Void
+  ) {
     let action = payload["action"] as? String
     submitExtensionManage(
       forProfileID: profileID.uuidString, tabID: tabID?.uuidString, payload: payload
     ) { json, code in
       let reply = ExtensionManageReply(json: json, code: code, action: action)
-      ExtensionManageDelivery.deliver(reply, to: completion)
+      let detail =
+        reply == .failed ? ExtensionInstallNotice.failureDetail(json: json, code: code) : nil
+      ExtensionManageDelivery.deliver(reply) { delivered in
+        completion(delivered, detail)
+      }
     }
   }
 

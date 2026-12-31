@@ -314,9 +314,19 @@ struct UnpackedExtensionSettings: View {
         }
       }
       if let status = model.status {
-        Text(status)
-          .foregroundStyle(.red)
-          .accessibilityIdentifier("settings.extensions.status")
+        VStack(alignment: .leading, spacing: 4) {
+          Text(status)
+            .foregroundStyle(.red)
+            .accessibilityIdentifier("settings.extensions.status")
+          if let detail = model.statusDetail, !detail.isEmpty {
+            Text(detail)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+              .textSelection(.enabled)
+              .accessibilityIdentifier("settings.extensions.statusDetail")
+          }
+        }
       }
     } header: {
       DeveloperSectionHeader(
@@ -347,7 +357,8 @@ private struct UnpackedExtensionRow: View {
     return item.id
   }
 
-  var body: some View {
+  @ViewBuilder
+  private func headerMetadata(singleLine: Bool) -> some View {
     HStack(spacing: 10) {
       ExtensionIcon(image: icon, size: 22)
         .frame(width: 28, height: 28)
@@ -359,56 +370,86 @@ private struct UnpackedExtensionRow: View {
           Text(verbatim: item.version)
             .font(.caption.monospaced())
             .foregroundStyle(.secondary)
+            .fixedSize(horizontal: true, vertical: false)
         }
         SettingsTechnicalText(pathSummary)
           .font(.caption.monospaced())
           .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .truncationMode(.middle)
       }
-      Spacer(minLength: 8)
-      HStack(spacing: 4) {
-        if !item.errors.isEmpty {
-          Button {
-            showsErrors.toggle()
-          } label: {
-            Label(
-              SettingsL10n.plural("%d Errors", count: item.errors.count),
-              systemImage: "exclamationmark.triangle.fill")
-          }
-          .foregroundStyle(.red)
-          .accessibilityIdentifier("settings.extensions.unpacked.errors.\(item.id)")
-          .popover(isPresented: $showsErrors, arrowEdge: .bottom) {
-            UnpackedExtensionErrorsPopover(name: item.name, errors: item.errors)
-          }
-        }
-        if let folderURL {
-          Button(action: reload) {
-            Label(SettingsL10n.string("Reload"), systemImage: "arrow.clockwise")
-          }
-          .disabled(!developerMode)
-          .help(
-            developerMode
-              ? SettingsL10n.string("Reload")
-              : SettingsL10n.string("Turn on Developer mode to load an unpacked extension.")
-          )
-          .accessibilityIdentifier("settings.extensions.unpacked.reload.\(item.id)")
-          Button {
-            openFolder(folderURL)
-          } label: {
-            Label(SettingsL10n.string("Open"), systemImage: "folder")
-          }
-          .help(folderURL.path)
-          .accessibilityIdentifier("settings.extensions.unpacked.open.\(item.id)")
-        }
-        Button(role: .destructive) {
-          confirmsRemoval = true
+      .frame(
+        minWidth: singleLine ? 140 : 0,
+        idealWidth: singleLine ? 150 : nil,
+        maxWidth: .infinity,
+        alignment: .leading
+      )
+    }
+  }
+
+  private var actionButtons: some View {
+    HStack(spacing: 4) {
+      if !item.errors.isEmpty {
+        Button {
+          showsErrors.toggle()
         } label: {
-          Label(SettingsL10n.string("Remove"), systemImage: "trash")
+          Label(
+            SettingsL10n.plural("%d Errors", count: item.errors.count),
+            systemImage: "exclamationmark.triangle.fill")
         }
-        .disabled(!item.mayDisable)
-        .accessibilityIdentifier("settings.extensions.unpacked.remove.\(item.id)")
+        .fixedSize(horizontal: true, vertical: false)
+        .foregroundStyle(.red)
+        .accessibilityIdentifier("settings.extensions.unpacked.errors.\(item.id)")
+        .popover(isPresented: $showsErrors, arrowEdge: .bottom) {
+          UnpackedExtensionErrorsPopover(name: item.name, errors: item.errors)
+        }
       }
-      .controlSize(.small)
-      .buttonStyle(.bordered)
+      if let folderURL {
+        Button(action: reload) {
+          Label(SettingsL10n.string("Reload"), systemImage: "arrow.clockwise")
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .disabled(!developerMode)
+        .help(
+          developerMode
+            ? SettingsL10n.string("Reload")
+            : SettingsL10n.string("Turn on Developer mode to load an unpacked extension.")
+        )
+        .accessibilityIdentifier("settings.extensions.unpacked.reload.\(item.id)")
+        Button {
+          openFolder(folderURL)
+        } label: {
+          Label(SettingsL10n.string("Open"), systemImage: "folder")
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .help(folderURL.path)
+        .accessibilityIdentifier("settings.extensions.unpacked.open.\(item.id)")
+      }
+      Button(role: .destructive) {
+        confirmsRemoval = true
+      } label: {
+        Label(SettingsL10n.string("Remove"), systemImage: "trash")
+      }
+      .fixedSize(horizontal: true, vertical: false)
+      .disabled(!item.mayDisable)
+      .accessibilityIdentifier("settings.extensions.unpacked.remove.\(item.id)")
+    }
+    .controlSize(.small)
+    .buttonStyle(.bordered)
+  }
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 10) {
+        headerMetadata(singleLine: true)
+        Spacer(minLength: 8)
+        actionButtons
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        headerMetadata(singleLine: false)
+        actionButtons
+          .padding(.leading, 38)
+      }
     }
     .padding(.vertical, 2)
     .confirmationDialog(

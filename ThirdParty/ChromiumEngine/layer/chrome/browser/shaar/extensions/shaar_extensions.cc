@@ -8,12 +8,14 @@
 #include <string.h>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -22,10 +24,13 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/location.h"
+#include "base/logging.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/values.h"
 #include "base/version.h"
 #include "chrome/browser/extensions/component_loader.h"
+#include "chrome/browser/extensions/error_console/error_console.h"
 #include "chrome/browser/extensions/extension_action_runner.h"
 #include "chrome/browser/extensions/extension_service.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
@@ -42,6 +47,7 @@
 #include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/disable_reason.h"
+#include "extensions/browser/extension_error.h"
 #include "extensions/browser/extension_action.h"
 #include "extensions/browser/extension_action_manager.h"
 #include "extensions/browser/extension_registrar.h"
@@ -200,6 +206,19 @@ std::optional<std::string> EncodeList(Profile* profile,
     row.Set("incognitoEnabled",
             extensions::util::IsIncognitoEnabled(extension.get(), profile));
     row.Set("source", static_cast<int>(extension->location()));
+    if (extensions::Manifest::IsUnpackedLocation(extension->location())) {
+      const extensions::ErrorList empty_errors;
+      const auto* error_console = extensions::ErrorConsole::Get(profile);
+      const extensions::ErrorList& console_errors =
+          error_console ? error_console->GetErrorsForExtension(extension->id())
+                        : empty_errors;
+      base::ListValue encoded_errors =
+          shaar::extensions_host::EncodeExtensionErrors(
+              console_errors, extension->install_warnings());
+      if (!encoded_errors.empty()) {
+        row.Set("errors", std::move(encoded_errors));
+      }
+    }
     entries.Append(std::move(row));
   }
   base::DictValue result;
@@ -213,9 +232,107 @@ std::optional<std::string> EncodeList(Profile* profile,
 
 }  // namespace
 
+namespace {
+
+constexpr size_t kMaxExtensionErrors = 50;
+constexpr size_t kMaxExtensionErrorTextBytes = 1024;
+
+std::string TruncateUTF8(std::string_view text, size_t max_bytes) {
+  if (text.size() <= max_bytes)
+    return std::string(text);
+  size_t length = max_bytes;
+  while (length > 0 &&
+         (static_cast<unsigned char>(text[length]) & 0xC0) == 0x80) {
+    --length;
+  }
+  return std::string(text.substr(0, length));
+}
+
+const char* ExtensionErrorTypeName(extensions::ExtensionError::Type type) {
+  switch (type) {
+    case extensions::ExtensionError::Type::kManifestError:
+      return "manifest";
+    case extensions::ExtensionError::Type::kRuntimeError:
+      return "runtime";
+    case extensions::ExtensionError::Type::kInternalError:
+      return "internal";
+    case extensions::ExtensionError::Type::kNumErrorTypes:
+      return "runtime";
+  }
+  return "runtime";
+}
+
+}  // namespace
+
 namespace shaar::extensions_host {
 bool ShouldListLocation(extensions::mojom::ManifestLocation location) {
   return !extensions::Manifest::IsComponentLocation(location);
+}
+
+base::ListValue EncodeExtensionErrors(
+    const extensions::ErrorList& console_errors,
+    const std::vector<extensions::InstallWarning>& install_warnings) {
+  base::ListValue encoded;
+  std::set<std::string> seen_manifest_messages;
+
+  for (const auto& error : console_errors) {
+    if (encoded.size() >= kMaxExtensionErrors)
+      break;
+    if (!error)
+      continue;
+    std::string message =
+        TruncateUTF8(base::UTF16ToUTF8(error->message()),
+                     kMaxExtensionErrorTextBytes);
+    if (message.empty())
+      continue;
+    std::string source =
+        TruncateUTF8(base::UTF16ToUTF8(error->source()),
+                     kMaxExtensionErrorTextBytes);
+    if (error->type() == extensions::ExtensionError::Type::kManifestError) {
+      seen_manifest_messages.insert(message);
+      if (source.empty()) {
+        const auto* manifest_error =
+            static_cast<const extensions::ManifestError*>(error.get());
+        source = manifest_error->manifest_key().empty()
+                     ? "manifest.json"
+                     : TruncateUTF8(manifest_error->manifest_key(),
+                                    kMaxExtensionErrorTextBytes);
+      }
+    }
+    const size_t raw_occurrences = std::max<size_t>(1, error->occurrences());
+    const int occurrences = static_cast<int>(
+        std::min<size_t>(raw_occurrences, static_cast<size_t>(INT_MAX)));
+    base::DictValue item;
+    item.Set("type", ExtensionErrorTypeName(error->type()));
+    item.Set("severity",
+             error->level() >= logging::LOGGING_ERROR ? "error" : "warning");
+    item.Set("message", std::move(message));
+    item.Set("source", std::move(source));
+    item.Set("occurrences", occurrences);
+    encoded.Append(std::move(item));
+  }
+
+  for (const auto& warning : install_warnings) {
+    if (encoded.size() >= kMaxExtensionErrors)
+      break;
+    std::string message =
+        TruncateUTF8(warning.message, kMaxExtensionErrorTextBytes);
+    if (message.empty() || seen_manifest_messages.contains(message))
+      continue;
+    seen_manifest_messages.insert(message);
+    base::DictValue item;
+    item.Set("type", "manifest");
+    item.Set("severity", "warning");
+    item.Set("message", std::move(message));
+    item.Set("source", warning.key.empty()
+                           ? "manifest.json"
+                           : TruncateUTF8(warning.key,
+                                          kMaxExtensionErrorTextBytes));
+    item.Set("occurrences", 1);
+    encoded.Append(std::move(item));
+  }
+
+  return encoded;
 }
 
 bool WebStoreFitURLAllowed(const GURL& url, bool testing) {

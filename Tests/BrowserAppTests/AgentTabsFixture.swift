@@ -264,13 +264,15 @@
     }
 
     /// A page opens a tab, and the engine puts it in front.
-    @MainActor func openFromPage(_ opener: UUID) throws -> UUID {
+    @MainActor func openFromPage(_ opener: UUID, url: String = "https://opened.example") throws
+      -> UUID
+    {
       let tab = UUID()
       let owner = try #require(owners[opener.uuidString])
       owners[tab.uuidString] = owner
       views[tab.uuidString] = NSView()
       onNewTab?(
-        tab.uuidString, owner.profile, "https://opened.example", opener.uuidString, true)
+        tab.uuidString, owner.profile, url, opener.uuidString, true)
       onTabActivated?(tab.uuidString, owner.profile)
       return tab
     }

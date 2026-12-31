@@ -1262,9 +1262,16 @@ final class BrowserEngine: PageKeyboard {
         foreground && (openedByAgent || effectiveOpenerID.map(self.isUsedBehind) == true)
       if openedByAgent { self.recordAgentInput(in: id) }
       if isKeptBehind { self.tabsKeptBehind.insert(id) }
+      var allowedChildLocalURL: URL?
       if let opener = effectiveOpenerID.flatMap({ self.tabEngines[$0] }) {
         self.tabEngines[id, default: .init()].visit.opens(from: opener.visit)
         self.tabEngines[id]?.refusesLocalNetwork = opener.refusesLocalNetwork
+        if opener.refusesLocalNetwork,
+          case .allowed(let openerURL) = opener.localPage,
+          Self.sharesAllowedLocalOrigin(url, with: openerURL)
+        {
+          allowedChildLocalURL = url
+        }
       }
       // nativeTabOpened saves, and that save reconciles. Doing it here calls
       // place-tabs while Chromium is still notifying the insertion.
@@ -1275,6 +1282,7 @@ final class BrowserEngine: PageKeyboard {
           foreground: foreground && !isKeptBehind) ?? false
       self.adoptingEngineTab = false
       if accepted {
+        if let allowedChildLocalURL { _ = self.navigateIsolatedPage(id, to: allowedChildLocalURL) }
         if let openerID { self.tellAgent(id, openedBy: openerID) }
         self.scheduleReconcileAfterEngineCallback()
       } else {

@@ -170,10 +170,13 @@ def choose_scope(case: Case, target: str, prefix: bool = False) -> None:
     if not control:
         raise BrowserError("Rules for menu is not visible")
     case.desktop.click(*center(control["frame"]))
-    item = wait_until(lambda: find_control(app_nodes(case), target, roles=("AXMenuItem",), prefix=prefix), 8, 0.2)
-    if not item:
-        raise BrowserError(f"Rules for menu has no item matching {target!r}")
-    case.desktop.click(*center(item["frame"]))
+    time.sleep(0.5)
+    # Use macOS native NSMenu type-ahead + Return instead of clicking Chromium WebArea
+    # AXMenuItem rects (which report the <select> button frame, not the NSMenu item rect).
+    query = target.rstrip("\u2026")
+    case.desktop.type(query)
+    time.sleep(0.3)
+    case.desktop.key("return")
 
 
 def create_rule(case: Case, url: str) -> None:
@@ -203,15 +206,17 @@ def create_rule(case: Case, url: str) -> None:
 def add_project_folder(case: Case, folder: Path) -> str:
     """Runs Add folder… through macOS NSOpenPanel and Chromium's Allow confirmation."""
     wanted = project_label(folder)
-    before = {item["id"] for item in case.desktop.windows()}
     choose_scope(case, ADD_FOLDER, prefix=True)
-    case.look("after-menu-item-clicked")
-    def panel_window() -> list[dict]:
-        wins = [w for w in case.desktop.windows() if w["id"] not in before and w.get("owner") in ("Shaar", "openAndSavePanelService", "com.apple.appkit.xpc.openAndSavePanelService")]
-        return wins
-    found = wait_until(panel_window, 8, 0.25)
-    print(f"DEBUG panel_window after Add folder click: {found}", flush=True)
-    case.look("after-wait-for-panel")
+    def chooser_ready() -> dict | None:
+        nodes = app_nodes(case)
+        return (
+            find_control(nodes, "Select", roles=("AXButton",))
+            or find_control(nodes, "Open", roles=("AXButton",))
+        )
+    if not wait_until(chooser_ready, 10, 0.25):
+        case.look("chooser-missing")
+        raise BrowserError("Folder chooser (Select/Open button) did not appear")
+    case.look("chooser-open")
     go_to(case, folder)
     case.look("add-folder-panel")
     case.desktop.key("return")

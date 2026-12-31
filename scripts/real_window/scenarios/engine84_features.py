@@ -68,7 +68,8 @@ def make_error_extension(root: Path) -> Path:
     }
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (folder / "background.js").write_text(
-        f"console.error({json.dumps(UNKNOWN_KEY)});\nthrow new Error({json.dumps(UNKNOWN_KEY)});\n",
+        f"console.error({json.dumps(UNKNOWN_KEY)});\n"
+        f"setTimeout(() => {{ throw new Error({json.dumps(UNKNOWN_KEY)}); }}, 100);\n",
         encoding="utf-8",
     )
     return folder
@@ -133,10 +134,8 @@ def unpacked_extension_error(case: Case) -> None:
 @contextlib.contextmanager
 def registered_dummy_zerm() -> Iterator[Path]:
     import shutil
-    apps_dir = Path.home() / "Applications"
-    apps_dir.mkdir(parents=True, exist_ok=True)
-    app = apps_dir / "Zerm.app"
-    remove(app)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="shaar-zerm-standin-"))
+    app = tmp_dir / "ZermStandIn.app"
     contents = app / "Contents"
     macos = contents / "MacOS"
     macos.mkdir(parents=True, exist_ok=True)
@@ -161,7 +160,7 @@ def registered_dummy_zerm() -> Iterator[Path]:
         yield app
     finally:
         subprocess.run([LSREGISTER, "-u", str(app)], check=False)
-        remove(app)
+        remove(tmp_dir)
 
 
 def read_aloud_in_subframe(case: Case) -> None:

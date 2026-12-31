@@ -208,8 +208,13 @@ struct SettingsExtensionsPane: View {
     } label: {
       Image(systemName: "plus").spoken(as: SettingsL10n.string("Add Extensions…"))
     }
+    // Backed by an AppKit pop-up button cell so macOS 27 keeps the menu button and its open
+    // items in the accessibility tree for VoiceOver and Voice Control.
+    .menuStyle(.borderlessButton)
     .menuIndicator(.hidden)
     .fixedSize()
+    .frame(width: 28, height: 24)
+    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
     .help(SettingsL10n.string("Add Extensions…"))
     .accessibilityIdentifier("settings.extensions.add")
   }

@@ -440,8 +440,24 @@ import XCTest
   func testTheButtonWithThePlusSaysWhatItAdds() async throws {
     let page = try await Page(profiles: 2, extensions: 1, shared: 0, size: Self.usual)
     defer { page.close() }
+    let addMenu = try XCTUnwrap(page.view.element("settings.extensions.add"))
+    XCTAssertEqual(addMenu.role, .menuButton)
     XCTAssertTrue(
       page.view.menuNames.contains([Self.text("Add Extensions…")]), "\(page.view.menuNames)")
+    XCTAssertTrue(
+      Self.hasPopUpButton(in: page.view.host, identifier: "settings.extensions.add"),
+      "Add Extensions menu must use AppKit pop-up button backing so macOS 27 keeps it in the AX tree"
+    )
+  }
+
+  private static func hasPopUpButton(in view: NSView, identifier: String) -> Bool {
+    if let button = view as? NSPopUpButton,
+      button.accessibilityIdentifier() == identifier
+        || button.cell?.accessibilityIdentifier() == identifier
+    {
+      return true
+    }
+    return view.subviews.contains { hasPopUpButton(in: $0, identifier: identifier) }
   }
 
   func testNothingReachesOverTheEdge() async throws {

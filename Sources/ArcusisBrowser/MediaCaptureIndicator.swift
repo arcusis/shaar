@@ -26,6 +26,7 @@ struct MediaCaptureIndicator: View {
           .spoken(as: PanelsL10n.plural("%d active capture tabs", count: capturingTabs.count))
       }
       .menuIndicator(.hidden)
+      .menuStyle(.borderlessButton)
       .help(
         PanelsL10n.string(
           "Camera, microphone, or screen capture is active. Choose a tab to return to it.")

@@ -251,7 +251,57 @@ def check_cancel(case: PromptCase) -> None:
     case.check("the page that asks has its text", found == TEXT, found)
 
 
+def ab_round(app_path, label: str) -> Callable[[Case], None]:
+    def action(case: Case) -> None:
+        open_many(case, 300)
+        case.look("before")
+        taken = closing_time(case)
+        case.save("times.json", taken)
+        case.look("after")
+        phases = taken.get("phases ms", {})
+        probe = taken.get("probe", {})
+        trans = round((probe["transparent"] - probe["started"]) * 1000, 1) if "transparent" in probe and "started" in probe else None
+        print(
+            f"A4 AB [{label}] window={taken.get('window'):.1f}ms transparent={trans}ms "
+            f"prep={phases.get('prepare', -1):.1f}ms orderOut={phases.get('orderOut', -1):.1f}ms "
+            f"flush={phases.get('flush', -1):.1f}ms flush_to_gone={phases.get('flush to gone', -1):.1f}ms",
+            flush=True,
+        )
+        if label.startswith("new"):
+            case.check(f"the window is gone in {LIMIT_MS} ms", is_in_time(taken), taken)
+        check_pages_end(case)
+
+    wrapped = with_new_profile(action)
+
+    def switch_and_run(case: Case) -> None:
+        orig_app = case.browser.app
+        case.browser.app = app_path
+        try:
+            wrapped(case)
+        finally:
+            case.browser.app = orig_app
+
+    return switch_and_run
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
+    compare_app = browser.app.with_name("Shaar compare.app")
+    if compare_app.exists():
+        import os
+        cand_app = browser.app
+        new_first = int(os.environ.get("GITHUB_RUN_NUMBER", "0")) % 2 == 1
+        order_name = "new-first" if new_first else "old-first"
+        print(f"A4 AB ORDER: {order_name} (GITHUB_RUN_NUMBER={os.environ.get('GITHUB_RUN_NUMBER')})", flush=True)
+        cases = {}
+        for r in (1, 2, 3):
+            if new_first:
+                cases[f"new r{r} 300 open pages"] = ab_round(cand_app, f"new r{r}")
+                cases[f"old r{r} 300 open pages"] = ab_round(compare_app, f"old r{r}")
+            else:
+                cases[f"old r{r} 300 open pages"] = ab_round(compare_app, f"old r{r}")
+                cases[f"new r{r} 300 open pages"] = ab_round(cand_app, f"new r{r}")
+        run_cases(browser, evidence, cases)
+        return
     # First, because each of these cases forgets the reports of its pages at its end.
     quits = {f"Command-Q with {count} open page{'s' if count > 1 else ''}":
              with_two_spaces(quit_and_cancel(count, thinks)) for count, thinks in QUITS.items()}

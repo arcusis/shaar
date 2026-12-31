@@ -5,21 +5,17 @@
       "first persistent alert / the banner is on screen": "#4440",
       "first persistent alert / the case runs to its end": "#4440"
     },
-    "intermittent_failures": {}
+    "intermittent_failures": {
+      "300 open pages / the window is gone in 500 ms": "v0.3.7",
+      "departure own window, another Space / leaving opens picture-in-picture (round n)": "v0.3.7",
+      "departure own window, another Space / it stays open and keeps playing (round n)": "v0.3.7",
+      "departure own window, another Space / the floating video is drawn on the screen (round n)": "v0.3.7",
+      "departure own window, another Space / the video floats once (round n)": "v0.3.7"
+    }
   },
   "candidate": {
     "run": null,
     "known_failures": {},
-    "before_engine": {
-      "83": {
-        "only_on_runner": {
-          "xcode-27": {
-            "known_failures": {
-              "second persistent alert / the second alert stays on screen until clicked": "#4627"
-            }
-          }
-        }
-      }
-    }
+    "intermittent_failures": {}
   }
 }

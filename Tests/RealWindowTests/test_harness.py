@@ -432,19 +432,15 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.verdict(record, 71, "pane / press")[0], [])
         self.assertEqual(self.verdict(record, 71, *known, sometimes)[0], ["link / opens: fail", "popup / drawn: fail"])
 
-    def test_before_engine_only_on_runner_scopes_4627_to_xcode_27_before_83(self):
-        record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
+    def test_before_engine_only_on_runner_scopes_to_runner_before_engine(self):
         key = "second persistent alert / the second alert stays on screen until clicked"
-        # On xcode-27 with engine < 83 (e.g. 82): #4627 is excused.
+        record = {"known_failures": {}, "before_engine": {"83": {"only_on_runner": {"xcode-27": {
+            "known_failures": {key: "#4627"}}}}}}
         self.assertEqual(evidence.expected_failures(record, 82, runner="xcode-27"), ({key: "#4627"}, {}))
-        # On macos-26 (or unknown runner) with engine < 83: #4627 is NOT excused.
         self.assertEqual(evidence.expected_failures(record, 82, runner="macos-26"), ({}, {}))
         self.assertEqual(evidence.expected_failures(record, 82, runner=None), ({}, {}))
-        # On xcode-27 with engine >= 83: #4627 is NOT excused.
         self.assertEqual(evidence.expected_failures(record, 83, runner="xcode-27"), ({}, {}))
-        # On xcode-27 in a release run: #4627 is NOT excused.
         self.assertEqual(evidence.expected_failures(record, 82, release=True, runner="xcode-27"), ({}, {}))
-        # End-to-end verdict check: failing #4627 passes only on xcode-27 < 83, fails on macos-26 and >= 83.
         failing = [evidence.Check(*key.split(" / ", 1), evidence.FAIL)]
         for engine, runner_name, expect_problems in (
             (82, "xcode-27", []),
@@ -460,7 +456,108 @@ class SelectionTests(unittest.TestCase):
 
     def test_the_candidate_may_fail_nothing(self):
         record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
-        self.assertEqual(evidence.expected_failures(record, None), ({}, {}))
+        self.assertNotIn("before_engine", record)
+        self.assertNotIn("only_on_runner", record)
+        for engine in (None, 82, 83):
+            for runner_name in (None, "macos-26", "xcode-27"):
+                for release in (False, True):
+                    self.assertEqual(
+                        evidence.expected_failures(record, engine, release=release, runner=runner_name),
+                        ({}, {}),
+                        (engine, runner_name, release),
+                    )
+
+    def test_builds_json_has_no_tbd_placeholders(self):
+        raw = verify_shards.BUILDS.read_text(encoding="utf-8")
+        self.assertNotIn("#TBD", raw)
+        records = json.loads(raw)
+
+        def collect_values(node):
+            values = []
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key in ("known_failures", "intermittent_failures") and isinstance(value, dict):
+                        values.extend(value.values())
+                    else:
+                        values.extend(collect_values(value))
+            return values
+
+        for value in collect_values(records):
+            self.assertIsInstance(value, str)
+            self.assertTrue(value.strip())
+            self.assertNotIn("TBD", value.upper())
+
+    def test_every_builds_json_check_matches_real_scenario_definitions(self):
+        from scenarios import close_window_time, departures, jumping_clip, notifications, own_fullscreen_window
+
+        records = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))
+
+        def collect_keys(node):
+            keys = set()
+            if not isinstance(node, dict):
+                return keys
+            for field in ("known_failures", "intermittent_failures"):
+                keys.update(node.get(field, {}))
+            for nested in ("only_on_runner", "before_engine", "only_with_scenario"):
+                for child in node.get(nested, {}).values():
+                    keys.update(collect_keys(child))
+            return keys
+
+        all_keys = {key for build in records.values() for key in collect_keys(build)}
+        self.assertTrue(all_keys)
+
+        jumping_source = Path(jumping_clip.__file__).read_text(encoding="utf-8")
+        notifications_source = Path(notifications.__file__).read_text(encoding="utf-8")
+        departures_source = Path(departures.__file__).read_text(encoding="utf-8")
+        own_window_source = Path(own_fullscreen_window.__file__).read_text(encoding="utf-8")
+        self.assertIn("departure another app, while the clip jumps", jumping_source)
+        self.assertIn("first persistent alert", notifications_source)
+        self.assertIn("the banner is on screen", notifications_source)
+        self.assertIn("second persistent alert", notifications_source)
+        self.assertIn("the second alert stays on screen until clicked", notifications_source)
+        self.assertIn("opens picture-in-picture", departures_source)
+        self.assertIn("the video floats once", own_window_source)
+
+        real_checks = {
+            *(f"{count} open pages / the window is gone in {close_window_time.LIMIT_MS} ms"
+              for count in close_window_time.MANY),
+            *(f"departure setting off, {name} / {own_fullscreen_window.GOES_ON} (round n)"
+              for name in own_fullscreen_window.OFF),
+            *(f"departure own window, {name} / {check} (round n)"
+              for name in own_fullscreen_window.ON
+              for check in ("leaving opens picture-in-picture", departures.STAYS_OPEN, departures.DRAWN,
+                            "the video floats once")),
+            f"departure another app, while the clip jumps / {departures.DRAWN} (round n)",
+            "first persistent alert / the banner is on screen",
+            "first persistent alert / the case runs to its end",
+            "second persistent alert / the second alert stays on screen until clicked",
+        }
+        unknown = sorted(key for key in all_keys if evidence.round_n(key) not in real_checks)
+        self.assertEqual(unknown, [])
+
+    def test_round_n_entries_in_builds_json_match_concrete_rounds(self):
+        records = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))
+        for build_name, runner_name in (("baseline", None), ("candidate", None), ("candidate", "xcode-27")):
+            known, intermittent = evidence.expected_failures(records[build_name], None, release=True, runner=runner_name)
+            for key in intermittent:
+                case, name = key.split(" / ", 1)
+                if "(round n)" in name:
+                    for number in (1, 2, 3):
+                        concrete = name.replace("(round n)", f"(round {number})")
+                        for status in (evidence.FAIL, evidence.PASS):
+                            judged = evidence.apply_known_failures([evidence.Check(case, concrete, status)],
+                                                                   known, intermittent)
+                            expected_status = evidence.KNOWN_FAILURE if status == evidence.FAIL else evidence.PASS
+                            self.assertEqual(judged[0].status, expected_status, (build_name, runner_name, key, number))
+                            self.assertEqual(evidence.problems(judged, {}), [])
+                elif "(round 1)" in name:
+                    round1_judged = evidence.apply_known_failures([evidence.Check(case, name, evidence.FAIL)],
+                                                                  known, intermittent)
+                    self.assertEqual(round1_judged[0].status, evidence.KNOWN_FAILURE, (build_name, key))
+                    round2_name = name.replace("(round 1)", "(round 2)")
+                    round2_judged = evidence.apply_known_failures([evidence.Check(case, round2_name, evidence.FAIL)],
+                                                                  known, intermittent)
+                    self.assertEqual(round2_judged[0].status, evidence.FAIL, (build_name, key))
 
     def test_verify_uses_the_engine_of_the_tested_app(self):
         record = {"known_failures": {}, "before_engine": {"71": {"known_failures": {"link / opens": "#4113"}}}}

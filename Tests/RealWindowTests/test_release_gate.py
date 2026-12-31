@@ -611,6 +611,60 @@ class ResultFileTests(unittest.TestCase):
         self.assertEqual(verify_shards.build_result([], [Check("a", "b", FAIL)], {}, ["a / b: fail"])["problems"],
                          ["a / b: fail"])
 
+    def test_a_failing_baseline_check_blocks_the_gate_unless_listed_as_intermittent(self):
+        run = {"id": RUN, "run_attempt": 1}
+        key = "300 open pages / the window is gone in 500 ms"
+        failing_check = Check("300 open pages", "the window is gone in 500 ms", FAIL)
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            old = [Check("a", "works (round 1)", PASS), Check("a", "gone", KNOWN_FAILURE),
+                   Check("a", "note", NOT_TESTED), Check("a", "the case runs to its end", KNOWN_FAILURE),
+                   failing_check]
+            for shard in ("core", "files"):
+                self.shard(root, "baseline", shard, old, "0")
+                self.shard(root, "candidate", shard, self.new, "1")
+            records = root / "builds.json"
+            records.write_text(json.dumps({"baseline": self.released, "candidate": self.record}))
+            pin = root / "pin.json"
+            pin.write_text(json.dumps({"releaseTag": TOOLCHAIN["engine"]}))
+            output = root / "out/result.json"
+            arguments = ["verify_shards.py", "--artifacts", str(root), "--builds", '["baseline", "candidate"]',
+                         "--shards", '[{"name": "core", "scenarios": "a"}, {"name": "files", "scenarios": "b"}]',
+                         "--full-run", "true", "--release", "true", "--test-jobs", "success", "--output", str(output)]
+            environment = {"GITHUB_SHA": COMMIT, "GITHUB_RUN_ID": str(RUN), "GITHUB_RUN_ATTEMPT": "1",
+                           "GITHUB_STEP_SUMMARY": ""}
+            with mock.patch.object(sys, "argv", arguments), mock.patch.dict(os.environ, environment), \
+                    mock.patch.object(verify_shards, "BUILDS", records), \
+                    mock.patch.object(verify_shards, "ENGINE_PIN", pin), contextlib.redirect_stdout(io.StringIO()):
+                status = verify_shards.main()
+            result = json.loads(output.read_text())
+            self.assertEqual(status, 1)
+            self.assertIn(f"{key}: fail", result["builds"]["baseline"]["problems"])
+            self.assertIn(f"baseline: {key}: fail", gate.result_problems(result, run, COMMIT))
+
+            baseline_with_intermittent = {**self.released, "intermittent_failures": {key: "v0.3.7"}}
+            records.write_text(json.dumps({"baseline": baseline_with_intermittent, "candidate": self.record}))
+            known, intermittent = evidence.expected_failures(baseline_with_intermittent, None, release=True)
+            for check_status in (FAIL, PASS):
+                with self.subTest(check_status=check_status):
+                    judged = evidence.apply_known_failures(
+                        [*old[:-1], Check("300 open pages", "the window is gone in 500 ms", check_status)],
+                        known, intermittent)
+                    for shard in ("core", "files"):
+                        shard_dir = root / f"real-window-baseline-{shard}-{RUN}-1"
+                        info = {"toolchain": TOOLCHAIN, "install": {"run": SOURCE, "headSha": COMMIT, "sha256": "0"}}
+                        (shard_dir / "results.json").write_text(
+                            json.dumps({"build": info, "checks": [vars(item) for item in judged]}))
+                    with mock.patch.object(sys, "argv", arguments), mock.patch.dict(os.environ, environment), \
+                            mock.patch.object(verify_shards, "BUILDS", records), \
+                            mock.patch.object(verify_shards, "ENGINE_PIN", pin), \
+                            contextlib.redirect_stdout(io.StringIO()):
+                        status = verify_shards.main()
+                    result = json.loads(output.read_text())
+                    self.assertEqual(status, 0)
+                    self.assertEqual(result["builds"]["baseline"]["problems"], [])
+                    self.assertEqual(gate.result_problems(result, run, COMMIT), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3010,12 +3010,21 @@ final class NativeBrowserHost:
     guard let (store, window) = owner, event.window === window, window.attachedSheet == nil,
       NSApp.modalWindow == nil, !ControlTabRouting.matches(event)
     else { return false }
+    // Escape cancels a recovery immediately. On first opening it waits behind earlier keys.
+    let escape =
+      event.type == .keyDown && event.keyCode == 53
+      && event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
+      && (window.firstResponder as? NSTextView)?.hasMarkedText() != true
+    if escape, store.earlyKeys.recoveringFocus {
+      switch store.keyboardHolder {
+      case .commandPanel: store.dismissCommand()
+      case .findField: store.dismissPageFind()
+      default: return false
+      }
+      return true
+    }
     if store.earlyKeys.keep(event, holder: store.keyboardHolder) { return true }
-    // Let the input method cancel its own composition first.
-    guard event.type == .keyDown, event.keyCode == 53, store.keyboardHolder == .commandPanel,
-      event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
-      (window.firstResponder as? NSTextView)?.hasMarkedText() != true
-    else { return false }
+    guard escape, store.keyboardHolder == .commandPanel else { return false }
     store.dismissCommand()
     return true
   }

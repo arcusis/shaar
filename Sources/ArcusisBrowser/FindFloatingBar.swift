@@ -205,9 +205,9 @@ struct FindFloatingBar: View {
           label: prompt,
           canFocus: { [store, state] in Self.canFocus(store: store, state: state) },
           expectedText: { [store] in store.pageFind?.query ?? "" },
-          onSettled: { [store, state] in
+          onFieldFocus: { [store, state] focus in
             guard state.focusRequest == store.pageFind?.focusRequest else { return }
-            store.earlyKeys.deliver { store.keyboardHolder }
+            store.earlyKeys.focusChanged(focus) { store.keyboardHolder }
           }
         )
       )

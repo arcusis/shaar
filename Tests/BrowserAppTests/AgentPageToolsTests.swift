@@ -245,7 +245,7 @@
         #expect(during["isIncomplete"] == (round == 1 ? nil : true))
         runtime.log("old", in: "A")
         runtime.answersUntilBusy = nil
-        try await waitUntil { runtime.plainAnswers > 0 }
+        #expect(await eventually { runtime.plainAnswers > 0 })
         runtime.log("new", in: "A")
         let all = try await tools.answer(AgentRequest(.console), in: Self.first)
         #expect(texts(in: all) == ["old", "new"])
@@ -330,7 +330,7 @@
       try await record(Self.first, with: tools)
       runtime.log("before", in: "A")
       tools.idleTime = .zero
-      try await waitUntil { runtime.closed == [1] }
+      #expect(await eventually { runtime.closed == [1] })
       tools.idleTime = .seconds(300)
       runtime.log("nobody listens", in: "A")
 
@@ -368,7 +368,7 @@
         defer { hasEnded = true }
         try await record(Self.first, with: tools)
       }
-      try await waitUntil { runtime.asked == [.open] }
+      #expect(await eventually { runtime.asked == [.open] })
       command.cancel()
       #expect(await eventually { hasEnded })
       runtime.answersUntilBusy = nil
@@ -409,7 +409,7 @@
       runtime.log("before", in: "A")
       runtime.scriptTime = .milliseconds(1_200)
       async let script = tools.answer(AgentRequest(.eval, ["script": "slow()"]), in: Self.first)
-      try await waitUntil { runtime.scripts == ["slow()"] }
+      #expect(await eventually { runtime.scripts == ["slow()"] })
       let during = try await tools.answer(AgentRequest(.console), in: Self.first)
       _ = try await script
       let after = try await tools.answer(AgentRequest(.console), in: Self.first)
@@ -442,7 +442,7 @@
       let tools = tools(patience: .milliseconds(300), pause: .milliseconds(200))
       try await record(Self.first, with: tools)
       runtime.standsStill = true
-      try await waitUntil { runtime.closed == [1] }
+      #expect(await eventually { runtime.closed == [1] })
       runtime.standsStill = false
       let answer = try await tools.answer(AgentRequest(.console), in: Self.first)
       #expect(answer["note"] != nil)
@@ -505,10 +505,6 @@
       await #expect(throws: (any Error).self) {
         try await tools.answer(AgentRequest(.console), in: Self.first)
       }
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async throws {
-      #expect(await eventually(condition))
     }
   }
 

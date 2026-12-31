@@ -249,7 +249,7 @@ struct ProfileAccountSignInTests {
     await waitForTabOwner(events.router, tabID: tab.id, windowID: flow.engine.windowID)
     runtime.onTabChanged?(
       tab.id.uuidString, tab.url.absoluteString, "Sign in", false, false, false)
-    await waitUntil { !pageContainer.isHidden }
+    #expect(await eventually { !pageContainer.isHidden })
 
     #expect(!pageContainer.isHidden)
     #expect(cover.isHidden)
@@ -272,25 +272,19 @@ struct ProfileAccountSignInTests {
 
     runtime.onTabChanged?(
       tab.id.uuidString, "https://myaccount.google.com/", "Google Account", false, false, false)
-    await waitUntil { !runtime.navigations.isEmpty }
+    #expect(await eventually { !runtime.navigations.isEmpty })
     #expect(runtime.navigations == [GoogleAccountList.url.absoluteString])
 
     runtime.evaluationResult = try googleAccountListResult(email: "ada@example.com", name: "Ada")
     runtime.onTabChanged?(
       tab.id.uuidString, GoogleAccountList.url.absoluteString, "", false, false, false)
-    await waitUntil { !accounts.isEmpty }
+    #expect(await eventually { !accounts.isEmpty })
 
     #expect(accounts.count == 1)
     #expect(accounts.first??.email == "ada@example.com")
     #expect(accounts.first??.name == "Ada")
     #expect(runtime.navigations == [GoogleAccountList.url.absoluteString])
     #expect(runtime.closedIDs == [flow.engine.windowID])
-  }
-
-  private func waitUntil(_ condition: () -> Bool) async {
-    for _ in 0..<1_000 where !condition() {
-      try? await Task.sleep(for: .milliseconds(10))
-    }
   }
 
   /// The page script's reply as the engine returns it: the list body as a JSON string.

@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -48,18 +49,6 @@ struct FileViewerPaneControllerCoverageTests {
       events: BrowserRuntimeEvents(runtime: runtime), windowID: windowID, store: store,
       presentsNativePanels: false)
     return (store, engine, runtime)
-  }
-
-  private func waitUntil(
-    timeoutSeconds: Double = 3.0,
-    _ condition: @escaping @MainActor () -> Bool
-  ) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(timeoutSeconds)
-    while ContinuousClock.now < deadline {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(10))
-    }
-    return condition()
   }
 
   // MARK: - 1. FileViewerKind Classification, Caps & UTF-8 Sampling
@@ -432,7 +421,7 @@ struct FileViewerPaneControllerCoverageTests {
     // Multi-item navigation with step(-1) and step(+1).
     pane.open(itemA, in: [itemA, itemB, itemC])
     #expect(
-      await waitUntil {
+      await eventually {
         if case .chromium(let current, _, _) = pane.state { return current == itemA }
         return false
       })
@@ -448,7 +437,7 @@ struct FileViewerPaneControllerCoverageTests {
     #expect(pane.step(1))
     #expect(pane.currentItem == itemC)
     #expect(
-      await waitUntil {
+      await eventually {
         if case .plainText(let current, let text, _) = pane.state {
           return current == itemC && text == "<c/>"
         }
@@ -476,7 +465,7 @@ struct FileViewerPaneControllerCoverageTests {
 
     // Retry after crash recovers preview.
     pane.open(itemA, in: [itemA])
-    #expect(await waitUntil { pane.activePreviewTabID != nil })
+    #expect(await eventually { pane.activePreviewTabID != nil })
     let tabID = try #require(pane.activePreviewTabID)
     #expect(pane.handleRendererGone(tabID: tabID, status: "killed", exitCode: 9))
     if case .crashed(_, _, let status, let code) = pane.state {
@@ -487,7 +476,7 @@ struct FileViewerPaneControllerCoverageTests {
     }
     pane.retryCurrentFile()
     #expect(
-      await waitUntil {
+      await eventually {
         if case .chromium = pane.state { return true }
         return false
       })
@@ -562,7 +551,7 @@ struct FileViewerPaneControllerCoverageTests {
     let vanishedItem = FileViewerItem(id: "vanished", url: vanishedXML, profileID: profileID)
     pane.open(vanishedItem, in: [vanishedItem])
     #expect(
-      await waitUntil {
+      await eventually {
         if case .message(_, let res) = pane.state { return res.engine == .message(.unreadable) }
         return false
       })
@@ -578,7 +567,7 @@ struct FileViewerPaneControllerCoverageTests {
     let txtItem = FileViewerItem(id: "txt", url: txtFile, profileID: profileID)
     pane.open(txtItem, in: [txtItem])
     #expect(
-      await waitUntil {
+      await eventually {
         if case .message(_, let res) = pane.state { return res.engine == .message(.unreadable) }
         return false
       })
@@ -588,7 +577,7 @@ struct FileViewerPaneControllerCoverageTests {
     runtime.openFileTabError = nil
     let expectedView = NSView()
     pane.open(txtItem, in: [txtItem])
-    #expect(await waitUntil { pane.activePreviewTabID != nil })
+    #expect(await eventually { pane.activePreviewTabID != nil })
     let tabID = try #require(pane.activePreviewTabID)
     runtime.views[tabID.uuidString] = expectedView
     #expect(pane.chromiumPreviewView(for: tabID) === expectedView)
@@ -691,7 +680,7 @@ struct FileViewerPaneControllerCoverageTests {
 
     let item = FileViewerItem(id: "pdf", url: pdf, profileID: profileID, downloadsDirectory: dir)
     pane.open(item, in: [item])
-    #expect(await waitUntil { pane.activePreviewTabID != nil })
+    #expect(await eventually { pane.activePreviewTabID != nil })
     let previewID = try #require(pane.activePreviewTabID)
     let previewIDStr = previewID.uuidString
     let otherID = UUID()
@@ -802,7 +791,7 @@ struct FileViewerPaneControllerCoverageTests {
 
     // Unexpected onTabClosed for active preview tab clears activePreviewTabID cleanly.
     pane.open(item, in: [item])
-    #expect(await waitUntil { pane.activePreviewTabID != nil })
+    #expect(await eventually { pane.activePreviewTabID != nil })
     let previewID2 = try #require(pane.activePreviewTabID)
     runtime.tabOwners.removeValue(forKey: previewID2.uuidString)
     runtime.onTabClosed?(previewID2.uuidString, engine.windowID)
@@ -810,7 +799,7 @@ struct FileViewerPaneControllerCoverageTests {
 
     // onWindowClosed tears down pane state cleanly.
     pane.open(item, in: [item])
-    #expect(await waitUntil { pane.activePreviewTabID != nil })
+    #expect(await eventually { pane.activePreviewTabID != nil })
     runtime.onWindowClosed?(engine.windowID, false)
     #expect(!pane.isOpen)
     #expect(pane.state == .idle)
@@ -869,7 +858,7 @@ struct FileViewerPaneControllerCoverageTests {
     // Store.showPageFind() intercepts when pane has focus, does not when focus is outside.
     let pdfItem = FileViewerItem(id: "pdf", url: pdf, profileID: profileID, downloadsDirectory: dir)
     pane.open(pdfItem, in: [pdfItem])
-    #expect(await waitUntil { pane.activePreviewTabID != nil })
+    #expect(await eventually { pane.activePreviewTabID != nil })
     pane.hostView = container
     #expect(pane.handleFindShortcut(responder: child))
     #expect(pane.showFindUnavailableNotice)
@@ -906,7 +895,7 @@ struct FileViewerPaneControllerCoverageTests {
     let docxItem = FileViewerItem(id: "docx", url: docx, profileID: profileID)
     pane.open(docxItem, in: [docxItem])
     #expect(
-      await waitUntil {
+      await eventually {
         if case .quickLook = pane.state { return true }
         return false
       })
@@ -915,7 +904,7 @@ struct FileViewerPaneControllerCoverageTests {
     let missingItem = FileViewerItem(id: "miss", url: missing, profileID: profileID)
     pane.open(missingItem, in: [missingItem])
     #expect(
-      await waitUntil {
+      await eventually {
         if case .message(_, let r) = pane.state { return r.engine == .message(.missing) }
         return false
       })
@@ -924,7 +913,7 @@ struct FileViewerPaneControllerCoverageTests {
     let zipItem = FileViewerItem(id: "zip", url: zip, profileID: profileID)
     pane.open(zipItem, in: [zipItem])
     #expect(
-      await waitUntil {
+      await eventually {
         if case .message(_, let r) = pane.state { return r.engine == .message(.unsupported) }
         return false
       })
@@ -933,7 +922,7 @@ struct FileViewerPaneControllerCoverageTests {
     let htmlItem = FileViewerItem(id: "html", url: html, profileID: profileID)
     pane.open(htmlItem, in: [htmlItem])
     #expect(
-      await waitUntil {
+      await eventually {
         if case .message(_, let r) = pane.state { return r.engine == .message(.activeWebDocument) }
         return false
       })

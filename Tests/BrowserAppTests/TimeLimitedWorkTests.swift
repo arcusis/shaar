@@ -77,9 +77,11 @@ import Testing
   let work = TimeLimitedWork(
     name: "Reading a picture on the processor", otherWay: "a second time",
     limit: VisualTextRecognition.limit)
-  let read = try await work.run { _ in
-    try VisualTextRecognition.recognize(image, way: .other)
-      .compactMap { $0.topCandidates(1).first?.string }
+  let read = try await VisualTextRecognition.runWithLockedScreenSkip {
+    try await work.run { _ in
+      try VisualTextRecognition.recognize(image, way: .other)
+        .compactMap { $0.topCandidates(1).first?.string }
+    }
   }
   #expect(read == ["Forty two windows"])
 }

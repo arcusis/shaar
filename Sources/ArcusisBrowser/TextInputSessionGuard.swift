@@ -241,7 +241,7 @@ final class TextInputSessionGuard {
   ) -> Bool {
     _ = reason
     guard let pageView else { return false }
-    if onlyIfSecureInputEnabled, !environment.isSecureInputEnabled {
+    if onlyIfSecureInputEnabled, !isSecureInputHeldByShaarOrAutoFill() {
       return false
     }
 
@@ -286,6 +286,19 @@ final class TextInputSessionGuard {
     environment.discardMarkedTextInCurrentInputContext()
     environment.deactivateCurrentInputContext()
     environment.updateWindows()
+  }
+
+  /// True when macOS Secure Event Input is active and attributed to Shaar or an AutoFill panel
+  /// (or when IOKit cannot attribute a holder PID). Unrelated holders such as `loginwindow` on a
+  /// locked screen or Terminal Secure Keyboard Entry must not cause Shaar to resign focus on
+  /// every document navigation.
+  private func isSecureInputHeldByShaarOrAutoFill() -> Bool {
+    guard environment.isSecureInputEnabled else { return false }
+    let snapshot = environment.readSecureInputSnapshot()
+    if snapshot.isEnabled, let holder = snapshot.holderPID {
+      return holder == environment.currentPID || snapshot.autoFillPanelPIDs.contains(holder)
+    }
+    return true
   }
 
   /// Second line of defense: if Shaar is NOT frontmost yet Secure Event Input is held by Shaar

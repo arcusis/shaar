@@ -459,4 +459,22 @@ final class TextInputSessionGuardTests: XCTestCase {
     XCTAssertEqual(snapshot.isEnabled, env.isSecureInputEnabled)
     XCTAssertFalse(snapshot.autoFillPanelPIDs.contains(env.currentPID))
   }
+
+  func testDocumentCommitSkipsResignWhenUnrelatedProcessHoldsSecureInput() {
+    let env = FakeTextInputEnvironment()
+    let guardObj = TextInputSessionGuard(environment: env)
+    let window = NSWindow()
+    let pageView = NSView()
+    env.isSecureInputEnabled = true
+    env.secureInputSnapshot = SecureInputSnapshot(
+      isEnabled: true, holderPID: 9999, autoFillPanelPIDs: [])
+    env.firstResponderOwner = pageView
+    env.inputContextOwnerView = pageView
+
+    let resigned = guardObj.endSessionForDepartingPage(
+      pageView, in: window, reason: "document-committed", onlyIfSecureInputEnabled: true)
+
+    XCTAssertFalse(resigned)
+    XCTAssertTrue(env.events.isEmpty)
+  }
 }

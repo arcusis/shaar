@@ -66,16 +66,16 @@ def run_speedometer(tool: AgentTool) -> float:
     opened = tool.ask("tab", "open", SPEEDOMETER_URL)
     tab = opened["id"] if isinstance(opened, dict) else str(opened)
     ready = wait_until(
-        lambda: bool(tool.value(tab, "Boolean(document.querySelector(button.start-tests-button))")),
+        lambda: bool(tool.value(tab, "Boolean(document.querySelector(\"button.start-tests-button\"))")),
         45,
         1.0,
     )
     if not ready:
         raise BrowserError("Speedometer 3.1 start button did not appear")
-    tool.value(tab, "document.querySelector(button.start-tests-button).click(); true")
+    tool.value(tab, "document.querySelector(\"button.start-tests-button\").click(); true")
 
     def read_score() -> float | None:
-        raw = tool.value(tab, "(document.querySelector(#result-number)?.textContent || ).trim()")
+        raw = tool.value(tab, "(document.querySelector(\"#result-number\")?.textContent || \"\").trim()")
         if isinstance(raw, str) and raw:
             try:
                 val = float(raw)
@@ -96,7 +96,7 @@ def run_motionmark(tool: AgentTool) -> float:
     opened = tool.ask("tab", "open", MOTIONMARK_URL)
     tab = opened["id"] if isinstance(opened, dict) else str(opened)
     ready = wait_until(
-        lambda: bool(tool.value(tab, "Boolean(document.querySelector(#start-button) && window.benchmarkController)")),
+        lambda: bool(tool.value(tab, "Boolean(document.querySelector(\"#start-button\") && window.benchmarkController)")),
         45,
         1.0,
     )
@@ -105,12 +105,7 @@ def run_motionmark(tool: AgentTool) -> float:
     tool.value(tab, "benchmarkController.startBenchmark(); true")
 
     def read_score() -> float | None:
-        raw = tool.value(
-            tab,
-            "(() => { const r = document.querySelector(#results); "
-            "if (!r || !r.classList.contains(selected)) return ; "
-            "return (r.querySelector(.score)?.textContent || ).trim(); })()",
-        )
+        raw = tool.value(tab, "(document.querySelector(\"#results .score\")?.textContent || \"\").trim()")
         if isinstance(raw, str) and raw:
             m = re.search(r"([0-9]+(?:\.[0-9]+)?)", raw)
             if m:

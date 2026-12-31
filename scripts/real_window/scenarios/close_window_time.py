@@ -110,10 +110,10 @@ def closing_time(case: Case) -> dict:
     sample_path = "/tmp/a4-orderout-sample.txt"
     if case.name == "300 open pages":
         sampler = subprocess.Popen(
-            ["/usr/bin/sample", str(case.browser.pid), "1", "2", "-file", sample_path],
+            ["/usr/bin/sample", str(case.browser.pid), "3", "1", "-file", sample_path],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-        time.sleep(0.05)
+        time.sleep(1.2)
     timing = case.desktop.call("time-window-close", window, KEYS["w"], "cmd+shift", timeout=65)
     if sampler is not None:
         try:
@@ -129,7 +129,7 @@ def closing_time(case: Case) -> dict:
                     in_main = True
                 elif in_main and line.startswith("    Thread_"):
                     break
-                if in_main and printed < 160:
+                if in_main and printed < 260:
                     print(line, flush=True)
                     printed += 1
             print("=== A4 SAMPLE TOP ===", flush=True)

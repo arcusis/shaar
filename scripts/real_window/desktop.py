@@ -139,6 +139,10 @@ class Desktop:
         """Modifier keys currently reported as held by macOS HID and combined session state."""
         return self.call("modifiers")
 
+    def secure_input(self) -> dict:
+        """Whether macOS Secure Event Input is enabled and which PID holds kCGSSessionSecureInputPID."""
+        return self.call("secure-input")
+
     def assert_no_modifiers(self, when: str) -> None:
         """Fails loudly if macOS still reports any modifier key held."""
         state = self.modifiers()

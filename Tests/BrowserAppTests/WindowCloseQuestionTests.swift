@@ -716,8 +716,9 @@ struct WindowCloseQuestionTests {
     fixture.runtime.ask(asks.uuidString)
     #expect(await fixture.reaches { fixture.question == asks })
     #expect(!hosting.defersLayoutWhileOffScreen)
-    hosting.layoutSubtreeIfNeeded()
     #expect(hosting.completedLayoutCount > completedBefore)
+    #expect(hosting.lastLayoutAlpha == 0)
+    #expect(fixture.window.alphaValue == 1)
     #expect(fixture.window.isShown && fixture.front == asks)
   }
 

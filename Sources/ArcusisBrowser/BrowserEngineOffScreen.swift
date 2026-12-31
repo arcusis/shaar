@@ -16,12 +16,14 @@ final class BrowserWindowHostingView: NSHostingView<BrowserWindow?> {
   var defersLayoutWhileOffScreen = false
   private(set) var skippedLayoutCount = 0
   private(set) var completedLayoutCount = 0
+  private(set) var lastLayoutAlpha: CGFloat?
 
   override func layout() {
     guard !defersLayoutWhileOffScreen else {
       skippedLayoutCount += 1
       return
     }
+    lastLayoutAlpha = window?.alphaValue
     super.layout()
     completedLayoutCount += 1
   }
@@ -32,7 +34,10 @@ extension NSWindow {
     guard let contentView else { return }
     for case let hosting as BrowserWindowHostingView in contentView.subviews {
       hosting.defersLayoutWhileOffScreen = deferred
-      if !deferred { hosting.needsLayout = true }
+      if !deferred {
+        hosting.needsLayout = true
+        hosting.layoutSubtreeIfNeeded()
+      }
     }
   }
 }

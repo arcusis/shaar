@@ -701,10 +701,12 @@ struct WindowCloseQuestionTests {
     fixture.window.alphaValue = 0.75
     await fixture.closeWithSlowPagesBehind([asks])
     #expect(fixture.window.alphaValue == 0)
+    #expect(fixture.window.contentView?.isHidden == true)
     fixture.runtime.ask(asks.uuidString)
     #expect(await fixture.reaches { fixture.question == asks })
     #expect(fixture.window.isShown && fixture.front == asks)
     #expect(fixture.window.alphaValue == 0.75)
+    #expect(fixture.window.contentView?.isHidden == false)
     fixture.answer(leave: leave)
     if leave {
       #expect(await fixture.reaches { !fixture.runtime.closedWindows.isEmpty })

@@ -13,6 +13,8 @@ struct ClosingOffScreen {
   var since: ContinuousClock.Instant?
   /// Preserve even a transparent host's original opacity across a cancelled close.
   var opacity: CGFloat = 1
+  /// Preserve the content view's hidden state across a cancelled close.
+  var contentWasHidden = false
   /// The page whose question waits until its window gets the keyboard.
   var waits: UUID?
 }
@@ -43,8 +45,15 @@ extension BrowserEngine {
     offScreen.since = .now
     // Ordering out can be committed with a later AppKit update. Publish the hidden
     // state before closing any renderer, even if Chromium reorders the native host.
+    // Hide the content view before orderOut so resigning key/main does not force
+    // CoreAnimation to re-composite the entire SwiftUI hierarchy during flush.
     offScreen.opacity = window.alphaValue
+    offScreen.contentWasHidden = window.contentView?.isHidden ?? false
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     window.alphaValue = 0
+    window.contentView?.isHidden = true
+    CATransaction.commit()
     // Resigning key can synchronously notify every hosted view. Commit transparency
     // before orderOut enters those callbacks, even on a window with hundreds of tabs.
     CATransaction.flush()
@@ -75,7 +84,11 @@ extension BrowserEngine {
     windowClose.notifyRemoval = nil
     offScreen.since = nil
     guard let window = hostWindow else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    window.contentView?.isHidden = offScreen.contentWasHidden
     window.alphaValue = offScreen.opacity
+    CATransaction.commit()
     window.showForPage(givingKeyboard: givingKeyboard)
   }
 

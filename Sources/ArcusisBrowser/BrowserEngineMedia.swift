@@ -113,7 +113,7 @@ extension BrowserEngine {
 
   @discardableResult
   private func evaluateWindowPresence() -> Bool {
-    guard !isClosed, let store else {
+    guard !isClosed, !hasLeftScreen, let store else {
       cancelFrontWindowRecheck()
       return false
     }

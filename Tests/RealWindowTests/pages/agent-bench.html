@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- Distinct per-tab fixture for the 50-tab multi-agent benchmark. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Bench</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: rgb(232, 240, 246); font: 18px/26px system-ui; }
+  main > * { margin: 0 0 12px; }
+  input { font: inherit; padding: 4px 8px; width: 260px; }
+  button { font: inherit; padding: 6px 12px; }
+</style>
+<main>
+  <h1 id="title">Bench</h1>
+  <p><input id="note" type="text" value=""></p>
+  <p><button id="act" type="button">Apply</button></p>
+  <p id="status"></p>
+</main>
+<script src="/report.js"></script>
+<script>
+  const tabName = new URLSearchParams(location.search).get("name") || "unnamed";
+  const initialValue = "init-" + tabName;
+  const titleEl = document.getElementById("title");
+  const noteEl = document.getElementById("note");
+  const actEl = document.getElementById("act");
+  const statusEl = document.getElementById("status");
+
+  document.title = "Bench " + tabName;
+  titleEl.textContent = "Bench " + tabName;
+  noteEl.setAttribute("aria-label", "Note for " + tabName);
+  noteEl.value = initialValue;
+  actEl.textContent = "Apply " + tabName;
+
+  window.benchTab = tabName;
+  window.benchClicks = 0;
+  window.benchLog = [];
+
+  function renderStatus() {
+    statusEl.textContent = "clicks=" + window.benchClicks + ";value=" + noteEl.value + ";tab=" + tabName;
+  }
+
+  actEl.addEventListener("click", () => {
+    window.benchClicks += 1;
+    window.benchLog.push({ clicks: window.benchClicks, value: noteEl.value, tab: tabName });
+    renderStatus();
+  });
+
+  renderStatus();
+</script>
+</html>

@@ -258,7 +258,12 @@ struct BrowserWindowPerformanceTests {
     engine.reconcile()
     #expect(runtime.events.loaded == [active, first])
     #expect(requests.isEmpty && runtime.events.downloads.isEmpty)
-    #expect(await eventually(within: .seconds(4)) { runtime.events.downloads.count >= 3 })
+    let expectedDownloads = Set(session.profiles.map(\.id.uuidString))
+    #expect(
+      await eventually(within: .seconds(4)) {
+        expectedDownloads.isSubset(of: Set(runtime.events.downloads))
+      }
+    )
     #expect(runtime.events.loaded == [active, first, background])
     for profile in session.profiles {
       #expect(requests.contains(LibraryKey(profileID: profile.id, section: .history)))

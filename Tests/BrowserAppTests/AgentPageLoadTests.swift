@@ -87,6 +87,55 @@
 
   // AgentTabsFixture shares tab ownership with the other tests in this serialized suite.
   extension AgentTabsTests {
+    @Test func fiftyConcurrentEngineWaitersShareOneObservationRegistration() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let engine = try #require(fixture.store.engine)
+      var release = false
+      let tasks = (0..<50).map { _ in
+        Task {
+          try await AgentPatience.wait(.seconds(5), on: engine) { release }
+        }
+      }
+      try #require(await eventually { AgentEngineWaiters.activeObservationCount(for: engine) == 1 })
+      #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 1)
+      release = true
+      AgentEngineWaiters.poke(engine)
+      for task in tasks {
+        #expect(try await task.value)
+      }
+      #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 0)
+    }
+
+    @Test func mutatingFailedTabsAloneEndsWaitImmediately() async throws {
+      let fixture = try AgentTabsFixture()
+      defer { fixture.cleanUp() }
+      try #require(await fixture.titlesArrived())
+      let engine = try #require(fixture.store.engine)
+      let tab = UUID()
+      var checks = 0
+      let (ticks, tickSignal) = AsyncStream<Int>.makeStream()
+      let task = Task {
+        try await AgentPatience.wait(.seconds(10), on: engine) {
+          checks += 1
+          tickSignal.yield(checks)
+          return engine.failedTabs.contains(tab)
+        }
+      }
+      defer {
+        tickSignal.finish()
+        task.cancel()
+      }
+      // Wait until the backoff timer has fired at the 150ms ceiling (20 + 40 + 80 + 150ms),
+      // so the next scheduled timer tick is a full ~150ms away.
+      for await count in ticks where count >= 5 { break }
+      let checksBeforeInsert = checks
+      engine.failedTabs.insert(tab)
+      #expect(try await task.value)
+      #expect(checks == checksBeforeInsert + 1)
+      #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 0)
+    }
     @Test func closingTheWindowDuringASlowLoadEndsTheWait() async throws {
       let fixture = try AgentTabsFixture()
       defer { fixture.cleanUp() }

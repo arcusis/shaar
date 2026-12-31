@@ -291,5 +291,62 @@ class QuitTests(unittest.TestCase):
         self.assertLess(300 * scenario.QUITS[300], 30_000)  # The most that the new app gives its pages.
 
 
+
+class MemoryProbeTests(unittest.TestCase):
+    def test_parse_size_mb(self):
+        self.assertAlmostEqual(scenario.parse_size_mb("132M"), 132.0)
+        self.assertAlmostEqual(scenario.parse_size_mb("45M+"), 45.0)
+        self.assertAlmostEqual(scenario.parse_size_mb("2048K-"), 2.0)
+        self.assertAlmostEqual(scenario.parse_size_mb("1.5G"), 1536.0)
+        self.assertIsNone(scenario.parse_size_mb("N/A"))
+
+    def test_parse_ps_and_classify_processes(self):
+        ps_out = """  100     1  51200 102400 /Applications/Shaar.app/Contents/MacOS/Shaar
+  101   100  20480  40960 /Applications/Shaar.app/Contents/Frameworks/Shaar Helper (GPU).app/Contents/MacOS/Shaar Helper (GPU) --type=gpu-process
+  102   100  10240  20480 /Applications/Shaar.app/Contents/Frameworks/Shaar Helper.app/Contents/MacOS/Shaar Helper --type=utility --utility-sub-type=network.mojom.NetworkService
+  103   100  30720  61440 /Applications/Shaar.app/Contents/Frameworks/Shaar Helper (Renderer).app/Contents/MacOS/Shaar Helper (Renderer) --type=renderer
+  104     1  15360  30720 /Applications/Shaar.app/Contents/Frameworks/Shaar Helper (Renderer).app/Contents/MacOS/Shaar Helper (Renderer) --type=renderer
+  200     1  99999  99999 /usr/sbin/unrelated
+"""
+        procs = scenario.parse_ps_processes(ps_out, 100)
+        self.assertEqual([(p["pid"], p["kind"]) for p in procs], [
+            (100, "main"),
+            (101, "gpu"),
+            (102, "network"),
+            (103, "renderer"),
+            (104, "renderer"),
+        ])
+
+    def test_parse_top_vm_stat_and_swap(self):
+        top_out = """PhysMem: 14G used (3372M wired, 770M compressor), 9622M unused.
+
+PID    MEM   CMPRS
+100    132M  97M
+101    10M+  5120K-
+"""
+        per_pid, phys = scenario.parse_top_memory(top_out)
+        self.assertEqual(phys, "14G used (3372M wired, 770M compressor), 9622M unused.")
+        self.assertEqual(per_pid[100], (132.0, 97.0))
+        self.assertEqual(per_pid[101], (10.0, 5.0))
+
+        vm_out = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                   64.
+Pages wired down:                             128.
+Pages stored in compressor:                   256.
+Pages occupied by compressor:                 64.
+Pageouts:                                     1234.
+Swapouts:                                     5678.
+"""
+        vm = scenario.parse_vm_stat(vm_out)
+        self.assertEqual(vm["free_mb"], 1.0)
+        self.assertEqual(vm["wired_mb"], 2.0)
+        self.assertEqual(vm["stored_in_compressor_mb"], 4.0)
+        self.assertEqual(vm["occupied_by_compressor_mb"], 1.0)
+        self.assertEqual(vm["pageouts"], 1234)
+        self.assertEqual(vm["swapouts"], 5678)
+
+        swap = scenario.parse_swapusage("vm.swapusage: total = 5120.00M  used = 3446.31M  free = 1673.69M  (encrypted)")
+        self.assertEqual(swap, {"total_mb": 5120.0, "used_mb": 3446.3, "free_mb": 1673.7})
+
 if __name__ == "__main__":
     unittest.main()

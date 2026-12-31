@@ -13,7 +13,10 @@ last page has to come before that, or its text would be gone.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
+import json
+import re
 import subprocess
 import time
 from urllib.parse import quote
@@ -138,6 +141,237 @@ def check_pages_end(case: Case) -> None:
     case.check("no page runs on without its window", not left, left)
 
 
+_SIZE_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*([BKMGT]?)$", re.IGNORECASE)
+_SIZE_FACTORS = {"B": 1 / (1024 * 1024), "K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024.0 * 1024.0}
+_SWAP_RE = re.compile(r"(total|used|free)\s*=\s*([0-9.]+)([BKMGT])", re.IGNORECASE)
+_VM_PAGE_SIZE_RE = re.compile(r"page size of (\d+) bytes")
+_MEM_PRESSURE_RE = re.compile(r"free percentage:\s*(\d+)%")
+
+
+def parse_size_mb(raw: str) -> float | None:
+    cleaned = raw.strip().rstrip("+-")
+    match = _SIZE_RE.match(cleaned)
+    if not match:
+        return None
+    unit = (match.group(2) or "B").upper()
+    return float(match.group(1)) * _SIZE_FACTORS[unit]
+
+
+def classify_process(pid: int, root_pid: int, args: str) -> str:
+    if pid == root_pid:
+        return "main"
+    if "--type=renderer" in args:
+        return "renderer"
+    if "--type=gpu-process" in args:
+        return "gpu"
+    if "--type=utility" in args:
+        if "NetworkService" in args:
+            return "network"
+        return "utility"
+    marker = "--type="
+    if marker in args:
+        return args.split(marker, 1)[1].split(None, 1)[0] or "other"
+    return "other"
+
+
+def parse_ps_processes(output: str, root_pid: int) -> list[dict]:
+    rows: dict[int, tuple[int, int, int, str]] = {}
+    children: dict[int, list[int]] = {}
+    for line in output.splitlines():
+        parts = line.strip().split(None, 4)
+        if len(parts) < 5:
+            continue
+        try:
+            pid, ppid, rss_kb, vsz_kb = int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3])
+        except ValueError:
+            continue
+        args = parts[4]
+        rows[pid] = (ppid, rss_kb, vsz_kb, args)
+        children.setdefault(ppid, []).append(pid)
+    matched: set[int] = set()
+    queue = deque([root_pid]) if root_pid in rows else deque()
+    while queue:
+        current = queue.popleft()
+        if current in matched:
+            continue
+        matched.add(current)
+        queue.extend(children.get(current, ()))
+    for pid, (_, _, _, args) in rows.items():
+        if "Shaar.app/" in args:
+            matched.add(pid)
+    result = []
+    for pid in sorted(matched):
+        _, rss_kb, vsz_kb, args = rows[pid]
+        result.append({
+            "pid": pid,
+            "kind": classify_process(pid, root_pid, args),
+            "rss_mb": rss_kb / 1024.0,
+            "vsz_mb": vsz_kb / 1024.0,
+        })
+    return result
+
+
+def parse_top_memory(output: str) -> tuple[dict[int, tuple[float | None, float | None]], str | None]:
+    per_pid: dict[int, tuple[float | None, float | None]] = {}
+    phys_mem: str | None = None
+    in_table = False
+    for line in output.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("PhysMem:"):
+            phys_mem = stripped.removeprefix("PhysMem:").strip()
+            continue
+        if stripped.startswith("PID "):
+            in_table = True
+            continue
+        if not in_table or not stripped:
+            continue
+        parts = stripped.split()
+        if len(parts) < 3:
+            continue
+        try:
+            pid = int(parts[0])
+        except ValueError:
+            continue
+        per_pid[pid] = (parse_size_mb(parts[1]), parse_size_mb(parts[2]))
+    return per_pid, phys_mem
+
+
+def parse_vm_stat(output: str) -> dict:
+    page_size = 16384
+    if match := _VM_PAGE_SIZE_RE.search(output):
+        page_size = int(match.group(1))
+    raw: dict[str, int] = {}
+    for line in output.splitlines()[1:]:
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        digits = value.strip().rstrip(".")
+        if digits.isdigit():
+            raw[key.strip().strip('"')] = int(digits)
+
+    def to_mb(key: str) -> float | None:
+        pages = raw.get(key)
+        return round(pages * page_size / (1024 * 1024), 1) if pages is not None else None
+
+    return {
+        "page_size": page_size,
+        "free_mb": to_mb("Pages free"),
+        "active_mb": to_mb("Pages active"),
+        "inactive_mb": to_mb("Pages inactive"),
+        "speculative_mb": to_mb("Pages speculative"),
+        "wired_mb": to_mb("Pages wired down"),
+        "purgeable_mb": to_mb("Pages purgeable"),
+        "stored_in_compressor_mb": to_mb("Pages stored in compressor"),
+        "occupied_by_compressor_mb": to_mb("Pages occupied by compressor"),
+        "pageins": raw.get("Pageins"),
+        "pageouts": raw.get("Pageouts"),
+        "swapins": raw.get("Swapins"),
+        "swapouts": raw.get("Swapouts"),
+        "compressions": raw.get("Compressions"),
+        "decompressions": raw.get("Decompressions"),
+    }
+
+
+def parse_swapusage(output: str) -> dict:
+    swap: dict[str, float] = {}
+    for key, number, unit in _SWAP_RE.findall(output):
+        value = parse_size_mb(f"{number}{unit}")
+        if value is not None:
+            swap[f"{key.lower()}_mb"] = round(value, 1)
+    return swap
+
+
+def _run_cmd(args: list[str], timeout: float = 10) -> str:
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, check=True, timeout=timeout)
+        return done.stdout
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def memory_snapshot(root_pid: int, label: str) -> dict:
+    started = time.monotonic()
+    ps_out = _run_cmd(["ps", "-axo", "pid=,ppid=,rss=,vsz=,args="])
+    top_out = _run_cmd(["top", "-l", "1", "-s", "0", "-stats", "pid,mem,cmprs"])
+    vm_out = _run_cmd(["vm_stat"])
+    sysctl_out = _run_cmd(["sysctl", "hw.memsize", "vm.swapusage"])
+    pressure_out = _run_cmd(["memory_pressure", "-Q"])
+
+    procs = parse_ps_processes(ps_out, root_pid)
+    top_mem, phys_mem = parse_top_memory(top_out)
+
+    by_kind: dict[str, dict[str, float | int]] = {}
+    total_rss = total_vsz = total_fp = total_cmprs = 0.0
+    have_top = bool(top_mem)
+    for proc in procs:
+        kind = proc["kind"]
+        bucket = by_kind.setdefault(kind, {"count": 0, "rss_mb": 0.0, "vsz_mb": 0.0,
+                                           "footprint_mb": 0.0, "compressed_mb": 0.0})
+        bucket["count"] = int(bucket["count"]) + 1
+        bucket["rss_mb"] = float(bucket["rss_mb"]) + proc["rss_mb"]
+        bucket["vsz_mb"] = float(bucket["vsz_mb"]) + proc["vsz_mb"]
+        total_rss += proc["rss_mb"]
+        total_vsz += proc["vsz_mb"]
+        fp, cmprs = top_mem.get(proc["pid"], (None, None))
+        if fp is not None:
+            bucket["footprint_mb"] = float(bucket["footprint_mb"]) + fp
+            total_fp += fp
+        if cmprs is not None:
+            bucket["compressed_mb"] = float(bucket["compressed_mb"]) + cmprs
+            total_cmprs += cmprs
+
+    for bucket in by_kind.values():
+        for metric in ("rss_mb", "vsz_mb", "footprint_mb", "compressed_mb"):
+            bucket[metric] = round(float(bucket[metric]), 1)
+
+    totals: dict[str, float | int | None] = {
+        "count": len(procs),
+        "rss_mb": round(total_rss, 1),
+        "vsz_mb": round(total_vsz, 1),
+        "footprint_mb": round(total_fp, 1) if have_top else None,
+        "compressed_mb": round(total_cmprs, 1) if have_top else None,
+    }
+    renderer = by_kind.get("renderer")
+    if renderer and int(renderer["count"]) > 0:
+        rcount = int(renderer["count"])
+        totals["renderer_avg_rss_mb"] = round(float(renderer["rss_mb"]) / rcount, 1)
+        if have_top:
+            totals["renderer_avg_footprint_mb"] = round(float(renderer["footprint_mb"]) / rcount, 1)
+
+    ram_total_mb = None
+    for line in sysctl_out.splitlines():
+        if line.startswith("hw.memsize:"):
+            raw_bytes = line.split(":", 1)[1].strip()
+            if raw_bytes.isdigit():
+                ram_total_mb = round(int(raw_bytes) / (1024 * 1024), 1)
+    free_pct = None
+    if match := _MEM_PRESSURE_RE.search(pressure_out):
+        free_pct = int(match.group(1))
+
+    return {
+        "label": label,
+        "collect_ms": round((time.monotonic() - started) * 1000, 1),
+        "processes": by_kind,
+        "totals": totals,
+        "machine": {
+            "ram_total_mb": ram_total_mb,
+            "free_pct": free_pct,
+            "phys_mem": phys_mem,
+            "swap": parse_swapusage(sysctl_out),
+            "vm_stat": parse_vm_stat(vm_out),
+        },
+    }
+
+
+def record_memory(case: Case, label: str) -> dict | None:
+    pid = getattr(case.browser, "pid", None)
+    if not (isinstance(pid, int) and not isinstance(pid, bool) and pid > 0):
+        return None
+    snap = memory_snapshot(pid, label)
+    case.save("memory-before-close.json", snap)
+    print(f"MEMORY_PROBE {json.dumps(snap, separators=(',', ':'))}", flush=True)
+    return snap
+
 def one_page(case: Case) -> None:
     times = []
     for number in range(SHORT_ROUNDS):
@@ -145,6 +379,8 @@ def one_page(case: Case) -> None:
             case.browser.window_id = None
             case.browser.open_window("cmd")
         open_page(case, f"/titled.html?name=open-{number}", f"open-{number}", "l")
+        if number == 0:
+            record_memory(case, "1 page")
         times.append(closing_time(case))
     case.save("times.json", times)
     case.check(f"every window is gone in {LIMIT_MS} ms", all(map(is_in_time, times)), times)
@@ -155,6 +391,7 @@ def many_pages(count: int) -> Callable[[Case], None]:
     def action(case: Case) -> None:
         open_many(case, count)
         case.look("before")
+        record_memory(case, f"{count} pages")
         taken = closing_time(case)
         case.save("times.json", taken)
         case.look("after")

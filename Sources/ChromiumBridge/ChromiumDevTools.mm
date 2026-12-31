@@ -5,6 +5,7 @@
 #import "ChromiumRuntimeInternal.h"
 #import "ChromiumShaarRuntimeInternal.h"
 #import "ChromiumShaarPrivateSupport.h"
+#import <CoreFoundation/CoreFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include <climits>
@@ -191,17 +192,21 @@ NSUInteger ShaarDevToolsCommandID(NSString *method) {
 }
 
 void FinishDevToolsReply(DevToolsCompletion completion, NSDictionary *reply, NSError *error) {
-  if (NSThread.isMainThread) {
+  // Deliver through the main run loop rather than dispatch_get_main_queue() so
+  // callers spinning a nested CFRunLoop (such as modal tracking or synchronous
+  // probes) still receive replies, and main-thread callers never overtake
+  // earlier replies already queued for the same tab.
+  CFRunLoopRef mainRunLoop = CFRunLoopGetMain();
+  CFRunLoopPerformBlock(mainRunLoop, kCFRunLoopCommonModes, ^{
     completion(reply, error);
-  } else {
-    dispatch_async(dispatch_get_main_queue(), ^{ completion(reply, error); });
-  }
+  });
+  CFRunLoopWakeUp(mainRunLoop);
 }
 
 void FinishDevToolsReplyOnQueue(dispatch_queue_t queue, DevToolsCompletion completion,
                                 NSDictionary *reply, NSError *error) {
   dispatch_async(queue, ^{
-    dispatch_async(dispatch_get_main_queue(), ^{ completion(reply, error); });
+    FinishDevToolsReply(completion, reply, error);
   });
 }
 

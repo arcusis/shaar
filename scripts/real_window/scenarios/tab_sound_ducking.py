@@ -2,11 +2,19 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Tab sound ducking via MediaSession embedder multiplier on GitHub runners (#4632).
+"""Tab sound ducking observations on hosted GitHub runners (#4632).
 
 Runs only on hosted GitHub Actions runners (never on a developer Mac with paired audio devices).
-Exercises two playing tabs, a third tab starting/pausing/ending, navigation in a ducked tab,
+Exercises two playing tabs, a third tab starting/pausing/ending, navigation in a playing tab,
 and an AudioContext-only page observation.
+
+Direct `setMediaDuckingMultiplier(0.10 -> 1.0)` round-trips are verified in
+`Sources/ShaarVerification/MediaSessionProbe.swift` (using `ChromiumBridgeVerification`), and
+multi-session `MediaSessionImpl` + `AudioFocusManager` + `ShaarDuckingController` multiplier math
+is verified in `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/media/shaar_media_ducking_unittest.cc`.
+Shipping `Shaar.app` intentionally has no test-only ducking hook (`scripts/check-shipping-harness.py`),
+and hosted macOS runners do not pre-grant TCC audio capture (`kTCCServiceAudioCapture`) needed by
+`AudioHardwareCreateProcessTap` / `ScreenCaptureKit` to sample raw PCM output levels.
 """
 
 from __future__ import annotations
@@ -48,6 +56,15 @@ def two_tabs_and_third_tab_lifecycle(case: Case) -> None:
     start(case, f"{TAB_A}-nav")
     case.check("navigated tab A plays with page volume 1.0",
                video(case, f"{TAB_A}-nav").get("volume") == 1)
+
+    case.not_tested(
+        "shipping app live ducking trigger and PCM output level drop (1.0 -> 0.10 -> 1.0)",
+        "Shipping Shaar.app has no user-facing/CLI ducking trigger yet (check-shipping-harness.py "
+        "forbids test hooks in shipping bundles), and hosted macOS runners lack pre-granted "
+        "kTCCServiceAudioCapture for AudioHardwareCreateProcessTap/ScreenCaptureKit PCM sampling; "
+        "bridge round-trip is proven in ShaarVerification MediaSessionProbe.checkDucking and "
+        "MediaSessionImpl/AudioFocusManager multiplier math in ShaarMediaDuckingTest.",
+    )
 
 
 def webaudio_observation(case: Case) -> None:

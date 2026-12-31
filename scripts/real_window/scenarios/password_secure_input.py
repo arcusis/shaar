@@ -10,20 +10,30 @@ that legitimate user focus in a password field still enables Secure Event Input 
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 import subprocess
+import tempfile
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until
+from desktop import center, remove, wait_until, walk
 from evidence import Evidence
+from scenarios.extensions_settings_pictures import (
+    enable_developer_mode,
+    load_unpacked_folders,
+)
 from scenarios.links_and_mini_windows import open_link
 from scenarios.open_from_other_apps import close_mini_windows, mini_windows
+from scenarios.session import close_settings, find, nodes, open_settings, press, text_of
 from steps import Case, run_cases, wait_for_control, with_new_profile
 
 
 PW_PAGE = "pw-main"
 OTHER_TAB = "other-tab"
 MINI_PW = "pw-mini"
+EXT_HOST = "pw-ext-host"
+EXT_NAME = "Password Panel Probe"
 
 
 def focus_password(case: Case, page: str) -> None:
@@ -38,6 +48,60 @@ def secure_on(case: Case, timeout: float = 5.0) -> bool:
 
 def secure_off(case: Case, timeout: float = 5.0) -> bool:
     return bool(wait_until(lambda: not case.desktop.secure_input(), timeout, 0.1))
+
+
+def make_password_extension(root: Path) -> Path:
+    folder = root / "password-panel-probe"
+    folder.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "manifest_version": 3,
+        "name": EXT_NAME,
+        "version": "1.0.0",
+        "description": "Test extension with a password field inside its popup panel",
+        "action": {
+            "default_popup": "popup.html",
+            "default_title": EXT_NAME,
+        },
+    }
+    popup_html = (
+        "<!DOCTYPE html>\n"
+        "<html lang=\"en\">\n"
+        "<meta charset=\"utf-8\">\n"
+        f"<title>{EXT_NAME}</title>\n"
+        "<style>\n"
+        "  body { margin: 16px; width: 280px; font: 16px system-ui; }\n"
+        "  input { height: 40px; width: 240px; font: inherit; }\n"
+        "</style>\n"
+        f"<h1>{EXT_NAME}</h1>\n"
+        "<input id=\"ext-pw\" type=\"password\" aria-label=\"Extension Password\" autocomplete=\"off\">\n"
+        "</html>\n"
+    )
+    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (folder / "popup.html").write_text(popup_html, encoding="utf-8")
+    return folder
+
+
+def extension_popup_area(browser: Browser) -> dict | None:
+    return next(
+        (
+            node for node in nodes(browser)
+            if node.get("role") == "AXWebArea"
+            and EXT_NAME in text_of(node)
+            and node.get("frame", {}).get("width", 9999) < 600
+        ),
+        None,
+    )
+
+
+def extension_password_field(area: dict) -> dict | None:
+    for node in walk(area):
+        if "frame" not in node:
+            continue
+        role = node.get("role") or ""
+        label = text_of(node)
+        if role in ("AXTextField", "AXSecureTextField") or "Extension Password" in label:
+            return node
+    return None
 
 
 def click_password(case: Case) -> None:
@@ -56,6 +120,14 @@ def app_switch_and_back(case: Case) -> None:
     case.desktop.call("activate", case.browser.pid)
     wait_until(lambda: case.desktop.session()["frontmostPID"] == case.browser.pid, 5, 0.1)
     case.check("app switch and back with field focused restores Secure Event Input", secure_on(case))
+    typed = time.monotonic()
+    case.desktop.type("x")
+    received = case.site.wait(PW_PAGE, "input", since=typed, timeout=5)
+    case.check(
+        "typed character arrives in password field after app switch",
+        bool(received and received["data"].get("value") == "x"),
+        received["data"] if received else "no input event received",
+    )
 
 
 def address_panel_and_back(case: Case) -> None:
@@ -65,21 +137,52 @@ def address_panel_and_back(case: Case) -> None:
         raise BrowserError("Secure Event Input was not enabled before opening address panel")
     case.desktop.key("l", "cmd")
     wait_for_control(case, "command-search")
+    case.check("opening address panel disables Secure Event Input", secure_off(case))
     case.browser.close_address_field()
     case.check("address panel and back restores Secure Event Input", secure_on(case))
 
 
 def extension_panel_password(case: Case) -> None:
-    case.browser.open(f"/password-input.html?name={PW_PAGE}", PW_PAGE, "l")
-    ext_button = case.browser.element("Extensions")
-    if not ext_button:
-        case.check("password field in extension panel (toolbar control unavailable)", True)
-        return
-    case.desktop.click(*center(ext_button["frame"]))
-    time.sleep(0.5)
-    case.desktop.key("escape")
-    focus_password(case, PW_PAGE)
-    case.check("password field in extension panel keeps Secure Event Input working", secure_on(case))
+    browser = case.browser
+    browser.open(f"/titled.html?name={EXT_HOST}", EXT_HOST, "l")
+    temp_root = Path(tempfile.mkdtemp(prefix="shaar-pw-ext-"))
+    try:
+        ext_folder = make_password_extension(temp_root)
+        open_settings(browser, "extensions")
+        enable_developer_mode(browser)
+        load_unpacked_folders(case, [ext_folder])
+        close_settings(browser)
+        browser.bring_to_front()
+
+        press(browser, "Extensions for ", "AXButton", prefix=True)
+        press(browser, EXT_NAME)
+        area = wait_until(lambda: extension_popup_area(browser), 10, 0.2)
+        close_button = find(browser, f"Close {EXT_NAME} extension", "AXButton", timeout=10)
+        if not area or not close_button:
+            raise BrowserError(f"{EXT_NAME} extension panel did not open")
+
+        field = wait_until(
+            lambda: extension_password_field(extension_popup_area(browser) or {}),
+            5,
+            0.2,
+        )
+        if not field:
+            raise BrowserError(f"#ext-pw password field not found in {EXT_NAME} extension panel")
+
+        case.desktop.click(*center(field["frame"]))
+        case.check(
+            "password field in extension panel enables Secure Event Input",
+            secure_on(case),
+        )
+
+        press(browser, f"Close {EXT_NAME} extension", "AXButton")
+        wait_until(lambda: extension_popup_area(browser) is None, 5, 0.2)
+        case.check(
+            "closing extension panel disables Secure Event Input",
+            secure_off(case),
+        )
+    finally:
+        remove(temp_root)
 
 
 def mini_window_password(case: Case) -> None:

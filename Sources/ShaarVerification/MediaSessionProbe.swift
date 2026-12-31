@@ -86,6 +86,7 @@ final class MediaSessionProbe {
     _ = try await waitForSession(media) { !$0.muted }
     checks.append("mute toggles the engine's tab audio")
     try await checkVolume(media)
+    try await checkDucking(media)
 
     store.selectPage(media)
     try expect(
@@ -140,6 +141,39 @@ final class MediaSessionProbe {
     try expect(store.performMedia(.setVolume(1), tabID: media), "full volume is delivered")
     _ = try await waitForSession(media) { $0.volume == 1 }
     checks.append("page volume changes report back, including sites with only play/pause")
+  }
+
+  private func checkDucking(_ media: UUID) async throws {
+    let tabID = media.uuidString
+    for invalid in [-0.1, 1.1, Double.nan, Double.infinity] {
+      try expect(
+        !runtime.setMediaDuckingMultiplier(invalid, tabID: tabID),
+        "invalid ducking multiplier is rejected")
+    }
+    try expect(
+      runtime.setMediaDuckingMultiplier(0.10, tabID: tabID),
+      "ducking multiplier 0.10 is delivered to the engine")
+    let ducked = await evaluate(
+      media,
+      "({volume:document.getElementById('video').volume,muted:document.getElementById('video').muted})"
+    )
+    try expect(
+      ducked?["volume"] as? Double == 1 && ducked?["muted"] as? Bool == false,
+      "ducking leaves page element volume and mute state untouched")
+    _ = try await waitForSession(media) { $0.isPlaying && !$0.muted && $0.volume == 1 }
+    try expect(
+      runtime.setMediaDuckingMultiplier(1.0, tabID: tabID),
+      "unducking multiplier 1.0 is delivered to the engine")
+    try await Task.sleep(for: .milliseconds(350))
+    let restored = await evaluate(
+      media,
+      "({volume:document.getElementById('video').volume,muted:document.getElementById('video').muted})"
+    )
+    try expect(
+      restored?["volume"] as? Double == 1 && restored?["muted"] as? Bool == false,
+      "unducking soft-ramp completes with page volume and mute untouched")
+    _ = try await waitForSession(media) { $0.isPlaying && !$0.muted && $0.volume == 1 }
+    checks.append("embedder media ducking round-trips 0.10 -> 1.0 without altering page volume or mute")
   }
 
   /// The fixture page keeps painting its canvas while live. Removing the Space closes its

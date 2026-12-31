@@ -4,7 +4,6 @@
 
 import AppKit
 import Quartz
-import SwiftUI
 import Testing
 import WebKit
 
@@ -38,58 +37,81 @@ struct QuickLookScrollbarLayoutTests {
     #expect(script.contains("background-color: #ffffff"))
   }
 
-  @Test func docxQuickLookExpandsCenteredWebViewToWindowEdgeAcrossResizes() async throws {
-    let dir = FileManager.default.temporaryDirectory
-      .appendingPathComponent("shaar-ql-scrollbar-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: dir) }
+  @Test func controllerExpandsCenteredEmbeddedWebViewToContainerEdgeAcrossResizes() async throws {
+    // Deterministic in-process fixture mimicking Quick Look's `QLWeb2CenteringView` + `WKWebView`
+    // without depending on macOS's `QuickLookUIService` XPC daemon in headless CI.
+    let preview = try #require(
+      QLPreviewView(frame: NSRect(x: 0, y: 0, width: 1000, height: 700), style: .normal))
+    preview.autostarts = false
+    preview.shouldCloseWithWindow = false
 
-    let txtURL = dir.appendingPathComponent("sample.txt")
-    let docxURL = dir.appendingPathComponent("sample.docx")
-    let paragraphs = (1...120).map { "Paragraph \($0): Quick Look scrollbar edge check." }
-      .joined(separator: "\n\n")
-    try paragraphs.write(to: txtURL, atomically: true, encoding: .utf8)
-
-    let convert = Process()
-    convert.executableURL = URL(fileURLWithPath: "/usr/bin/textutil")
-    convert.arguments = ["-convert", "docx", "-output", docxURL.path, txtURL.path]
-    try convert.run()
-    convert.waitUntilExit()
-    #expect(convert.terminationStatus == 0)
-
-    let page = UnseenPage(
-      FileViewerQuickLookView(url: docxURL),
-      size: NSSize(width: 1000, height: 700))
-    defer { page.close() }
-
-    let deadline = Date().addingTimeInterval(4.0)
-    var webView: WKWebView?
-    while webView == nil && Date() < deadline {
-      page.settle()
-      webView = QuickLookEdgeScrollbarController.findEmbeddedWebView(in: page.host)
-      if webView == nil {
-        try await Task.sleep(for: .milliseconds(50))
-      }
+    let controller = QuickLookEdgeScrollbarController()
+    defer {
+      controller.stop()
+      preview.close()
     }
-    let wv = try #require(webView)
-    let superview = try #require(wv.superview)
 
-    try await Task.sleep(for: .milliseconds(150))
-    page.settle()
+    // Start tracking before the embedded WKWebView is inserted to verify async discovery.
+    controller.beginTracking(preview: preview)
 
-    #expect(superview.bounds.width >= 999)
-    #expect(wv.frame.minX == 0)
-    #expect(abs(wv.frame.maxX - superview.bounds.width) < 1)
+    let centeringView = CenteringContainerView(
+      frame: preview.bounds, centeredPageWidth: 625)
+    centeringView.autoresizingMask = [.width, .height]
+    let webView = WKWebView(frame: NSRect(x: 187, y: 0, width: 625, height: 700))
+    centeringView.addSubview(webView)
+    preview.addSubview(centeringView)
+    centeringView.layoutSubtreeIfNeeded()
+
+    let deadline = Date().addingTimeInterval(2.0)
+    while (webView.frame.minX != 0 || abs(webView.frame.maxX - centeringView.bounds.width) >= 1)
+      && Date() < deadline
+    {
+      try await Task.sleep(for: .milliseconds(25))
+    }
+
+    #expect(webView.frame.minX == 0)
+    #expect(abs(webView.frame.maxX - 1000) < 1)
 
     // Widening, narrowing below page width, and widening again keep the scrollbar flush.
-    for targetWidth in [1200.0, 500.0, 1100.0] {
-      let size = NSSize(width: targetWidth, height: 700)
-      page.host.window?.setContentSize(size)
-      page.host.frame = NSRect(origin: .zero, size: size)
-      page.host.layoutSubtreeIfNeeded()
-      page.settle()
-      #expect(wv.frame.minX == 0)
-      #expect(abs(wv.frame.maxX - superview.bounds.width) < 1)
+    for targetWidth in [1200.0, 500.0, 1100.0, 900.0] {
+      preview.frame = NSRect(x: 0, y: 0, width: targetWidth, height: 700)
+      centeringView.frame = preview.bounds
+      centeringView.layoutSubtreeIfNeeded()
+      #expect(webView.frame.minX == 0)
+      #expect(abs(webView.frame.maxX - targetWidth) < 1)
+    }
+
+    // After stop(), controller no longer overrides container layout.
+    controller.stop()
+    preview.frame = NSRect(x: 0, y: 0, width: 1000, height: 700)
+    centeringView.frame = preview.bounds
+    centeringView.layoutSubtreeIfNeeded()
+    #expect(webView.frame.minX == 187)
+    #expect(webView.frame.width == 625)
+  }
+}
+
+/// Mimics Quick Look's `QLWeb2CenteringView`, which horizontally centers its child `WKWebView`
+/// to a fixed page width whenever the container is wider than the page.
+private final class CenteringContainerView: NSView {
+  let centeredPageWidth: CGFloat
+
+  init(frame: NSRect, centeredPageWidth: CGFloat) {
+    self.centeredPageWidth = centeredPageWidth
+    super.init(frame: frame)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func layout() {
+    super.layout()
+    guard let child = subviews.first else { return }
+    if bounds.width > centeredPageWidth {
+      let x = floor((bounds.width - centeredPageWidth) / 2)
+      child.frame = NSRect(x: x, y: 0, width: centeredPageWidth, height: bounds.height)
+    } else {
+      child.frame = bounds
     }
   }
 }

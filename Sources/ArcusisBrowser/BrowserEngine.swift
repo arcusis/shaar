@@ -95,6 +95,61 @@ final class BrowserEngine: PageKeyboard {
       if extensionPanel == nil { runtime.closeExtensionPopup(forWindowID: windowID) }
     }
   }
+
+  /// Closes the Extensions toolbar popover list while leaving a docked extension popup open.
+  func dismissExtensionList() {
+    if case .list = extensionPanel { extensionPanel = nil }
+  }
+
+  /// The docked extension popup when it should be shown beside the current page.
+  /// Returns `nil` (hiding the drawer without closing the popup) while a WebKit tab
+  /// or empty page of the same profile is selected.
+  var visibleExtensionPopup: ExtensionPopupContext? {
+    guard case .popup(let context) = extensionPanel,
+      let store, !store.isPrivate,
+      store.session.selectedSpace.profileID == context.profileID,
+      selectedPageIsChromium
+    else { return nil }
+    return context
+  }
+
+  /// True when an extension popup is alive in this window but hidden (for example on a WebKit tab).
+  var isExtensionPopupHidden: Bool {
+    guard case .popup = extensionPanel else { return false }
+    return visibleExtensionPopup == nil
+  }
+
+  /// True when an extension install/permission request originates from the currently hidden
+  /// extension popup (for example while viewing a WebKit or native file tab). Requests from
+  /// Settings, Load Unpacked, or a visible Chrome Web Store tab are unaffected.
+  func isRequestFromHiddenExtensionPopup(_ request: ExtensionInstallRequest) -> Bool {
+    guard isExtensionPopupHidden, case .popup(let popup) = extensionPanel else { return false }
+    return request.profileID == popup.profileID
+      && request.browserExtension.id == popup.extensionID
+      && request.sourceURL.scheme == "chrome-extension"
+      && request.sourceURL.host == popup.extensionID
+  }
+
+  private func reconcileExtensionPanel(for session: BrowserSession, store: BrowserStore) {
+    guard let panel = extensionPanel else { return }
+    switch panel {
+    case .list:
+      extensionPanel = nil
+    case .popup(let popup):
+      guard !store.isPrivate, session.selectedSpace.profileID == popup.profileID else {
+        extensionPanel = nil
+        return
+      }
+      if let nextTab = session.selectedPage?.tab.id, selectedPageIsChromium,
+        popup.tabID != nextTab
+      {
+        extensionPanel = .popup(
+          ExtensionPopupContext(
+            id: popup.id, profileID: popup.profileID, tabID: nextTab,
+            extensionID: popup.extensionID, name: popup.name))
+      }
+    }
+  }
   @ObservationIgnored private(set) weak var store: BrowserStore?
   @ObservationIgnored private var backgroundProfilesReady = false
   @ObservationIgnored private var loadedProfiles: Set<UUID> = []
@@ -1704,7 +1759,7 @@ final class BrowserEngine: PageKeyboard {
     }
     let session = store.session
     if lastSpaceID != session.selectedSpaceID || lastTabID != session.selectedPage?.tab.id {
-      extensionPanel = nil
+      reconcileExtensionPanel(for: session, store: store)
       lastSpaceID = session.selectedSpaceID
       lastTabID = session.selectedPage?.tab.id
       #if !SHAAR_APPSTORE
@@ -2364,6 +2419,9 @@ final class BrowserEngine: PageKeyboard {
       }
       return
     }
+    if store.libraryDrawerSection != nil {
+      store.closeLibraryDrawer()
+    }
     extensionPopupSize = CGSize(width: 480, height: 560)
     extensionPanel = .popup(
       ExtensionPopupContext(
@@ -2377,12 +2435,17 @@ final class BrowserEngine: PageKeyboard {
       return
     }
     let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:))
-    if kind != .permissions {
-      extensionPanel = nil
-    }
     guard let kind, let request = Self.installRequest(payload, kind: kind) else {
+      if kind != .permissions { extensionPanel = nil }
       events.dropInstall(payload, reason: "invalid request details")
       return
+    }
+    if isRequestFromHiddenExtensionPopup(request) {
+      events.dropInstall(payload, reason: "extension popup is hidden")
+      return
+    }
+    if kind != .permissions {
+      extensionPanel = nil
     }
     if let rejection = store.consentRejection(for: .extensionInstall(request)) {
       events.dropInstall(payload, reason: rejection.rawValue)

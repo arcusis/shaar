@@ -116,6 +116,7 @@ def open_add_menu(browser: Browser) -> None:
         return
     # macOS 27 omits Menu(...).menuIndicator(.hidden) from the Settings AX tree
     # even though the "+" button renders beside the search field in the list column.
+    print("add button not in the accessibility tree", flush=True)
     search = find(browser, "settings.extensions.search", timeout=5)
     ext_list = find(browser, "settings.extensions.list", timeout=5)
     if not search or not ext_list:

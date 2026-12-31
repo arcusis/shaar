@@ -41,6 +41,50 @@ struct BrowserLibraryTests {
     #expect(!LibraryPanelSearch.matches("Café https://example.test", query: "resume"))
   }
 
+  @Test func bookmarkSearchKeepsPreviousRowsWhileTypingNextLetterOnSameRevision() async throws {
+    let profile = UUID()
+    let revision1 = UUID()
+    let revision2 = UUID()
+    let bookmarkTree = try BookmarkTree(
+      profileID: profile,
+      payload: [
+        "bar": [
+          "id": UUID().uuidString, "k": "f", "t": "Bookmarks bar",
+          "c": [
+            ["id": UUID().uuidString, "k": "u", "t": "Zebra", "u": "https://example.test/1"],
+            ["id": UUID().uuidString, "k": "u", "t": "Zoo", "u": "https://example.test/2"],
+            ["id": UUID().uuidString, "k": "u", "t": "Beta", "u": "https://example.test/3"],
+          ],
+        ],
+        "other": ["id": UUID().uuidString, "k": "f", "t": "Other bookmarks", "c": []],
+      ])
+
+    var state = LibraryBookmarkSearchState()
+    let firstLetter = LibraryBookmarkSearch(revision: revision1, query: "z")
+    #expect(state.isLoading(for: firstLetter, hasTree: true))
+    #expect(state.rows(for: firstLetter) == nil)
+
+    let firstRows = await LibraryPanelSearch.search(bookmarkTree.items, query: firstLetter.query)
+    state.record(firstRows, for: firstLetter)
+    #expect(!state.isLoading(for: firstLetter, hasTree: true))
+    #expect(state.rows(for: firstLetter)?.map(\.title) == ["Zebra", "Zoo"])
+
+    // Typing a second letter keeps the previous results visible until the second answer arrives.
+    let secondLetter = LibraryBookmarkSearch(revision: revision1, query: "zo")
+    #expect(!state.isLoading(for: secondLetter, hasTree: true))
+    #expect(state.rows(for: secondLetter)?.map(\.title) == ["Zebra", "Zoo"])
+
+    let secondRows = await LibraryPanelSearch.search(bookmarkTree.items, query: secondLetter.query)
+    state.record(secondRows, for: secondLetter)
+    #expect(!state.isLoading(for: secondLetter, hasTree: true))
+    #expect(state.rows(for: secondLetter)?.map(\.title) == ["Zoo"])
+
+    // A new bookmark revision invalidates previous search results and shows the loading wheel.
+    let newRevision = LibraryBookmarkSearch(revision: revision2, query: "zo")
+    #expect(state.isLoading(for: newRevision, hasTree: true))
+    #expect(state.rows(for: newRevision) == nil)
+  }
+
   @Test func aLargeCollectionCanBeListedSearchedEditedAndExported() async throws {
     let profile = UUID()
     func folder(_ title: String, _ children: [[String: Any]]) -> [String: Any] {

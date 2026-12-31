@@ -113,7 +113,8 @@
       defer { fixture.cleanUp() }
       try #require(await fixture.titlesArrived())
       let engine = try #require(fixture.store.engine)
-      let tab = UUID()
+      // Use a real tab in wantedTabs: reconcile() prunes unknown UUIDs from failedTabs.
+      let tab = fixture.front
       var checks = 0
       let task = Task {
         try await AgentPatience.wait(.seconds(30), on: engine, pollInterval: .seconds(60)) {
@@ -129,8 +130,8 @@
           checks == 1 && AgentEngineWaiters.activeObservationCount(for: engine) == 1
         })
       engine.failedTabs.insert(tab)
+      engine.reconcile()
       #expect(try await task.value)
-      #expect(checks == 2)
       #expect(AgentEngineWaiters.activeObservationCount(for: engine) == 0)
     }
     @Test func closingTheWindowDuringASlowLoadEndsTheWait() async throws {

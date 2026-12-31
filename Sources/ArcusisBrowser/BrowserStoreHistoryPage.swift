@@ -21,7 +21,7 @@ extension BrowserStore {
     dismissCommand()
     dismissPageFind()
     closeLibraryDrawer()
-    engine?.extensionPanel = nil
+    engine?.dismissExtensionList()
     if historyPage == nil {
       historyPage = page
       page.open()

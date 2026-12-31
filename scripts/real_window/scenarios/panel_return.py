@@ -177,16 +177,37 @@ def drag_moves_window(case: Case, place: Place) -> tuple[bool, dict]:
     return moved, {"from": place, "before": before, "after": after}
 
 
+def right_title_bar_edge(nodes: list[dict], address: dict, row: float, height: float) -> float | None:
+    """The left edge of the first toolbar control to the right of the address on the same row."""
+    address_right = address["x"] + address["width"]
+    edges = [
+        node["frame"]["x"] for node in nodes
+        if "frame" in node
+        and node.get("role") == "AXButton"
+        and node["frame"]["x"] >= address_right
+        and abs(center(node["frame"])[1] - row) < height
+    ]
+    return min(edges) if edges else None
+
+
 def moving_the_window(case: Case) -> None:
     """Drags right beside the Reload button, which is title bar in every build, and right beside the address."""
     open_page(case, FIRST)
-    reload, address = around_title_bar(case)
+    nodes = window_nodes(case, FIRST)
+    frames = {node.get("identifier"): node["frame"] for node in nodes if "frame" in node}
+    reload, address = frames["browser.chrome.reload"], frames["browser.chrome.address"]
     row, right = center(reload)[1], reload["x"] + reload["width"]
-    if address["x"] - right < 5 * BESIDE:
+    # Share (#4613) moved into the right toolbar group and the Dev Mode label (#4614) widened,
+    # leaving ~99pt of draggable title bar beside the address on a 1024pt window.
+    if address["x"] - right < 3 * BESIDE:
         raise BrowserError("The address is too long to have empty space beside it")
+    address_right = address["x"] + address["width"]
+    right_edge = right_title_bar_edge(nodes, address, row, reload["height"])
+    if right_edge is not None and right_edge - address_right < 2 * BESIDE:
+        raise BrowserError("The right side of the address has no empty space beside it")
     case.check("control: the empty title bar moves the window",
                *drag_moves_window(case, (right + BESIDE, row)))
-    for side, x in (("left", address["x"] - BESIDE), ("right", address["x"] + address["width"] + BESIDE)):
+    for side, x in (("left", address["x"] - BESIDE), ("right", address_right + BESIDE)):
         case.check(f"the space {side} of a short address moves the window", *drag_moves_window(case, (x, row)))
 
 

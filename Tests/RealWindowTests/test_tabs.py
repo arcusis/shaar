@@ -23,7 +23,8 @@ import run as runner
 from browser import AddressLost, BrowserError
 import reduce_motion
 from scenarios import (bluetooth_question, clear_site_data, command_panel_clicks, launch_shortcuts, new_window_links,
-                       open_from_other_apps, page_menu, panel_return, private_output, private_settings, setup_clicks)
+                       open_from_other_apps, page_menu, panel_return, private_output, private_settings, session,
+                       setup_clicks)
 import steps
 import tabs
 
@@ -371,6 +372,74 @@ class WindowDragTests(unittest.TestCase):
         self.assertEqual(self.drag(moves=True), (True, self.START))
         self.assertEqual(self.drag(moves=False), (False, self.START))
 
+    def _toolbar_nodes(self, address_x, address_width, dev_x):
+        return [
+            {"role": "AXButton", "identifier": "browser.chrome.reload",
+             "frame": {"x": 180, "y": 33, "width": 28, "height": 28}},
+            {"role": "AXButton", "identifier": "browser.chrome.address",
+             "frame": {"x": address_x, "y": 34, "width": address_width, "height": 26}},
+            {"role": "AXButton", "identifier": "browser.developmentMode",
+             "frame": {"x": dev_x, "y": 33, "width": 146, "height": 28}},
+        ]
+
+    def test_moving_the_window_accepts_99pt_gaps_and_rejects_cramped_sides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = make_case(directory)
+            # 1024pt window with Share (#4613) + Dev Mode (#4614): 99pt left gap, 98pt right gap.
+            with (
+                mock.patch.object(panel_return, "open_page"),
+                mock.patch.object(panel_return, "window_nodes",
+                                  return_value=self._toolbar_nodes(307, 371, 776)),
+                mock.patch.object(panel_return, "drag_moves_window", return_value=(True, {})) as drag,
+            ):
+                panel_return.moving_the_window(case)
+            self.assertEqual([call.args[1][0] for call in drag.call_args_list], [228, 287, 698])
+
+            # Left gap < 3 * BESIDE (59pt < 60pt) raises.
+            with (
+                mock.patch.object(panel_return, "open_page"),
+                mock.patch.object(panel_return, "window_nodes",
+                                  return_value=self._toolbar_nodes(267, 371, 776)),
+            ):
+                with self.assertRaisesRegex(panel_return.BrowserError, "address is too long"):
+                    panel_return.moving_the_window(case)
+
+            # Right gap < 2 * BESIDE (39pt < 40pt) raises.
+            with (
+                mock.patch.object(panel_return, "open_page"),
+                mock.patch.object(panel_return, "window_nodes",
+                                  return_value=self._toolbar_nodes(307, 371, 717)),
+            ):
+                with self.assertRaisesRegex(panel_return.BrowserError, "right side of the address"):
+                    panel_return.moving_the_window(case)
+
+
+class SessionRecoveryScenarioTests(unittest.TestCase):
+    def test_banner_matches_count_accepts_plain_and_timestamped_banners(self):
+        self.assertTrue(session.banner_matches_count("Previous session available (4 tabs)", 4))
+        self.assertTrue(session.banner_matches_count("Previous session available (4 tabs) — from 3:48 AM", 4))
+        self.assertTrue(
+            session.banner_matches_count("Previous session available (1 tab) — from 12/31/26, 3:48 AM", 1)
+        )
+        self.assertFalse(session.banner_matches_count("Previous session available (4 tabs) — from 3:48 AM", 3))
+        self.assertFalse(session.banner_matches_count(None, 4))
+
+    def test_offer_after_closed_window_expects_auto_restore_without_banner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = make_case(directory)
+            case.shoot = mock.Mock()
+            case.browser.element.return_value = None
+            full = ["Page first, Pinned", "Account", "Page second", "Page third", "Page fourth"]
+            with (
+                mock.patch.object(session, "open_more", return_value=full),
+                mock.patch.object(session, "kill") as kill_mock,
+                mock.patch.object(session, "tabs", return_value=list(full)),
+                mock.patch.object(session.time, "sleep"),
+            ):
+                session.offer_after_closed_window(case)
+            kill_mock.assert_called_once_with(case.browser)
+            case.browser.launch.assert_called_once_with()
+            self.assertEqual([c.status for c in case.evidence.checks], ["pass", "pass"])
 
 class NewWindowTests(unittest.TestCase):
     FRAMES = ({"x": 0, "y": 31, "width": 1024, "height": 677}, {"x": 40, "y": 80, "width": 420, "height": 300})

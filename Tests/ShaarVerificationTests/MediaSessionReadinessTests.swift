@@ -261,3 +261,30 @@ import Testing
   #expect(oldABI["replyID"] as? String == "")
   #expect(oldABI["replyOutcome"] as? Int == -1)
 }
+
+@Test func shaarFloatingControlsRequireValidSamplesAndRegisteredActions() throws {
+  var native: [String: Any] = [
+    "schemaVersion": 1, "playbackState": "playing",
+    "pipVideoState": "inPictureInPicture", "pipVideoIsLive": false,
+    "supportedActions": [2, 3],
+  ]
+  func video() throws -> PictureInPictureVideo {
+    let payload = try #require(ARCProbeShaarMediaPublicState(native) as? [String: Any])
+    return try #require(MediaSessionState(payload: payload)?.pictureInPicture)
+  }
+  let older = try video()
+  #expect(older.clock == nil)
+  #expect(older.actions == [.previous, .next])
+  native["supportedActions"] = [15, 16, 17, 15.5, 999]
+  native["microphone"] = "muted"
+  native["camera"] = "on"
+  native["position"] = ["duration": 90, "rate": 1, "ageMs": 200, "position": 10]
+  let call = try video()
+  #expect(call.actions == [.microphone, .camera, .hangUp])
+  #expect(call.microphoneOn == false && call.cameraOn == true)
+  #expect(call.clock?.duration == 90)
+  native["supportedActions"] = [15.5, true, "16"] as [Any]
+  native["position"] = ["duration": 90, "rate": true, "ageMs": 0, "position": 10] as [String: Any]
+  let malformed = try video()
+  #expect(malformed.actions.isEmpty && malformed.clock == nil)
+}

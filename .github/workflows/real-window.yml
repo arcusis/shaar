@@ -159,7 +159,7 @@ jobs:
           RELEASE: ${{ inputs.release }}
           UPDATE_FROM: ${{ inputs.update_from }}
         # exec: a request to stop goes to this process only, and the report should say which scenario was cut off.
-        run: exec python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE"
+        run: exec python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS" --release "$RELEASE" --runner "${{ needs.select.outputs.runner }}"
       - name: Withhold raw memory dumps
         id: withhold
         if: always()
@@ -269,7 +269,7 @@ jobs:
         env:
           SCENARIO: ${{ matrix.name }}
           UPDATE_FROM: ${{ inputs.update_from }}
-        run: python3 scripts/real_window/run.py --build candidate --scenarios "$SCENARIO" --release true
+        run: python3 scripts/real_window/run.py --build candidate --scenarios "$SCENARIO" --release true --runner "${{ matrix.name == 'first_start_macos_27' && 'xcode-27' || 'macos-26' }}"
       - name: Withhold raw memory dumps
         id: withhold
         if: always()

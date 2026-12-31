@@ -99,9 +99,10 @@ def proven_sites(checks: list[Check]) -> list[str]:
                    if {f"site {site.name} / {ENTERS}", f"site {site.name} / {HOLDS}"} <= passed})
 
 
-def excused_failures(checks: list[Check], record: dict, engine: int | None, release: bool) -> dict[str, str | None]:
+def excused_failures(checks: list[Check], record: dict, engine: int | None, release: bool,
+                     runner: str | None = None) -> dict[str, str | None]:
     """The failures that a shard did not count, with their issues. None: nothing excuses it in this run."""
-    known, intermittent = expected_failures(record, engine, release)
+    known, intermittent = expected_failures(record, engine, release, runner=runner)
     return {round_n(item.key): issue_for(item, known) or issue_for(item, intermittent)
             for item in checks if item.status == KNOWN_FAILURE}
 
@@ -176,7 +177,8 @@ def find_shard_result(artifacts: Path, build: str, shard: str, single_artifact: 
 def verify_build(artifacts: Path, build: str, shard_names: list[str], record: dict,
                  full_run: bool, single_artifact: bool = False,
                  engine: int | None = None, release: bool = False,
-                 scenarios: Collection[str] | None = None) -> tuple[dict[str, list[Check]], list[str]]:
+                 scenarios: Collection[str] | None = None,
+                 runner: str | None = None) -> tuple[dict[str, list[Check]], list[str]]:
     """The checks of each shard, and why they do not count as a success."""
     jobs: dict[str, list[Check]] = {}
     missing: list[str] = []
@@ -185,7 +187,7 @@ def verify_build(artifacts: Path, build: str, shard_names: list[str], record: di
         jobs[shard] = load_checks(result) if result else []
         if not result:
             missing.append(f"shard {shard}: missing results.json")
-    known = expected_failures(record, engine, release, scenarios)[0] if full_run else {}
+    known = expected_failures(record, engine, release, scenarios, runner=runner)[0] if full_run else {}
     return jobs, [*missing, *problems(all_checks(jobs), known)]
 
 
@@ -231,11 +233,12 @@ def main() -> int:
         infos = build_infos(options.artifacts, build, shard_names, single_artifact=single_artifact)
         builds_info[build] = next(iter(infos), None)
         engine = tested_engine(builds_info[build])
+        runner = options.runner or None
         jobs, issues = verify_build(options.artifacts, build, shard_names, records[build], full_run,
                                     single_artifact=single_artifact, engine=engine, release=release,
-                                    scenarios=scenarios)
+                                    scenarios=scenarios, runner=runner)
         merged = all_checks(jobs)
-        excused = excused_failures(merged, records[build], engine, release)
+        excused = excused_failures(merged, records[build], engine, release, runner=runner)
         issues += package_problems(infos)
         if build == "candidate":
             difference = engine_difference(builds_info[build], engine_tag(ENGINE_PIN))

@@ -257,8 +257,10 @@ final class NativeBrowserHost:
   private var previousServicesMenu: NSMenu?
   private var previousWindowsMenu: NSMenu?
   private var previousHelpMenu: NSMenu?
-  var engineRequestedWindows: Set<String> = []
-  var authoredPopupWindows: Set<String> = []
+  private var engineRequestedWindows: Set<String> = []
+  private var authoredPopupWindows: Set<String> = []
+  /// Requested window type (`"normal"`, `"popup"`, or `"app"`) keyed by native window ID.
+  var requestedWindowTypes: [String: String] = [:]
   var quitQuestion = QuitQuestion()
   var terminate: () -> Void = { NSApp.terminate(nil) }
   /// Set only by the production entry point; probes and tests never check for updates.
@@ -377,13 +379,28 @@ final class NativeBrowserHost:
     contexts.values.filter { !$0.engine.hasLeftScreen }
   }
 
+  /// A window is a popup only when requested with type `"popup"` or `"app"` and holding at most 1
+  /// ordinary tab. Type `"normal"` is a regular window, and a popup with multiple ordinary tabs
+  /// becomes a regular window too.
+  func isPopup(_ context: NativeBrowserContext, snapshot: WorkspaceWindow? = nil) -> Bool {
+    guard let type = requestedWindowTypes[context.nativeID], type == "popup" || type == "app"
+    else { return false }
+    let ordinaryCount: Int
+    if let snapshot {
+      ordinaryCount = snapshot.tabsOfItsOwn.count
+    } else if let window = workspace.workspace.window(context.id)?.withoutTemporaryTabs() {
+      ordinaryCount = window.tabsOfItsOwn.count
+    } else {
+      ordinaryCount = context.store.session.spaces.reduce(0) { total, space in
+        total + space.tabs.filter { !$0.isPinned }.count
+      }
+    }
+    return ordinaryCount <= 1
+  }
+
   /// Regular windows opened by the user (excluding background agent windows and popups).
   private var humanOpenContexts: [NativeBrowserContext] {
-    openContexts.filter {
-      !agentOpenedWindows.contains($0.id)
-        && !engineRequestedWindows.contains($0.nativeID)
-        && !authoredPopupWindows.contains($0.nativeID)
-    }
+    openContexts.filter { !agentOpenedWindows.contains($0.id) && !isPopup($0) }
   }
 
   /// The window in use, or the one used last.
@@ -397,11 +414,8 @@ final class NativeBrowserHost:
   /// windows, engine-requested/authored popups, and empty/pinned-only windows).
   private func isRecoverableClosingRegularWindow(_ context: NativeBrowserContext) -> Bool {
     guard !agentOpenedWindows.contains(context.id) else { return false }
-    let isPopup =
-      engineRequestedWindows.contains(context.nativeID)
-      || authoredPopupWindows.contains(context.nativeID)
     let snapshot = workspace.workspace.window(context.id)?.withoutTemporaryTabs()
-    return Self.shouldRecordClosedWindow(snapshot, isPopup: isPopup)
+    return Self.shouldRecordClosedWindow(snapshot, isPopup: isPopup(context, snapshot: snapshot))
   }
 
   /// The window that is closing and off the screen already. Reopening brings it back, unless
@@ -1912,9 +1926,7 @@ final class NativeBrowserHost:
   /// Private and Mini windows live outside contexts. Never use the key window as a fallback.
   private func regularWindowForOpen() -> NativeBrowserContext? {
     if let existing = activeContext, !existing.engine.isClosed,
-      !agentOpenedWindows.contains(existing.id),
-      !engineRequestedWindows.contains(existing.nativeID),
-      !authoredPopupWindows.contains(existing.nativeID)
+      !agentOpenedWindows.contains(existing.id), !isPopup(existing)
     {
       return existing
     }
@@ -2214,6 +2226,7 @@ final class NativeBrowserHost:
       context.openedOver = previousFocus
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
+      requestedWindowTypes[context.nativeID] = type
       DispatchQueue.main.async { [weak self, weak context] in
         guard let self, let context, self.contexts[id] === context, !context.engine.isClosed,
           !self.events.runtime.isQuitting
@@ -2410,8 +2423,9 @@ final class NativeBrowserHost:
     appClosingWindows.remove(id)
     let wasAgentWindow = agentOpenedWindows.remove(id) != nil
     let wasAlreadyRestored = alreadyRestoredClosingWindows.remove(id) != nil
-    let wasEngineRequested = engineRequestedWindows.remove(context.nativeID) != nil
-    let wasAuthoredPopup = authoredPopupWindows.remove(context.nativeID) != nil
+    engineRequestedWindows.remove(context.nativeID)
+    authoredPopupWindows.remove(context.nativeID)
+    defer { requestedWindowTypes.removeValue(forKey: context.nativeID) }
     stopObserving(context)
     saveGeometry(context)
     // For the user a window that left the screen is closed, also when the app quits before its last
@@ -2420,7 +2434,7 @@ final class NativeBrowserHost:
       context.store.save()
       let snapshot = workspace.workspace.window(id)?.withoutTemporaryTabs()
       if let snapshot, !wasAgentWindow,
-        Self.shouldRecordClosedWindow(snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
+        Self.shouldRecordClosedWindow(snapshot, isPopup: isPopup(context, snapshot: snapshot))
       {
         let otherPopulatedWindowOpen = humanOpenContexts.contains { other in
           other.store.session.spaces.contains { space in

@@ -727,17 +727,22 @@ struct WorkspaceQuitPersistenceTests {
   }
 
   @Test func popupClosingAfterMainWindowDoesNotBeatMainWindowOnReopen() throws {
-    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    let fixture = try QuitWorkspaceFixture()
     defer { fixture.cleanUp() }
-    let ordered = Array(fixture.host.contexts.values)
-    let mainWindow = ordered[0]
-    let popupWindow = ordered[1]
+    let mainWindow = try #require(fixture.host.contexts.values.first)
+    let profileID = mainWindow.store.session.selectedSpace.profileID.uuidString
+    let popupNative = try #require(
+      fixture.runtime.onWindowRequest?(profileID, "popup", true, nil))
+    let popupWindow = try #require(
+      fixture.host.contexts.values.first { $0.nativeID == popupNative })
 
     for index in 1...49 {
       mainWindow.store.perform(.open(URL(string: "https://example.com/main-\(index)")!))
     }
     popupWindow.store.perform(.open(URL(string: "https://accounts.example.com/signin")!))
-    fixture.host.authoredPopupWindows.insert(popupWindow.nativeID)
+    if let tabID = popupWindow.store.session.selectedPage?.tab.id {
+      popupWindow.engine.liveTabs.insert(tabID)
+    }
 
     // Both windows leave the screen, popup closing AFTER mainWindow.
     // First verify leavingContext (canComeBack == true) picks mainWindow over popupWindow.
@@ -799,17 +804,19 @@ struct WorkspaceQuitPersistenceTests {
   @Test func mainWindowClosedWhilePopupStaysOpenRestoresOnNewWindowAndDockAfterPopupCloses()
     throws
   {
-    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    let fixture = try QuitWorkspaceFixture()
     defer { fixture.cleanUp() }
-    let ordered = Array(fixture.host.contexts.values)
-    let mainWindow = ordered[0]
-    let popupWindow = ordered[1]
+    let mainWindow = try #require(fixture.host.contexts.values.first)
+    let profileID = mainWindow.store.session.selectedSpace.profileID.uuidString
+    let popupNative = try #require(
+      fixture.runtime.onWindowRequest?(profileID, "popup", true, nil))
+    let popupWindow = try #require(
+      fixture.host.contexts.values.first { $0.nativeID == popupNative })
 
     for index in 1...49 {
       mainWindow.store.perform(.open(URL(string: "https://example.com/main-\(index)")!))
     }
     popupWindow.store.perform(.open(URL(string: "https://accounts.example.com/signin")!))
-    fixture.host.engineRequestedWindows.insert(popupWindow.nativeID)
 
     // Close the 49-tab main window while the sign-in popup is still open.
     fixture.runtime.onWindowClosed?(mainWindow.nativeID, false)
@@ -833,6 +840,78 @@ struct WorkspaceQuitPersistenceTests {
     #expect(dockURLs.contains("https://example.com/main-1"))
     #expect(dockURLs.contains("https://example.com/main-49"))
     #expect(!dockURLs.contains("https://accounts.example.com/signin"))
+  }
+
+  @Test func normalRequestedWindowWithOneOrFortyTabsRestoresOnDock() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let initial = try #require(fixture.host.contexts.values.first)
+    let profileID = initial.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.onWindowClosed?(initial.nativeID, false)
+
+    // 1. "normal" requested window with 1 tab -> close -> Dock -> restored!
+    let nativeOne = try #require(
+      fixture.runtime.onWindowRequest?(profileID, "normal", true, nil))
+    let winOne = try #require(fixture.host.contexts.values.first { $0.nativeID == nativeOne })
+    winOne.store.perform(.open(URL(string: "https://example.com/shift-click-one")!))
+    #expect(!fixture.host.isPopup(winOne))
+    fixture.runtime.onWindowClosed?(winOne.nativeID, false)
+    _ = fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+    let restoredOne = try #require(fixture.host.contexts.values.first)
+    let oneURLs = restoredOne.store.session.spaces.flatMap(\.tabs).map(\.url.absoluteString)
+    #expect(oneURLs.contains("https://example.com/shift-click-one"))
+
+    // 2. "normal" requested window with 40 tabs -> close -> Dock -> all 40 tabs restored!
+    fixture.runtime.onWindowClosed?(restoredOne.nativeID, false)
+    let nativeForty = try #require(
+      fixture.runtime.onWindowRequest?(profileID, "normal", true, nil))
+    let winForty = try #require(fixture.host.contexts.values.first { $0.nativeID == nativeForty })
+    for index in 1...40 {
+      winForty.store.perform(.open(URL(string: "https://example.com/shift-\(index)")!))
+    }
+    fixture.runtime.onWindowClosed?(winForty.nativeID, false)
+    _ = fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+    let restoredForty = try #require(fixture.host.contexts.values.first)
+    let fortyURLs = restoredForty.store.session.spaces.flatMap(\.tabs).map(\.url.absoluteString)
+    #expect(fortyURLs.contains("https://example.com/shift-1"))
+    #expect(fortyURLs.contains("https://example.com/shift-40"))
+  }
+
+  @Test func popupWithOneTabIsNotRecordedWhilePopupWithFiveTabsIsRecordedAndRestored() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let initial = try #require(fixture.host.contexts.values.first)
+    let profileID = initial.store.session.selectedSpace.profileID.uuidString
+    fixture.runtime.onWindowClosed?(initial.nativeID, false)
+    fixture.workspace.saveLastClosedWindow(nil)
+
+    // 3. "popup" type with 1 tab -> close -> NOT recorded!
+    let nativeSmall = try #require(
+      fixture.runtime.onWindowRequest?(profileID, "popup", true, nil))
+    let smallPopup = try #require(
+      fixture.host.contexts.values.first { $0.nativeID == nativeSmall })
+    smallPopup.store.perform(.open(URL(string: "https://accounts.example.com/oauth")!))
+    #expect(fixture.host.isPopup(smallPopup))
+    fixture.runtime.onWindowClosed?(smallPopup.nativeID, false)
+    #expect(fixture.workspace.closedWindows.isEmpty)
+
+    // 4. "popup" type filled with 5 ordinary tabs -> close -> RECORDED and restored on Dock!
+    let nativeFull = try #require(
+      fixture.runtime.onWindowRequest?(profileID, "popup", true, nil))
+    let fullPopup = try #require(
+      fixture.host.contexts.values.first { $0.nativeID == nativeFull })
+    for index in 1...5 {
+      fullPopup.store.perform(.open(URL(string: "https://example.com/popup-tab-\(index)")!))
+    }
+    #expect(!fixture.host.isPopup(fullPopup))
+    fixture.runtime.onWindowClosed?(fullPopup.nativeID, false)
+    #expect(fixture.workspace.lastClosedRegularWindowForAutoRestore != nil)
+
+    _ = fixture.host.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+    let restored = try #require(fixture.host.contexts.values.first)
+    let urls = restored.store.session.spaces.flatMap(\.tabs).map(\.url.absoluteString)
+    #expect(urls.contains("https://example.com/popup-tab-1"))
+    #expect(urls.contains("https://example.com/popup-tab-5"))
   }
 }
 

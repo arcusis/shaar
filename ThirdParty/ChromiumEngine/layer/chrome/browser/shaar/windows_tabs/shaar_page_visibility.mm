@@ -316,7 +316,9 @@ PageVisibility& PageVisibility::Own(content::WebContents* contents) {
 
 // static
 PageVisibility* PageVisibility::Get(content::WebContents* contents) {
-  return contents ? FromWebContents(contents) : nullptr;
+  if (!contents || contents->IsBeingDestroyed())
+    return nullptr;
+  return FromWebContents(contents);
 }
 
 // static
@@ -341,6 +343,10 @@ void PageVisibility::Dismiss() {
 }
 
 void PageVisibility::PlaceChanged() {
+  // A key-window notification can arrive after the native view has gone
+  // but before WebContents releases its user data.
+  if (GetWebContents().IsBeingDestroyed())
+    return;
   if (WindowVisibility::For(view().window)) {
     SettlePlace();
     return;
@@ -355,6 +361,8 @@ void PageVisibility::PlaceChanged() {
 }
 
 void PageVisibility::SettlePlace() {
+  if (GetWebContents().IsBeingDestroyed())
+    return;
   place_lost_.Stop();
   WindowVisibility* window = WindowWithView();
   if (window || !AwaitsWindow())
@@ -385,6 +393,8 @@ void PageVisibility::ReleaseHold() {
 }
 
 void PageVisibility::Update() {
+  if (GetWebContents().IsBeingDestroyed())
+    return;
   // A page without a window that waits for a place keeps its visibility.
   if (!holds_ && !window_ && place_lost_.IsRunning())
     return;
@@ -418,6 +428,8 @@ content::Visibility PageVisibility::Decide() {
 }
 
 NSView* PageVisibility::view() {
+  if (GetWebContents().IsBeingDestroyed())
+    return nil;
   return GetWebContents().GetNativeView().GetNativeNSView();
 }
 
@@ -431,7 +443,7 @@ WindowVisibility* PageVisibility::WindowWithView() {
 std::vector<base::WeakPtr<PageVisibility>> PageVisibility::PagesInWindows() {
   std::vector<base::WeakPtr<PageVisibility>> pages;
   for (PageVisibility* page : Pages()) {
-    if (page->window_)
+    if (page->window_ && !page->GetWebContents().IsBeingDestroyed())
       pages.push_back(page->weak_factory_.GetWeakPtr());
   }
   return pages;

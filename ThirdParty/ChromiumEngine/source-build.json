@@ -430,7 +430,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0010-shaar-devtools-window.patch",
-      "sha256": "fc2e224dc0781fc2c1b22a8a90557311f0e3b6630601f52ef236451a05726d67"
+      "sha256": "97753dc2778d79fb9218e1eac5bb23e69600e09cf40200eaa81ad07bb115e62c"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0011-shaar-private-permission-defaults.patch",

@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import SwiftUI
 import Testing
@@ -72,16 +73,20 @@ struct RecentDownloadsTests {
       contentRect: NSRect(x: 0, y: 0, width: 300, height: 420),
       styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = host
-    host.layoutSubtreeIfNeeded()
-    try await Task.sleep(for: .milliseconds(100))
+    _ = await eventually {
+      host.layoutSubtreeIfNeeded()
+      return calls.count >= 1
+    }
     #expect(calls.count == 1)
 
     host.rootView = card(.downloading)
     host.layoutSubtreeIfNeeded()
     try await Task.sleep(for: .milliseconds(100))
     host.rootView = card(.finished)
-    host.layoutSubtreeIfNeeded()
-    try await Task.sleep(for: .milliseconds(100))
+    _ = await eventually {
+      host.layoutSubtreeIfNeeded()
+      return calls.count >= 2
+    }
 
     #expect(calls.count == 2)
   }

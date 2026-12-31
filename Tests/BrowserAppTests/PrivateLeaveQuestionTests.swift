@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Testing
 
@@ -338,11 +339,7 @@ final class PrivateLeaveFixture {
   /// Whether the state is reached. Counts looks and not time: other tests can hold the main thread
   /// for a long time, and nothing here goes on meanwhile.
   func reaches(_ state: @MainActor () -> Bool) async -> Bool {
-    for _ in 0..<2_000 {
-      if state() { return true }
-      try? await Task.sleep(for: .milliseconds(5))
-    }
-    return state()
+    await eventually(state)
   }
 
   func settle() async { try? await Task.sleep(for: .milliseconds(150)) }

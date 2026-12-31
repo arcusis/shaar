@@ -226,10 +226,7 @@
 
     /// Without the mouse the pointer comes a little later, because no command waits for it.
     func points(at place: CGPoint) async -> Bool {
-      for _ in 0..<500 where pointers.pointers[tab]?.first?.point != place {
-        try? await Task.sleep(for: .milliseconds(10))
-      }
-      return pointers.pointers[tab]?.first?.point == place
+      await eventually { pointers.pointers[tab]?.first?.point == place }
     }
   }
 
@@ -743,8 +740,7 @@
       for await _ in news { break }
       work.cancel()
       await #expect(throws: CancellationError.self) { try await work.value }
-      for _ in 0..<1_000 where mouse().last != "mouseReleased 30.0,30.0" { await Task.yield() }
-      #expect(mouse().last == "mouseReleased 30.0,30.0")
+      #expect(await eventually { mouse().last == "mouseReleased 30.0,30.0" })
     }
 
     @Test func clicksAPoint() async throws {

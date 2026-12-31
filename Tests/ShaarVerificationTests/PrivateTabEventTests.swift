@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserTestSupport
 import ChromiumBridgeVerification
 import Foundation
 import Testing
@@ -93,10 +94,7 @@ struct PrivateTabEventTests {
     probe.showsOpenedTabs = false
     let tab = send()
     #expect(probe.closedTabIDs.isEmpty)
-    for _ in 0..<100 where probe.closedTabIDs.isEmpty {
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    #expect(probe.closedTabIDs == [tab])
+    #expect(await eventually { probe.closedTabIDs == [tab] })
   }
 
   @Test func requestToShowATabStaysInItsPrivateWindow() {

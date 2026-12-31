@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import ShaarEngineABI
 import SwiftUI
@@ -561,11 +562,9 @@ import XCTest
           BrowserSettingsView(state: fixture.state).environment(\.layoutDirection, direction),
           size: scenario.size, appearance: appearance)
         defer { capture.close() }
-        for _ in 0..<25 {
-          await Task.yield()
+        _ = await eventually {
           capture.host.layoutSubtreeIfNeeded()
-          try await Task.sleep(for: .milliseconds(50))
-          if fixture.state.extensionManagers.allSatisfy({ !$0.extensions.isEmpty }) { break }
+          return fixture.state.extensionManagers.allSatisfy { !$0.extensions.isEmpty }
         }
         _ = try capture.render(to: folder.appending(path: "\(scenario.name)-\(label).png"))
       }
@@ -616,12 +615,11 @@ import XCTest
   }
 
   static func wait(_ view: UnseenPage, _ condition: () -> Bool) async -> Bool {
-    for _ in 0..<40 {
+    await eventually {
       if condition() { return true }
-      await Task.yield()
       view.settle()
+      return condition()
     }
-    return condition()
   }
 
   init(

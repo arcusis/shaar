@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import AppKit
   import BrowserCore
+  import BrowserTestSupport
   import ChromiumBridge
   import Foundation
   import Testing
@@ -159,9 +160,7 @@
       #expect(item.image === copyNeighbor.image)
 
       _ = (item.target as? NSObject)?.perform(item.action, with: item)
-      for _ in 0..<40 where invokedService == nil {
-        try? await Task.sleep(for: .milliseconds(5))
-      }
+      _ = await eventually { invokedService != nil }
 
       #expect(launchedURL == appURL)
       #expect(invokedService == ZermReadAloudService.serviceName)
@@ -198,9 +197,7 @@
 
       let item = try #require(menu.item(withTitle: ShellL10n.string("Read Aloud with Zerm")))
       _ = (item.target as? NSObject)?.perform(item.action, with: item)
-      for _ in 0..<40 where store.toast == nil {
-        try? await Task.sleep(for: .milliseconds(5))
-      }
+      _ = await eventually { store.toast != nil }
 
       #expect(store.toast == ShellL10n.string("Could not read aloud with Zerm"))
       #expect(NSPasteboard.general.changeCount == generalBeforeCount)
@@ -237,9 +234,7 @@
 
       let item = try #require(menu.item(withTitle: ShellL10n.string("Read Aloud with Zerm")))
       _ = (item.target as? NSObject)?.perform(item.action, with: item)
-      for _ in 0..<40 where receivedText == nil {
-        try? await Task.sleep(for: .milliseconds(5))
-      }
+      _ = await eventually { receivedText != nil }
 
       #expect(receivedText == hebrew)
       #expect(NSPasteboard.general.changeCount == generalBeforeCount)

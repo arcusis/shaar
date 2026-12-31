@@ -25,7 +25,10 @@ from evidence import Evidence
 from scenarios.close_window_question import QUESTION, STAY, TEXT, has_text, write
 from scenarios.dialogs import PromptCase
 from site_server import Site
-from steps import Case, run_cases, with_new_profile
+from scenarios.large_upgrade import shared_keychain
+from scenarios.update import forget_keychain_item
+from scenarios.upgrade_retention import dismiss_security_agent, keychain_prompts
+from steps import Case, clear_system_prompt, run_cases, with_new_profile
 from tabs import comes_on_screen, open_page
 from two_spaces import with_two_spaces
 
@@ -113,9 +116,9 @@ def closing_time(case: Case) -> dict:
     ends = [round((when - started) * 1000) for when in case.site.latest("pagehide", since=started).values()]
     result = {"window": closed, "pages": len(ends), "first page": min(ends, default=None),
               "last page": max(ends, default=None)}
+    result["probe"] = timing
     if "gone" in timing:
         result["phases ms"] = measure_phases(case.browser.pid, window, timing)
-        result["probe"] = timing
         print(f"Window close {case.name} {result}", flush=True)
     return result
 
@@ -318,9 +321,15 @@ def ab_round(parked: dict[str, Path], state: dict[str, str | None], which: str, 
         for attempt in range(1, MAX_ROUND_ATTEMPTS + 1):
             try:
                 case.browser.start_clean()
+                if keychain_prompts(case):
+                    dismiss_security_agent(case)
+                clear_system_prompt(case)
                 if case.browser.element("Skip Setup"):
                     raise BrowserError("first-run window still open")
                 open_many(case, 300)
+                if keychain_prompts(case):
+                    dismiss_security_agent(case)
+                clear_system_prompt(case)
                 open_count = len(open_pages(case.site))
                 if open_count != 300:
                     raise BrowserError(f"pre-close check failed: {open_count} of 300 open")
@@ -416,7 +425,9 @@ def run(browser: Browser, evidence: Evidence) -> None:
                 cases[f"old r{r} 300 open pages"] = ab_round(parked, state, "old", f"old r{r}")
                 cases[f"new r{r} 300 open pages"] = ab_round(parked, state, "new", f"new r{r}")
         try:
-            run_cases(browser, evidence, cases)
+            forget_keychain_item()
+            with shared_keychain(AB_PARK_DIR, parked["old"], parked["new"]):
+                run_cases(browser, evidence, cases)
         finally:
             _ab_mount(browser, parked, state, "new")
             browser.stop()

@@ -115,9 +115,10 @@ Hide window 7 uptime 100.125 100.25 100.5"""
         self.assertEqual(phases["shortcut to entry"] + phases["entry to flush"] + phases["flush to gone"], 875)
 
     def test_a_window_that_stays_has_no_time(self):
-        self.browser.desktop.call.return_value = {"started": time.monotonic(), "window": None}
+        timing = {"started": time.monotonic(), "window": None, "maxGapMs": 580}
+        self.browser.desktop.call.return_value = timing
         self.assertEqual(scenario.closing_time(self.case),
-                         {"window": None, "pages": 0, "first page": None, "last page": None})
+                         {"window": None, "pages": 0, "first page": None, "last page": None, "probe": timing})
 
     def passes(self, action, *times):
         with mock.patch.multiple(scenario, open_page=mock.Mock(), open_many=mock.Mock(),

@@ -53,8 +53,35 @@ struct ChromiumPage: NSViewRepresentable {
     view.dismantle()
   }
 
-  static func contextMenuActions(
-    engine: BrowserEngine, tabID: UUID, pasteboard: NSPasteboard = .general
+  #if !SHAAR_APPSTORE
+    static func contextMenuActions(
+      engine: BrowserEngine, tabID: UUID, pasteboard: NSPasteboard = .general,
+      zermReadAloud: ZermReadAloudService = .live
+    ) -> ChromiumPageContextMenuActions {
+      buildContextMenuActions(
+        engine: engine, tabID: tabID, pasteboard: pasteboard,
+        makePageContext: { engine, source in
+          PageContextActions(
+            engine: engine, tabID: tabID, source: source, pasteboard: pasteboard,
+            zermReadAloud: zermReadAloud)
+        })
+    }
+  #else
+    static func contextMenuActions(
+      engine: BrowserEngine, tabID: UUID, pasteboard: NSPasteboard = .general
+    ) -> ChromiumPageContextMenuActions {
+      buildContextMenuActions(
+        engine: engine, tabID: tabID, pasteboard: pasteboard,
+        makePageContext: { engine, source in
+          PageContextActions(
+            engine: engine, tabID: tabID, source: source, pasteboard: pasteboard)
+        })
+    }
+  #endif
+
+  private static func buildContextMenuActions(
+    engine: BrowserEngine, tabID: UUID, pasteboard: NSPasteboard,
+    makePageContext: @escaping @MainActor (BrowserEngine, NSView) -> PageContextActions?
   ) -> ChromiumPageContextMenuActions {
     ChromiumPageContextMenuActions(
       canGoBack: { [weak engine] in engine?.pages[tabID]?.canGoBack == true },
@@ -108,8 +135,7 @@ struct ChromiumPage: NSViewRepresentable {
       focusPage: { [weak engine] in engine?.focusPage(tabID) },
       pageContext: { [weak engine] source in
         guard let engine else { return nil }
-        return PageContextActions(
-          engine: engine, tabID: tabID, source: source, pasteboard: pasteboard)
+        return makePageContext(engine, source)
       }
     )
   }

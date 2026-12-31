@@ -292,7 +292,7 @@ def run_vault_checks(steps: Steps) -> None:
                     popup_area(browser, VAULT_NAME) is not None)
         browser.desktop.key("`", "cmd")
         time.sleep(0.5)
-        browser.desktop.key("w", "cmd,shift")
+        browser.desktop.key("w", "cmd+shift")
         wait_until(lambda: len(browser.ordinary_windows()) <= before_windows, 5)
         time.sleep(0.4)
 

@@ -116,6 +116,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("early_keys_rounds", ("early_keys_rounds",)),
     ("window_endings", ("window_endings",)),
     ("window_reopening", ("window_reopening",)),
+    ("last_window_tabs", ("last_window_tabs",)),
     ("pane_sizes", ("pane_sizes",)),
     ("signed_update", ("signed_update",)),
     ("public_update", ("public_update",)),

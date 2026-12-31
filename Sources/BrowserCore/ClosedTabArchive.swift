@@ -88,6 +88,23 @@ public final class ClosedTabArchive: @unchecked Sendable {
     }
   }
 
+  /// Synchronous lookup of closed-tab timestamps recorded at or after `date`.
+  public func closedTimestamps(since date: Date) -> [UUID: Date] {
+    queue.sync {
+      var result: [UUID: Date] = [:]
+      try? run(
+        "SELECT id, closed_at FROM closed_tabs WHERE closed_at >= ?",
+        [.real(date.timeIntervalSince1970)]
+      ) { row in
+        guard let raw = sqlite3_column_text(row, 0),
+          let id = UUID(uuidString: String(cString: raw))
+        else { return }
+        result[id] = Date(timeIntervalSince1970: sqlite3_column_double(row, 1))
+      }
+      return result
+    }
+  }
+
   /// Returns only after the rows are gone from the file.
   public func removeNow(_ ids: Set<UUID>) async throws {
     try await perform {

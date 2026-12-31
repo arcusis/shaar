@@ -108,7 +108,7 @@ def main() -> None:
         parser.error(f"this source is {config.tag}")
     read(os.environ["GITHUB_REPOSITORY"], config.tag,
          {config.dmg_name: options.dmg, config.zip_name: options.zip, config.appcast_name: options.appcast},
-         options.directory)
+         options.directory, rehearsal=rehearsal)
 
 
 if __name__ == "__main__":

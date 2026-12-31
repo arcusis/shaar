@@ -50,3 +50,12 @@ class SignedSelection(unittest.TestCase):
         self.assertEqual(len(rows), 32)
         for runner in ("macos-26", "xcode-27"):
             self.assertEqual([row["name"] for row in rows if row["runner"] == runner], names.split(","))
+
+    def test_rehearsal_passes_published_mode_to_reader(self):
+        tag = "published-v0.3.7"
+        args = ["signed_release.py", "read", "--tag", tag, "--directory", "files"]
+        env = {"SIGNED_TAG": tag, "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "owner/repo"}
+        with patch.dict("os.environ", env), patch.object(sys, "argv", args), patch.object(signed_release, "read") as read:
+            signed_release.main()
+        self.assertEqual(read.call_args.args[:2], ("owner/repo", "v0.3.7"))
+        self.assertTrue(read.call_args.kwargs["rehearsal"])

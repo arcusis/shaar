@@ -191,49 +191,59 @@ struct SettingsExtensionsPane: View {
   }
 
   private func addMenu(_ model: InstalledExtensionsModel) -> some View {
-    Menu {
-      if profiles.count > 1 {
-        ForEach(profiles) { profile in
-          Menu(profile.name) { addItems(for: profile.id, model) }
-        }
-        if model.canShare {
-          Divider()
-          Button(SettingsL10n.string("Sync All Profiles")) {
-            Task { await model.syncAllProfiles() }
-          }
-        }
-      } else if let profile = profiles.first {
-        addItems(for: profile.id, model)
-      }
-    } label: {
-      Image(systemName: "plus").spoken(as: SettingsL10n.string("Add Extensions…"))
+    let title = SettingsL10n.string("Add Extensions…")
+    return PopUpMenuButton(
+      style: .push(symbol: "plus"),
+      spokenName: title,
+      help: title,
+      identifier: "settings.extensions.add"
+    ) {
+      addMenuItems(model)
     }
-    // Backed by an AppKit pop-up button cell so macOS 27 keeps the menu button and its open
-    // items in the accessibility tree for VoiceOver and Voice Control.
-    .menuStyle(.borderlessButton)
-    .menuIndicator(.hidden)
     .fixedSize()
-    .frame(width: 28, height: 24)
-    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-    .help(SettingsL10n.string("Add Extensions…"))
-    .accessibilityIdentifier("settings.extensions.add")
   }
 
-  @ViewBuilder
-  private func addItems(for profileID: UUID, _ model: InstalledExtensionsModel) -> some View {
-    Button(SettingsL10n.string("Add Extensions…")) { state.openExtensions(for: profileID) }
+  private func addMenuItems(_ model: InstalledExtensionsModel) -> [PopUpMenuButton.Item] {
+    if profiles.count > 1 {
+      var entries = profiles.map { profile in
+        PopUpMenuButton.Item.submenu(
+          title: profile.name, items: addItems(for: profile.id, model))
+      }
+      if model.canShare {
+        entries.append(.separator)
+        entries.append(
+          .action(title: SettingsL10n.string("Sync All Profiles")) {
+            Task { await model.syncAllProfiles() }
+          })
+      }
+      return entries
+    }
+    guard let profile = profiles.first else { return [] }
+    return addItems(for: profile.id, model)
+  }
+
+  private func addItems(
+    for profileID: UUID, _ model: InstalledExtensionsModel
+  ) -> [PopUpMenuButton.Item] {
+    var entries: [PopUpMenuButton.Item] = [
+      .action(title: SettingsL10n.string("Add Extensions…")) {
+        state.openExtensions(for: profileID)
+      }
+    ]
     if let manager = model.manager(for: profileID) {
-      Divider()
-      Toggle(
-        SettingsL10n.string("Developer mode"),
-        isOn: Binding(
-          get: { manager.developerMode }, set: { manager.setDeveloperMode($0) }))
+      entries.append(.separator)
+      entries.append(
+        .action(title: SettingsL10n.string("Developer mode"), isOn: manager.developerMode) {
+          manager.setDeveloperMode(!manager.developerMode)
+        })
       if manager.developerMode {
-        Button(SettingsL10n.string("Load unpacked…")) {
-          state.chooseUnpackedExtension(for: profileID)
-        }
+        entries.append(
+          .action(title: SettingsL10n.string("Load unpacked…")) {
+            state.chooseUnpackedExtension(for: profileID)
+          })
       }
     }
+    return entries
   }
 
   @ViewBuilder

@@ -444,20 +444,32 @@ import XCTest
     XCTAssertEqual(addMenu.role, .menuButton)
     XCTAssertTrue(
       page.view.menuNames.contains([Self.text("Add Extensions…")]), "\(page.view.menuNames)")
-    XCTAssertTrue(
-      Self.hasPopUpButton(in: page.view.host, identifier: "settings.extensions.add"),
+    let popUp = try XCTUnwrap(
+      Self.popUpButton(in: page.view.host, identifier: "settings.extensions.add"),
       "Add Extensions menu must use AppKit pop-up button backing so macOS 27 keeps it in the AX tree"
     )
+    let frameInHost = popUp.convert(popUp.bounds, to: page.view.host)
+    XCTAssertGreaterThanOrEqual(frameInHost.width, 35)
+    XCTAssertGreaterThanOrEqual(frameInHost.height, 21)
+    let leftPoint = page.view.host.convert(
+      NSPoint(x: frameInHost.minX + 3, y: frameInHost.midY), to: page.view.host.superview)
+    let rightPoint = page.view.host.convert(
+      NSPoint(x: frameInHost.maxX - 3, y: frameInHost.midY), to: page.view.host.superview)
+    XCTAssertEqual(page.view.host.hitTest(leftPoint)?.isDescendant(of: popUp), true)
+    XCTAssertEqual(page.view.host.hitTest(rightPoint)?.isDescendant(of: popUp), true)
+    let menu = try XCTUnwrap(popUp.menu)
+    menu.update()
+    XCTAssertTrue(menu.items.contains { $0.title == "Profile 1" })
   }
 
-  private static func hasPopUpButton(in view: NSView, identifier: String) -> Bool {
+  private static func popUpButton(in view: NSView, identifier: String) -> NSPopUpButton? {
     if let button = view as? NSPopUpButton,
       button.accessibilityIdentifier() == identifier
         || button.cell?.accessibilityIdentifier() == identifier
     {
-      return true
+      return button
     }
-    return view.subviews.contains { hasPopUpButton(in: $0, identifier: identifier) }
+    return view.subviews.lazy.compactMap { popUpButton(in: $0, identifier: identifier) }.first
   }
 
   func testNothingReachesOverTheEdge() async throws {

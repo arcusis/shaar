@@ -64,6 +64,38 @@ struct SpokenNameTests {
     #expect(names(in: actions.menuStyle(.borderlessButton)).first?.first == "Page actions")
   }
 
+  @Test func borderlessCaptionPopUpMenuHitsAcrossFullBoundsAndSpeaksCountedName() throws {
+    let view = PopUpMenuButton(
+      style: .borderlessCaption(title: "In use", symbol: "camera.fill", color: .systemRed),
+      spokenName: "2 active capture tabs",
+      help: "Active capture",
+      identifier: "media.capture"
+    ) {
+      [.action(title: "Work: Meet — Camera") {}]
+    }
+    .fixedSize()
+    let page = UnseenPage(view, size: NSSize(width: 240, height: 48))
+    defer { page.close() }
+    #expect(page.menuNames == [["2 active capture tabs"]])
+    let popUp = try #require(Self.popUpButton(in: page.host))
+    let visibleFrame = popUp.alignmentRect(forFrame: popUp.convert(popUp.bounds, to: page.host))
+    #expect(visibleFrame.width >= 40)
+    let leftPoint = page.host.convert(
+      NSPoint(x: visibleFrame.minX + 3, y: visibleFrame.midY), to: page.host.superview)
+    let rightPoint = page.host.convert(
+      NSPoint(x: visibleFrame.maxX - 3, y: visibleFrame.midY), to: page.host.superview)
+    #expect(page.host.hitTest(leftPoint)?.isDescendant(of: popUp) == true)
+    #expect(page.host.hitTest(rightPoint)?.isDescendant(of: popUp) == true)
+    let menu = try #require(popUp.menu)
+    menu.update()
+    #expect(menu.items.contains { $0.title == "Work: Meet — Camera" })
+  }
+
+  private static func popUpButton(in view: NSView) -> NSPopUpButton? {
+    if let button = view as? NSPopUpButton { return button }
+    return view.subviews.lazy.compactMap(popUpButton(in:)).first
+  }
+
   private func menu(_ label: some View) -> some View {
     Menu {
       Button("One") {}

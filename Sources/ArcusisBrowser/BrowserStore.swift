@@ -322,6 +322,9 @@ final class BrowserStore {
   @ObservationIgnored var launcherActions: LauncherActions?
   @ObservationIgnored private var commandSectionsCache: CommandSectionsCache?
   @ObservationIgnored var onInstallDecision: ((String, Bool) -> Void)?
+  @ObservationIgnored var onExtensionInstallSheetPresented: (() -> Void)?
+  @ObservationIgnored var onExtensionInstallSheetDismissed: (() -> Void)?
+  @ObservationIgnored var presentedSheetWasExtensionInstall = false
   @ObservationIgnored
   var onWebsitePermissionDecision: ((String, WebsitePermissionDecision) -> Void)?
   /// The source and whether its sound is shared; without a source the person said no.
@@ -1250,6 +1253,9 @@ final class BrowserStore {
     onPageStays = nil
     mayShowLeaveQuestion = { _ in true }
     onInstallDecision = nil
+    onExtensionInstallSheetPresented = nil
+    onExtensionInstallSheetDismissed = nil
+    presentedSheetWasExtensionInstall = false
     onWebsitePermissionDecision = nil
     onDesktopCaptureDecision = nil
     onWebShareDecision = nil

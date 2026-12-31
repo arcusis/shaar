@@ -51,6 +51,7 @@ final class BrowserSettingsState {
   var onFinishProfileDeletion: (UUID, Bool) -> Void = { _, _ in }
   var onRestart: (() -> String?)?
   var onClearHistory: (UUID) -> Void = { _ in }
+  var onUnpackedExtensionLoad: () -> Void = {}
 
   init(
     workspace: BrowserWorkspaceStore, preferences: BrowserPreferencesStore,
@@ -214,10 +215,12 @@ final class BrowserSettingsState {
       let url = SettingsFolderPanel.choose(
         message: SettingsL10n.string("Choose an unpacked extension folder."))
     else { return }
+    onUnpackedExtensionLoad()
     extensionManager(for: profileID)?.loadUnpacked(at: url, tabID: selectedTabID(for: profileID))
   }
 
   func reloadUnpackedExtension(_ extensionID: String, for profileID: UUID) {
+    onUnpackedExtensionLoad()
     extensionManager(for: profileID)?.reloadUnpacked(
       extensionID, tabID: selectedTabID(for: profileID))
   }
@@ -563,6 +566,7 @@ final class BrowserSettingsController: NSObject {
       applyDownloadDirectory: downloadDirectoryApplier)
     self.presentation = presentation
     super.init()
+    state.onUnpackedExtensionLoad = { [weak self] in self?.focusIfVisible() }
   }
 
   var profiles: [BrowserSettingsProfile] { state.profiles }
@@ -660,6 +664,17 @@ final class BrowserSettingsController: NSObject {
 
   func showClearHistory(for profileID: UUID?) {
     show(for: profileID, section: .privacy, asksToClearHistory: true)
+  }
+
+  func focusIfVisible(
+    isWindowVisible: ((NSWindow) -> Bool)? = nil,
+    makeKeyAndOrderFront: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+  ) {
+    guard let settingsWindow = window else { return }
+    let visible =
+      isWindowVisible?(settingsWindow) ?? (presentation == .visible && settingsWindow.isVisible)
+    guard visible else { return }
+    makeKeyAndOrderFront(settingsWindow)
   }
 
   func close() {

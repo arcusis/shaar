@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import SwiftUI
 import Testing
 
 @testable import ArcusisBrowser
@@ -87,4 +88,9 @@ import Testing
   #expect(!ProfileNameEditPolicy.canSave(nil))
   #expect(!ProfileNameEditPolicy.canSave(" \n "))
   #expect(ProfileNameEditPolicy.canSave(" Work "))
+}
+
+@Test @MainActor func selectedProfileChipLabelUsesWhiteForeground() {
+  #expect(SettingsProfilesPane.chipLabelColor(isSelected: true) == .white)
+  #expect(SettingsProfilesPane.chipLabelColor(isSelected: false) == .primary)
 }

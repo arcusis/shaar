@@ -91,7 +91,7 @@ struct SpokenNameTests {
     #expect(menu.items.contains { $0.title == "Work: Meet — Camera" })
   }
 
-  @Test func openPopUpMenuDoesNotMutateWhileOpenAndInvokesOriginalAction() throws {
+  @Test func openPopUpMenuDoesNotMutateWhileOpenAndInvokesOriginalAction() async throws {
     var invoked: [String] = []
     let coordinator = PopUpMenuButton.Coordinator {
       [
@@ -114,14 +114,15 @@ struct SpokenNameTests {
     coordinator.sync(menu)
     #expect(menu.items.dropFirst().map(\.title) == ["Tab A", "Tab B"])
 
-    let originalItem = try #require(menu.items.first { $0.title == "Tab A" })
     coordinator.menuDidClose(menu)
-    #expect(menu.items.dropFirst().map(\.title) == ["Tab C", "Tab D"])
-
-    let target = try #require(originalItem.target as? NSObject)
-    let action = try #require(originalItem.action)
-    _ = target.perform(action, with: originalItem)
+    // AppKit dispatches the chosen item by index after menuDidClose, before the next run loop turn.
+    menu.performActionForItem(at: 1)
     #expect(invoked == ["Tab A"])
+
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
+    #expect(menu.items.dropFirst().map(\.title) == ["Tab C", "Tab D"])
   }
 
   private static func popUpButton(in view: NSView) -> NSPopUpButton? {

@@ -143,9 +143,13 @@ struct PopUpMenuButton: NSViewRepresentable {
 
     func menuDidClose(_ menu: NSMenu) {
       isMenuOpen = false
-      if needsRebuildAfterClose {
-        needsRebuildAfterClose = false
-        rebuild(menu)
+      guard needsRebuildAfterClose else { return }
+      DispatchQueue.main.async { [weak self, weak menu] in
+        MainActor.assumeIsolated {
+          guard let self, let menu, !self.isMenuOpen, self.needsRebuildAfterClose else { return }
+          self.needsRebuildAfterClose = false
+          self.rebuild(menu)
+        }
       }
     }
 

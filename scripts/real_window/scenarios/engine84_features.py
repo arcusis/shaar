@@ -65,7 +65,7 @@ def make_error_extension(root: Path) -> Path:
         "version": "1.0.0",
         "description": "Unpacked extension with a runtime error for Engine 84 proof.",
         "background": {"service_worker": "background.js"},
-        UNKNOWN_KEY: True,
+        "permissions": [UNKNOWN_KEY],
     }
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (folder / "background.js").write_text(
@@ -96,6 +96,11 @@ def unpacked_extension_error(case: Case) -> None:
         case.desktop.key("return")
         accept_unpacked_consent(case.browser)
         bring_settings_front(case.browser)
+        time.sleep(1.5)
+        # Switch pane and back so ExtensionManagerModel refreshes after SW startup.
+        click_settings(case, f"{SECTION}extensions")
+        time.sleep(0.5)
+        click_settings(case, f"{SECTION}developer")
         scroll_settings_down(case)
 
         badge = wait_until(

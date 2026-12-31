@@ -96,20 +96,21 @@ def workspace_and_overrides_sheets(case: Case) -> None:
     case.browser.open("/plain.html?name=sources-folders", "sources-folders", "l")
     open_sources_tab(case)
 
-    # 1. Sources > Workspace > Add folder
-    open_sources_subtab(case, "Show Filesystem")
+    # 1. Sources > Workspace > Select folder / Add folder
     add_btn = wait_until(
-        lambda: find_button_containing(app_nodes(case), "Add folder"), 8, 0.3
+        lambda: find_button_containing(app_nodes(case), "Select folder")
+        or find_button_containing(app_nodes(case), "Add folder"),
+        6,
+        0.3,
     )
     if not add_btn:
-        # Fallback: click Workspace tab directly in Sources navigator
-        ws_tab = find_control(app_nodes(case), "Workspace", roles=("AXRadioButton", "AXTab"))
-        if ws_tab:
-            case.desktop.click(*center(ws_tab["frame"]))
-            time.sleep(0.5)
-            add_btn = wait_until(
-                lambda: find_button_containing(app_nodes(case), "Add folder"), 8, 0.3
-            )
+        open_sources_subtab(case, "Show Workspace")
+        add_btn = wait_until(
+            lambda: find_button_containing(app_nodes(case), "Add folder")
+            or find_button_containing(app_nodes(case), "Select folder"),
+            8,
+            0.3,
+        )
     case.look("workspace-pane")
     if not case.check("Sources > Workspace shows Add folder button", add_btn is not None):
         return

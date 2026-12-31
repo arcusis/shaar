@@ -19,7 +19,8 @@ final class PictureInPictureControls {
   }
 
   static let skipInterval: TimeInterval = 10
-  private static let logger = Logger(subsystem: "com.arcusis.browser", category: "picture-in-picture")
+  private static let logger = Logger(
+    subsystem: "com.arcusis.browser", category: "picture-in-picture")
   /// Bounded recheck intervals (150ms, 400ms, 800ms, 1200ms) after attach or Space transitions.
   private static let placementCheckIntervals: [Duration] = [
     .milliseconds(150), .milliseconds(250), .milliseconds(400), .milliseconds(400),

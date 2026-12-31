@@ -372,7 +372,8 @@ final class PictureInPictureControlsTests: XCTestCase {
         && panel.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary])
         && !panel.collectionBehavior.contains(.moveToActiveSpace)
     }
-    XCTAssertTrue(restored, "both video and controls panel must asynchronously restore CanJoinAllSpaces")
+    XCTAssertTrue(
+      restored, "both video and controls panel must asynchronously restore CanJoinAllSpaces")
   }
 
   func testPlacementCheckRetriesAcrossCheckpointsAndStopsOnceOnActiveSpace() async throws {

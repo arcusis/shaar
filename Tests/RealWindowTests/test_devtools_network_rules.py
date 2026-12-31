@@ -151,6 +151,10 @@ class FakeDevToolsState:
         elif name == "w" and modifiers == "cmd":
             self.active_tab = "site-a"
 
+    def drag(self, start: tuple[float, float], target: tuple[float, float]) -> None:
+        if target[1] < start[1]:
+            self.drags = getattr(self, "drags", 0) + 1
+
     def scroll(self, _x: float, _y: float, pixels: int) -> None:
         self.scrolled_down = pixels < 0
 
@@ -188,6 +192,7 @@ class DevToolsNetworkRulesTests(unittest.TestCase):
             desktop = mock.MagicMock()
             desktop.click.side_effect = state.click
             desktop.scroll.side_effect = state.scroll
+            desktop.drag.side_effect = lambda start, target: state.drag(start, target)
             desktop.key.side_effect = state.key
             desktop.type.side_effect = state.type
             desktop.windows.side_effect = lambda: [{"id": i} for i in range(state.windows_counter)]

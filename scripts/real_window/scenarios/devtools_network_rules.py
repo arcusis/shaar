@@ -114,7 +114,8 @@ def open_network_rules_drawer(case: Case) -> dict:
         control = wait_until(lambda: scope_control(app_nodes(case)), 10, 0.3)
         if control:
             time.sleep(0.5)
-            return control
+            expand_drawer(case)
+            return scope_control(app_nodes(case)) or control
         time.sleep(1.5)
     raise BrowserError("DevTools Network rules drawer (Rules for) did not appear")
 
@@ -127,12 +128,26 @@ def drawer_panel(nodes: list[dict]) -> dict | None:
     return find_control(nodes, DRAWER_PANEL, roles=("AXGroup",)) or scope_control(nodes)
 
 
+def expand_drawer(case: Case) -> None:
+    """Drags the DevTools bottom drawer splitter upward so both the rule list and editor fit unclipped."""
+    nodes = app_nodes(case)
+    panel = drawer_panel(nodes)
+    if not panel or panel["frame"].get("height", 0) >= 340:
+        return
+    tab = find_control(nodes, "Network rules", roles=("AXRadioButton",))
+    x = center(panel["frame"])[0]
+    start_y = (tab["frame"]["y"] - 1) if tab else (panel["frame"]["y"] - 28)
+    target_y = max(140.0, start_y - 340.0)
+    case.desktop.drag((x, start_y), (x, target_y))
+    time.sleep(0.5)
+
+
 def scroll_drawer_to(
     case: Case,
     label: str,
     roles: tuple[str, ...],
-    pixels: int = -180,
-    attempts: int = 8,
+    pixels: int = -300,
+    attempts: int = 12,
 ) -> dict | None:
     """Scrolls the short DevTools bottom drawer until the target control is unclipped."""
     node = wait_until(lambda: find_control(app_nodes(case), label, roles=roles), 10, 0.3)
@@ -151,7 +166,7 @@ def scroll_drawer_to(
 
 
 def choose_scope(case: Case, target: str, prefix: bool = False) -> None:
-    control = scroll_drawer_to(case, RULES_FOR, SCOPE_ROLES, pixels=180)
+    control = scroll_drawer_to(case, RULES_FOR, SCOPE_ROLES, pixels=300)
     if not control:
         raise BrowserError("Rules for menu is not visible")
     case.desktop.click(*center(control["frame"]))
@@ -162,17 +177,17 @@ def choose_scope(case: Case, target: str, prefix: bool = False) -> None:
 
 
 def create_rule(case: Case, url: str) -> None:
-    new_button = scroll_drawer_to(case, NEW_BUTTON, ("AXButton",), pixels=180)
+    new_button = scroll_drawer_to(case, NEW_BUTTON, ("AXButton",), pixels=300)
     if not new_button:
         raise BrowserError("Network rules drawer has no New button")
     case.desktop.click(*center(new_button["frame"]))
-    url_field = scroll_drawer_to(case, URL_LABEL, ("AXTextField",), pixels=-180)
+    url_field = scroll_drawer_to(case, URL_LABEL, ("AXTextField",), pixels=-300)
     if not url_field:
         raise BrowserError("Network rules editor has no visible URL field")
     case.desktop.click(*center(url_field["frame"]))
     case.desktop.key("a", "cmd")
     case.desktop.type(url)
-    save_button = scroll_drawer_to(case, SAVE_BUTTON, ("AXButton",), pixels=-180)
+    save_button = scroll_drawer_to(case, SAVE_BUTTON, ("AXButton",), pixels=-300)
     if not save_button:
         raise BrowserError("Network rules editor has no visible Save button")
     case.desktop.click(*center(save_button["frame"]))

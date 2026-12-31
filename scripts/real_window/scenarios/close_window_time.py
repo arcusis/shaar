@@ -251,7 +251,21 @@ def check_cancel(case: PromptCase) -> None:
     case.check("the page that asks has its text", found == TEXT, found)
 
 
-def ab_round(app_path, label: str) -> Callable[[Case], None]:
+def _ab_mount(browser: Browser, parked: dict[str, Path], state: dict[str, str | None], label: str) -> None:
+    import plistlib
+    if state["active"] == label:
+        return
+    if state["active"] is not None:
+        browser.stop()
+        if browser.app.exists():
+            browser.app.rename(parked[state["active"]])
+        state["active"] = None
+    parked[label].rename(browser.app)
+    state["active"] = label
+    browser.info = plistlib.loads((browser.app / "Contents/Info.plist").read_bytes())
+
+
+def ab_round(parked: dict[str, Path], state: dict[str, str | None], which: str, label: str) -> Callable[[Case], None]:
     def action(case: Case) -> None:
         open_many(case, 300)
         case.look("before")
@@ -273,34 +287,44 @@ def ab_round(app_path, label: str) -> Callable[[Case], None]:
 
     wrapped = with_new_profile(action)
 
-    def switch_and_run(case: Case) -> None:
-        orig_app = case.browser.app
-        case.browser.app = app_path
-        try:
-            wrapped(case)
-        finally:
-            case.browser.app = orig_app
+    def mount_and_run(case: Case) -> None:
+        _ab_mount(case.browser, parked, state, which)
+        wrapped(case)
 
-    return switch_and_run
+    return mount_and_run
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     compare_app = browser.app.with_name("Shaar compare.app")
     if compare_app.exists():
         import os
-        cand_app = browser.app
+        browser.stop()
+        parked = {
+            "old": browser.app.with_name(".a4-parked-old.app"),
+            "new": browser.app.with_name(".a4-parked-new.app"),
+        }
+        compare_app.rename(parked["old"])
+        browser.app.rename(parked["new"])
+        state: dict[str, str | None] = {"active": None}
         new_first = int(os.environ.get("GITHUB_RUN_NUMBER", "0")) % 2 == 1
         order_name = "new-first" if new_first else "old-first"
         print(f"A4 AB ORDER: {order_name} (GITHUB_RUN_NUMBER={os.environ.get('GITHUB_RUN_NUMBER')})", flush=True)
         cases = {}
         for r in (1, 2, 3):
             if new_first:
-                cases[f"new r{r} 300 open pages"] = ab_round(cand_app, f"new r{r}")
-                cases[f"old r{r} 300 open pages"] = ab_round(compare_app, f"old r{r}")
+                cases[f"new r{r} 300 open pages"] = ab_round(parked, state, "new", f"new r{r}")
+                cases[f"old r{r} 300 open pages"] = ab_round(parked, state, "old", f"old r{r}")
             else:
-                cases[f"old r{r} 300 open pages"] = ab_round(compare_app, f"old r{r}")
-                cases[f"new r{r} 300 open pages"] = ab_round(cand_app, f"new r{r}")
-        run_cases(browser, evidence, cases)
+                cases[f"old r{r} 300 open pages"] = ab_round(parked, state, "old", f"old r{r}")
+                cases[f"new r{r} 300 open pages"] = ab_round(parked, state, "new", f"new r{r}")
+        try:
+            run_cases(browser, evidence, cases)
+        finally:
+            _ab_mount(browser, parked, state, "new")
+            browser.stop()
+            if parked["old"].exists():
+                import shutil
+                shutil.rmtree(parked["old"], ignore_errors=True)
         return
     # First, because each of these cases forgets the reports of its pages at its end.
     quits = {f"Command-Q with {count} open page{'s' if count > 1 else ''}":

@@ -97,6 +97,7 @@ private struct ExtensionMenuButtons: View {
 enum ExtensionNativeMenu {
   @MainActor static func make(_ items: [ExtensionMenuItem]) -> NSMenu {
     let menu = NSMenu()
+    MenuDirection.apply(to: menu)
     menu.items = items.map { item in
       item.kind == .divider ? .separator() : ExtensionNativeMenuItem(item)
     }

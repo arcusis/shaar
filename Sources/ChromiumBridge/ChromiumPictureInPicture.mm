@@ -144,12 +144,46 @@ static NSWindow *ARCObservePictureInPictureWindow(NSWindow *window) {
   NSString *profileID = [self shaarProfileIDForTabID:tabID];
   if (!profileID || ![self pictureInPictureVideoWindowForTabID:tabID]) return NO;
   shaar_media_command native = SHAAR_MEDIA_PIP_PLAY;
+  NSString *required = nil;
   switch (command) {
+#if SHAAR_ENGINE_ABI_MINOR < 37
+    case ARCPictureInPictureCommandSeek:
+    case ARCPictureInPictureCommandMicrophone:
+    case ARCPictureInPictureCommandCamera:
+    case ARCPictureInPictureCommandHangUp:
+      return NO;
+#else
+    case ARCPictureInPictureCommandSeek: native = SHAAR_MEDIA_PIP_SEEK_TO; break;
+    case ARCPictureInPictureCommandMicrophone:
+      native = SHAAR_MEDIA_TOGGLE_MICROPHONE;
+      required = @"togglemicrophone";
+      break;
+    case ARCPictureInPictureCommandCamera:
+      native = SHAAR_MEDIA_TOGGLE_CAMERA;
+      required = @"togglecamera";
+      break;
+    case ARCPictureInPictureCommandHangUp:
+      native = SHAAR_MEDIA_HANG_UP;
+      required = @"hangup";
+      break;
+#endif
     case ARCPictureInPictureCommandPlay: native = SHAAR_MEDIA_PIP_PLAY; break;
     case ARCPictureInPictureCommandPause: native = SHAAR_MEDIA_PIP_PAUSE; break;
     case ARCPictureInPictureCommandSkip: native = SHAAR_MEDIA_PIP_SKIP; break;
   }
   NSMutableDictionary *payload = [@{@"schemaVersion": @1, @"command": @(native)} mutableCopy];
+  if (required || command == ARCPictureInPictureCommandSeek) {
+    NSDictionary *video = [self mediaSessionStateForTabID:tabID][@"pictureInPicture"];
+    if (!video) return NO;
+    if (required && ![video[@"actions"] containsObject:required]) return NO;
+    if (command == ARCPictureInPictureCommandSeek) {
+      NSDictionary *clock = video[@"position"];
+      if ([video[@"live"] boolValue] || ![clock isKindOfClass:NSDictionary.class] ||
+          ![clock[@"duration"] isKindOfClass:NSNumber.class] || !std::isfinite(seconds) ||
+          seconds < 0 || seconds > [clock[@"duration"] doubleValue]) return NO;
+      payload[@"value"] = @(seconds);
+    }
+  }
   if (command == ARCPictureInPictureCommandSkip) {
     if (!std::isfinite(seconds) || seconds == 0 || std::abs(seconds) > 86400) return NO;
     payload[@"value"] = @(seconds);

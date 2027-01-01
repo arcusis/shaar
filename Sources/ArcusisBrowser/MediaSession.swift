@@ -18,11 +18,51 @@ enum MediaSessionAction: String, CaseIterable, Sendable {
   case seekTo = "seekto"
 }
 
+enum PictureInPictureAction: String, Sendable {
+  case previous = "previoustrack"
+  case next = "nexttrack"
+  case microphone = "togglemicrophone"
+  case camera = "togglecamera"
+  case hangUp = "hangup"
+}
+
+struct PictureInPictureClock: Equatable, Sendable {
+  private let start: Double
+  private let received: Double
+  let duration: Double
+  let rate: Double
+
+  init?(_ sample: [String: Any], now: Double = ProcessInfo.processInfo.systemUptime) {
+    func number(_ key: String) -> Double? {
+      guard let value = sample[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+        value.doubleValue.isFinite, value.doubleValue >= 0
+      else { return nil }
+      return value.doubleValue
+    }
+    guard let duration = number("duration"), duration > 0, duration <= 86400,
+      let position = number("position"), position <= duration,
+      let rate = number("rate"), rate <= 16, let age = number("ageMs")
+    else { return nil }
+    self.duration = duration
+    self.rate = rate
+    start = min(duration, position + age / 1000 * rate)
+    received = now
+  }
+
+  func position(at now: Double = ProcessInfo.processInfo.systemUptime) -> Double {
+    min(duration, start + max(0, now - received) * rate)
+  }
+}
+
 /// The video in Chromium's picture-in-picture window.
 struct PictureInPictureVideo: Equatable, Sendable {
   var isPlaying: Bool
   /// A live stream has no duration to skip within.
   var isLive: Bool
+  var actions: Set<PictureInPictureAction> = []
+  var clock: PictureInPictureClock?
+  var microphoneOn: Bool?
+  var cameraOn: Bool?
 
   init(isPlaying: Bool, isLive: Bool) {
     self.isPlaying = isPlaying
@@ -32,7 +72,14 @@ struct PictureInPictureVideo: Equatable, Sendable {
   init?(payload: Any?) {
     guard let payload = payload as? [String: Any] else { return nil }
     self.init(
-      isPlaying: payload["playing"] as? Bool ?? false, isLive: payload["live"] as? Bool ?? false)
+      isPlaying: payload["playing"] as? Bool ?? false, isLive: payload["live"] as? Bool ?? true)
+    let names = payload["actions"] as? [String] ?? []
+    actions = Set(names.compactMap(PictureInPictureAction.init(rawValue:)))
+    if !isLive, let sample = payload["position"] as? [String: Any] {
+      clock = PictureInPictureClock(sample)
+    }
+    microphoneOn = ["on": true, "muted": false][payload["microphone"] as? String ?? ""]
+    cameraOn = ["on": true, "off": false][payload["camera"] as? String ?? ""]
   }
 }
 

@@ -21,14 +21,16 @@ struct JavaScriptDialogTests {
     return store
   }
 
-  private func request(_ store: BrowserStore, kind: JavaScriptDialogKind = .prompt)
+  private func request(
+    _ store: BrowserStore, kind: JavaScriptDialogKind = .prompt, id: String = "request-1"
+  )
     throws -> JavaScriptDialogRequest
   {
     let tab = try #require(store.session.selectedSpace.selectedTab)
     return try #require(
       JavaScriptDialogRequest(payload: [
         "schemaVersion": 1,
-        "id": "request-1",
+        "id": id,
         "profileID": store.session.selectedSpace.profileID.uuidString,
         "tabID": tab.id.uuidString,
         "pageURL": tab.url.absoluteString,
@@ -65,6 +67,24 @@ struct JavaScriptDialogTests {
     store.now = { shown + .milliseconds(500) }
     sheet.resolve(accepted: true)
     #expect(answers == [true])
+  }
+
+  @Test func aWithdrawnLeaveQuestionDoesNotHideTheNextRequest() throws {
+    let store = openedStore()
+    let first = try request(store, kind: .beforeUnload)
+    let next = try request(store, id: "next")
+    var checks = 0
+    store.mayShowLeaveQuestion = { [unowned store] _ in
+      checks += 1
+      #expect(store.sheet == nil)
+      #expect(store.requestJavaScriptDialog(next))
+      store.dismissJavaScriptDialog(first.id)
+      return false
+    }
+    #expect(store.requestJavaScriptDialog(first))
+    #expect(checks == 1)
+    #expect(store.sheet?.id == next.sheetID)
+    #expect(store.presentedConsentID == next.sheetID)
   }
 
   @Test func beforeUnloadDialogMatchesItsOutgoingTabDuringNavigation() throws {

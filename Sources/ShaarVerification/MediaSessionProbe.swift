@@ -278,12 +278,12 @@ final class MediaSessionProbe {
     }
     try expect(panel.frame == window.frame, "the controls cover Chromium's video window")
     try expect(
-      panel.alphaValue == 0 && panel.ignoresMouseEvents,
+      FloatingVideoProbe.canDrive(alpha: panel.alphaValue, ignoresMouse: panel.ignoresMouseEvents),
       "the controls stay invisible while the engine hides its window")
     try await waitUntil("live video presentation") { controls.view.presentation.isLive }
     try expect(
-      controls.view.availableControls == [.backToTab, .minimize, .close, .playPause],
-      "a live stream offers close, minimize, back to tab and play/pause, without skipping")
+      controls.view.availableControls == [.backToTab, .minimize, .enlarge, .close, .playPause],
+      "a live stream offers window controls and play/pause without skipping")
 
     try await press(.playPause)
     try await waitUntil("play/pause pauses the video") {
@@ -372,9 +372,14 @@ final class MediaSessionProbe {
     }
     try expect(
       controls.view.availableControls
-        == [.backToTab, .minimize, .close, .skipBack, .playPause, .skipForward],
-      "a video with a duration offers all six controls")
+        == [.backToTab, .minimize, .enlarge, .close, .skipBack, .playPause, .skipForward],
+      "a video with a duration offers window controls, skipping and play/pause")
 
+    if runtime.probeEngineABIMinor() >= 37 {
+      try await checkFloatingBar(media)
+    } else {
+      try expect(controls.view.timeline.isHidden, "older engines omit the timeline")
+    }
     try await press(.playPause)
     try await waitUntil("the clip pauses") { await self.videoPaused("clip", in: media) == true }
     let start = try await clipTime(media)
@@ -384,6 +389,9 @@ final class MediaSessionProbe {
     try await press(.skipBack)
     try await waitUntil("skip back") { await self.clipTime(media, near: start) }
     checks.append("skip back moves the video 10 seconds back")
+    if runtime.probeEngineABIMinor() >= 37 {
+      try await dragTimeline(media)
+    }
     try await press(.playPause)
     try await waitUntil("the clip resumes") { await self.videoPaused("clip", in: media) == false }
 
@@ -395,6 +403,82 @@ final class MediaSessionProbe {
       !controls.isAttached && clipPaused == false,
       "close removes the window and its controls and keeps the video playing in its tab")
     _ = await evaluate(media, "(()=>{document.getElementById('clip').pause();return {};})()")
+  }
+
+  private func checkFloatingBar(_ media: UUID) async throws {
+    let controls = engine.pictureInPictureControls
+    let view = controls.view
+    try await waitUntil("the clip has a timeline") { !view.timeline.isHidden }
+    guard let panel = controls.panel,
+      FloatingVideoProbe.canDrive(alpha: panel.alphaValue, ignoresMouse: panel.ignoresMouseEvents),
+      let enter = NSEvent.enterExitEvent(
+        with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0,
+        userData: nil)
+    else { throw MediaSessionProbeFailure("Expected an offscreen panel.") }
+    view.mouseEntered(with: enter)
+    let start = view.timeline.slider.doubleValue
+    try await waitUntil("the hovered timeline advances") {
+      FloatingVideoProbe.advanced(from: start, to: view.timeline.slider.doubleValue)
+    }
+    checks.append("the hovered timeline advances")
+    _ = await evaluate(
+      media,
+      """
+      (() => {
+        const session = navigator.mediaSession;
+        window.arcusisMediaLog = [];
+        for (const name of [\(FloatingVideoProbe.handlerNames)]) {
+          session.setActionHandler(name, () => window.arcusisMediaLog.push(name));
+        }
+        session.setMicrophoneActive(false);
+        session.setCameraActive(true);
+        return {};
+      })()
+      """)
+    try await waitUntil("registered controls and call states") {
+      FloatingVideoProbe.ready(
+        view.availableControls, microphone: view.presentation.microphoneOn,
+        camera: view.presentation.cameraOn)
+    }
+    for (control, name) in FloatingVideoProbe.handlers {
+      try await press(control)
+      try await waitForHandler(name, in: media)
+    }
+    _ = await evaluate(
+      media,
+      """
+      (() => {
+        for (const name of [\(FloatingVideoProbe.handlerNames)])
+          navigator.mediaSession.setActionHandler(name, null);
+        return {};
+      })()
+      """)
+    try await waitUntil("unregistered controls disappear") { view.presentation.actions.isEmpty }
+  }
+
+  private func dragTimeline(_ media: UUID) async throws {
+    let controls = engine.pictureInPictureControls
+    guard let panel = controls.panel,
+      FloatingVideoProbe.canDrive(alpha: panel.alphaValue, ignoresMouse: panel.ignoresMouseEvents)
+    else {
+      throw MediaSessionProbeFailure("Cannot track outside the hidden panel.")
+    }
+    let slider = controls.view.timeline.slider
+    let drag = FloatingVideoProbe.drag(
+      bounds: slider.bounds, knob: slider.knobThickness, position: slider.doubleValue,
+      duration: slider.maxValue)
+    let start = slider.convert(drag.start, to: nil)
+    let end = slider.convert(drag.end, to: nil)
+    let target = panel.convertPoint(toScreen: end)
+    panel.postEvent(mouseEvent(.leftMouseUp, at: target, panel: panel), atStart: true)
+    panel.postEvent(mouseEvent(.leftMouseDragged, at: target, panel: panel), atStart: true)
+    slider.mouseDown(
+      with: mouseEvent(.leftMouseDown, at: panel.convertPoint(toScreen: start), panel: panel))
+    try await waitUntil("seek the floating clip to its midpoint") {
+      await self.clipTime(media, near: slider.maxValue / 2)
+    }
+    checks.append("a slider drag seeks the floating clip to its midpoint")
   }
 
   private func press(_ control: PictureInPictureControlsView.Control) async throws {
@@ -417,8 +501,7 @@ final class MediaSessionProbe {
   private func mouseEvent(_ type: NSEvent.EventType, at screenPoint: CGPoint, panel: NSPanel)
     -> NSEvent
   {
-    let point = CGPoint(
-      x: screenPoint.x - panel.frame.minX, y: screenPoint.y - panel.frame.minY)
+    let point = FloatingVideoProbe.panelPoint(screenPoint, frame: panel.frame)
     return NSEvent.mouseEvent(
       with: type, location: point, modifierFlags: [], timestamp: 0,
       windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
@@ -431,16 +514,18 @@ final class MediaSessionProbe {
   }
 
   private func clipTime(_ tab: UUID, near expected: Double) async -> Bool {
-    guard let time = try? await clipTime(tab) else { return false }
-    return abs(time - expected) < 0.5
+    FloatingVideoProbe.atPosition(await clipReport(tab), near: expected)
   }
 
   private func clipTime(_ tab: UUID) async throws -> Double {
-    guard
-      let time = await evaluate(tab, "({time:document.getElementById('clip').currentTime})")?[
-        "time"] as? Double
-    else { throw MediaSessionProbeFailure("The clip has no position.") }
+    guard let time = FloatingVideoProbe.position(in: await clipReport(tab)) else {
+      throw MediaSessionProbeFailure("The clip has no position.")
+    }
     return time
+  }
+
+  private func clipReport(_ tab: UUID) async -> [String: Any]? {
+    await evaluate(tab, "({time:document.getElementById('clip').currentTime})")
   }
 
   enum FixtureVideo: String { case video, clip }
@@ -586,9 +671,13 @@ final class MediaSessionProbe {
   {
     try expect(
       store.performMedia(.perform(action), tabID: media), "\(name) is sent to the page")
+    try await waitForHandler(name, in: media)
+  }
+
+  private func waitForHandler(_ name: String, in media: UUID) async throws {
     try await waitUntil("\(name) reaches the page's handler") {
-      let log = await self.evaluate(media, "({log:window.arcusisMediaLog})")?["log"] as? [String]
-      return log?.last == name
+      let report = await self.evaluate(media, "({log:window.arcusisMediaLog})")
+      return FloatingVideoProbe.received(name, in: report)
     }
     checks.append("\(name) runs the page's Media Session handler")
   }

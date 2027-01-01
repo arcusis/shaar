@@ -342,6 +342,7 @@
     @Test func modalPromptsStillShowNormallyWhenTabIsVisibleInActiveKeyWindow() async throws {
       let (store, tab, runtime, engine) = try await makeFixture()
       defer {
+        engine.savePromptPresenter.close()
         engine.suspensionTask?.cancel()
         AgentTabUse.shared.endAll()
       }

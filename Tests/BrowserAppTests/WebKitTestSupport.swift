@@ -286,6 +286,10 @@ final class LoopbackFileServer: Sendable {
 }
 
 extension WebKitTabFixture {
+  struct UnacknowledgedClick: Error, CustomStringConvertible {
+    let description = "WebKit did not acknowledge the link click after three attempts."
+  }
+
   /// Clicks a link in the page with real mouse events, because WebKit reports the modifier keys and
   /// the button of no others. The script can change the link first. The window of the page never comes on the screen.
   func click(
@@ -343,6 +347,7 @@ extension WebKitTabFixture {
         initialChromiumTabCount: initialChromiumTabCount, timeout: .seconds(2))
       if delivered { return }
     }
+    throw UnacknowledgedClick()
   }
 
   private func sendSyntheticClick(

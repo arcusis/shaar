@@ -604,9 +604,29 @@ extension BrowserStore {
     presentNextConsent()
   }
 
+  private var nextConsent: BrowserSheet? {
+    consentRequests.first { $0.matches(session) }
+  }
+
   func presentNextConsent() {
-    guard sheet == nil, let request = consentRequests.first(where: { $0.matches(session) })
-    else { return }
+    guard !isCheckingLeaveQuestion else { return }
+    while sheet == nil, let request = nextConsent {
+      if case .javascriptDialog(let dialog) = request, dialog.kind == .beforeUnload {
+        // Returning the window can lay out SwiftUI synchronously. A published sheet
+        // would take the keyboard before we know whether this window may have it.
+        isCheckingLeaveQuestion = true
+        let allowed = mayShowLeaveQuestion(dialog.tabID)
+        isCheckingLeaveQuestion = false
+        guard sheet == nil else { return }
+        if nextConsent?.id != request.id { continue }
+        guard allowed else { return }
+      }
+      presentConsent(request)
+      return
+    }
+  }
+
+  private func presentConsent(_ request: BrowserSheet) {
     presentedConsentID = request.id
     sheet = request
     if case .extensionInstall = request {
@@ -614,13 +634,6 @@ extension BrowserStore {
       onExtensionInstallSheetPresented?()
     }
     consentDidAppear()
-    if case .javascriptDialog(let dialog) = request, dialog.kind == .beforeUnload,
-      !mayShowLeaveQuestion(dialog.tabID)
-    {
-      // SwiftUI has not looked yet, so no sheet has begun.
-      presentedConsentID = nil
-      sheet = nil
-    }
   }
 
   func consentDidAppear() { consentShownAt = now() }

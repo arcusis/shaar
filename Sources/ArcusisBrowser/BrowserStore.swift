@@ -365,6 +365,7 @@ final class BrowserStore {
   @ObservationIgnored var importActions: BrowserImportActions?
   @ObservationIgnored var onSpaceRemovalImpact: ((UUID) -> SpaceRemovalImpact)?
   @ObservationIgnored var presentedConsentID: String?
+  @ObservationIgnored var isCheckingLeaveQuestion = false
   @ObservationIgnored var consentShownAt: ContinuousClock.Instant?
   @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
 

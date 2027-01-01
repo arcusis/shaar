@@ -11,7 +11,6 @@ struct PageFindState: Identifiable {
   let id = UUID()
   let profileID: UUID
   let tabID: UUID
-  let pageURL: URL
   var focusRequest = UUID()
   var requestID = UUID()
   var query = ""
@@ -37,19 +36,11 @@ struct PageFindState: Identifiable {
     return PanelsL10n.plural("%d matches", count: count)
   }
 
+  /// The address may change before or after a history commit. Only the engine
+  /// can say whether the document was replaced.
   func matches(_ session: BrowserSession) -> Bool {
     session.selectedSpace.profileID == profileID
       && session.selectedPage?.tab.id == tabID
-      && session.selectedPage.map { isSameDocument($0.tab.url) } == true
       && session.profileID(forTabID: tabID) == profileID
-  }
-
-  private func isSameDocument(_ currentURL: URL) -> Bool {
-    guard var original = URLComponents(url: pageURL, resolvingAgainstBaseURL: false),
-      var current = URLComponents(url: currentURL, resolvingAgainstBaseURL: false)
-    else { return false }
-    original.fragment = nil
-    current.fragment = nil
-    return original.url == current.url
   }
 }

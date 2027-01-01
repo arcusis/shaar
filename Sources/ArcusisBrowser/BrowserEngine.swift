@@ -633,7 +633,7 @@ final class BrowserEngine: PageKeyboard {
         self.pictureInPictureEnterGate.cancelPending(for: tab)
       }
       self.tabsRestartingRenderer.remove(tab)
-      self.store?.nativeDocumentCommitted(tab, profileID: profile)
+      self.store?.nativeDocumentCommitted(tab, profileID: profile, sameDocument: sameDocument)
       if !sameDocument { self.chromiumPageArrived(tab, profileID: profile) }
       if let model = self.developerModels[tab] {
         model.update(target: model.target, committed: true)
@@ -1134,10 +1134,6 @@ final class BrowserEngine: PageKeyboard {
       }
       self.tabsClosingChromiumNewTab.remove(id)
       let documentHost = document?.host?.lowercased()
-      let startedLoading = loading && self.pages[id]?.loading != true
-      if startedLoading && self.store?.pageFind?.tabID == id {
-        self.store?.dismissPageFind()
-      }
       self.tabEngines[id, default: .init()].pageCanGoBack = back
       let nextPage = PageState(
         loading: loading, canGoBack: self.canGoBack(id, inPage: back), canGoForward: forward,

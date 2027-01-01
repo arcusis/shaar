@@ -234,7 +234,7 @@ struct NativeFileTabsTests {
     // Direct engine.find(...) also triggers the notice and returns false.
     docxPage.showQuickLookFindNotice = false
     let findRequest = PageFindState(
-      profileID: store.session.selectedSpace.profileID, tabID: docxID, pageURL: docxURL)
+      profileID: store.session.selectedSpace.profileID, tabID: docxID)
     #expect(!engine.find(findRequest, forward: true))
     #expect(docxPage.showQuickLookFindNotice)
 

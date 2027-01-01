@@ -341,7 +341,6 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
       inspectors[id]?.documentChanged(
         url: parsed, committed: loading && pages[id]?.loading == false)
     }
-    if loading, store?.pageFind?.tabID == id { store?.dismissPageFind() }
     pages[id] = PageState(
       loading: loading, canGoBack: back, canGoForward: forward, documentID: pages[id]?.documentID)
     if let parsed = URL(string: url) {
@@ -353,6 +352,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
 
   func documentCommitted(_ id: UUID, sameDocument: Bool) {
     guard !isClosed, !sameDocument, liveTabs.contains(id) else { return }
+    store?.dismissPageFind(for: id)
     pages[id]?.documentID = UUID()
     documentTookOverPage(id)
   }
@@ -425,7 +425,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     if selectedTabID == id { selectedTabID = nil }
     if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
     pages[id] = nil
-    if store?.pageFind?.tabID == id { store?.dismissPageFind() }
+    store?.dismissPageFind(for: id)
     if endedWithWindow(id) {
       approveReopening(id)
       return

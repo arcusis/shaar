@@ -15,6 +15,29 @@ import Testing
 /// about the window in use is simulated, in the order in which it happens.
 @Suite(.serialized, .keyboardTurn, .timeLimit(.minutes(1))) @MainActor
 struct PageKeyboardTests {
+  @Test(arguments: [false, true])
+  func findTracksDocumentEvenWhenTheAddressArrivesFirst(commitFirst: Bool) async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let browser = try await fixture.browserWindow()
+    let store = browser.context.store
+    let tab = try #require(store.session.selectedPage?.tab)
+    let id = tab.id.uuidString
+    let profile = store.session.selectedSpace.profileID.uuidString
+    store.onFindRequest = { _, _ in true }
+    store.onStopFinding = { _ in }
+    store.showPageFind()
+    store.updatePageFindQuery("needle")
+    if commitFirst { fixture.runtime.onDocumentCommitted?(id, profile, true) }
+    fixture.runtime.onTabChanged?(id, "https://app.example/next?q=2", "Next", true, true, false)
+    if !commitFirst { fixture.runtime.onDocumentCommitted?(id, profile, true) }
+    #expect(store.pageFind?.query == "needle")
+    #expect(store.keyboardHolder == .findField)
+    store.showPageFind()
+    fixture.runtime.onDocumentCommitted?(id, profile, false)
+    #expect(store.pageFind == nil)
+  }
+
   /// #4016: the click selects the tab while Notification Center still has the keyboard.
   @Test func aTabChosenWhileAnotherAppIsActiveGetsTheKeyboardWhenTheWindowComesBack() async throws {
     let fixture = try KeyboardFixture()

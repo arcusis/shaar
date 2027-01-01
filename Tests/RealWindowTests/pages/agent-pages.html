@@ -42,55 +42,63 @@
     // The agent's isolated document must work even when subresource loads and
     // POSTs to the fixture server are unavailable. Observe the actual DOM events here.
     window.agentEvents = [];
-    window.frameGeometry = () => ({
-      buttonMeasuredAt: window.foreignAt, frame: foreign.getBoundingClientRect().toJSON(), scale: devicePixelRatio, scrollX, scrollY,
-      innerWidth, innerHeight, time: performance.timeOrigin + performance.now()
-    });
-    window.measureForeignButton = () => new Promise(resolve => {
-      function finish(value) {
-        removeEventListener('message', answer);
-        clearTimeout(timer);
-        resolve(value);
-      }
-      function answer(event) {
-        if (event.source === foreign.contentWindow && event.origin === 'null' && event.data.sample)
-          finish(event.data.sample);
-      }
-      const timer = setTimeout(() => finish(null), 1000);
-      addEventListener('message', answer);
-      foreign.contentWindow.postMessage('measure', '*');
-    });
     for (const type of ['mousedown', 'click', 'dblclick']) {
       addEventListener(type, e => record(type, {target: e.target.id, trusted: e.isTrusted}), true);
     }
+    function observeInput(element) {
+      const entries = [];
+      const now = () => performance.timeOrigin + performance.now();
+      function recordInput(type, event) {
+        const entry = {type, time: now(), scrollX, scrollY, scale: devicePixelRatio,
+                       box: element.getBoundingClientRect().toJSON()};
+        if (event) Object.assign(entry, {
+          target: event.target.id, tag: event.target.tagName, trusted: event.isTrusted,
+          clientX: event.clientX, clientY: event.clientY, eventTime: performance.timeOrigin + event.timeStamp
+        });
+        entries.push(entry);
+      }
+      for (const type of ['pointerdown', 'pointerup', 'click']) {
+        addEventListener(type, event => recordInput(type, event), true);
+      }
+      new ResizeObserver(() => recordInput('resize')).observe(element);
+      addEventListener('scroll', () => recordInput('scroll'), true);
+      addEventListener('resize', () => recordInput('viewport'));
+      return () => {
+        recordInput('after');
+        return entries;
+      };
+    }
+    const topTrace = observeInput(foreign);
+    window.collectTrace = () => new Promise(resolve => {
+      function finish(child) {
+        removeEventListener('message', receive);
+        clearTimeout(timer);
+        resolve({top: topTrace(), child, events: window.agentEvents});
+      }
+      function receive(event) {
+        if (event.source === foreign.contentWindow && event.data.trace) finish(event.data.trace);
+      }
+      const timer = setTimeout(() => finish(null), 2000);
+      addEventListener('message', receive);
+      foreign.contentWindow.postMessage('trace', '*');
+    });
     foreign.sandbox = 'allow-scripts';
     addEventListener('message', event => {
       const frame = event.source === same.contentWindow && event.origin === location.origin ? 'same'
         : event.source === foreign.contentWindow && event.origin === 'null' ? 'foreign' : null;
-      if (!frame || event.data.sample) return;
-      if (event.data.box) { window[frame + 'Box'] = event.data.box; window[frame + 'At'] = event.data.at; }
+      if (!frame || event.data.trace) return;
+      if (event.data.box) window[frame + 'Box'] = event.data.box;
       else record('click', event.data, frame);
     });
     same.srcdoc = foreign.srcdoc = `<!DOCTYPE html><button id="inner">Inner button</button>
       <script>
-        const measure = () => parent.postMessage({box: inner.getBoundingClientRect().toJSON(), at: performance.timeOrigin + performance.now()}, '*');
+        const measure = () => parent.postMessage({box: inner.getBoundingClientRect().toJSON()}, '*');
         measure();
         addEventListener('resize', measure);
-        const geometry = () => ({
-          button: inner.getBoundingClientRect().toJSON(), scale: devicePixelRatio,
-          scrollX, scrollY, time: performance.timeOrigin + performance.now()
-        });
-        const details = e => ({
-          ...geometry(), target: e.target.id, tag: e.target.tagName, trusted: e.isTrusted,
-          clientX: e.clientX, clientY: e.clientY, eventTime: performance.timeOrigin + e.timeStamp
-        });
-        const sequence = [];
-        for (const type of ['mousedown', 'mouseup']) {
-          addEventListener(type, e => sequence.push({type, ...details(e)}));
-        }
-        addEventListener('click', e => parent.postMessage({...details(e), sequence}, '*'));
-        addEventListener('message', e => {
-          if (e.source === parent && e.data === 'measure') parent.postMessage({sample: {...geometry(), sequence}}, '*');
+        addEventListener('click', e => parent.postMessage({target: e.target.id, trusted: e.isTrusted}, '*'));
+        const capture = (${observeInput.toString()})(inner);
+        addEventListener('message', event => {
+          if (event.source === parent && event.data === 'trace') parent.postMessage({trace: capture()}, '*');
         });
       <\/script>`;
   } else {

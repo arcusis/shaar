@@ -311,6 +311,83 @@ TEST_P(PageVisibilityTest, FullscreenChangeKeepsThePageVisible) {
   EXPECT_EQ(visibility(), Visibility::OCCLUDED);
 }
 
+TEST_P(PageVisibilityTest, SlowFullscreenEntryKeepsThePageVisible) {
+  PageViewHost host(kFrame, window_);
+  Load(web_contents());
+  ShowOnScreen(host, window_, web_contents());
+  PageSide page(web_contents());
+  Changes changes(web_contents());
+
+  // The page window becomes key before the app requests fullscreen.
+  window_.probeKey = YES;
+  [window_ probePost:NSWindowWillEnterFullScreenNotification];
+  [window_ probeReportVisible:NO];
+  Wait(WindowVisibility::kWindowShownLimit);
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  Wait(base::Milliseconds(399));
+  [window_ probeReportVisible:YES];
+  [window_ probePost:NSWindowDidEnterFullScreenNotification];
+  Wait(base::Seconds(1));
+  EXPECT_THAT(changes.seen, IsEmpty());
+  EXPECT_FALSE(page.WasEverHidden());
+
+  [window_ probeReportVisible:NO];
+  EXPECT_EQ(visibility(), Visibility::OCCLUDED);
+}
+
+TEST_P(PageVisibilityTest, StalledKeyFullscreenChangeGetsOnlyOneExtraSecond) {
+  PageViewHost host(kFrame, window_);
+  ShowOnScreen(host, window_, web_contents());
+  window_.probeKey = YES;
+  [window_ probePost:NSWindowWillExitFullScreenNotification];
+  [window_ probeReportVisible:NO];
+  Wait(base::Seconds(3) - kInstant);
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  [window_ probePost:NSWindowWillExitFullScreenNotification];
+  [window_ probeReportVisible:NO];
+  Wait(kInstant);
+  EXPECT_EQ(visibility(), Visibility::OCCLUDED);
+}
+
+TEST_P(PageVisibilityTest, LosingKeyEndsTheExtraWaitImmediately) {
+  PageViewHost host(kFrame, window_);
+  ShowOnScreen(host, window_, web_contents());
+  window_.probeKey = YES;
+  [window_ probePost:NSWindowWillEnterFullScreenNotification];
+  [window_ probeReportVisible:NO];
+  Wait(WindowVisibility::kWindowShownLimit);
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  window_.probeKey = NO;
+  [window_ probePost:NSWindowDidResignKeyNotification];
+  EXPECT_EQ(visibility(), Visibility::OCCLUDED);
+}
+
+TEST_P(PageVisibilityTest, LeavingTheActiveSpaceEndsTheExtraWaitImmediately) {
+  PageViewHost host(kFrame, window_);
+  ShowOnScreen(host, window_, web_contents());
+  window_.probeKey = YES;
+  [window_ probePost:NSWindowWillEnterFullScreenNotification];
+  [window_ probeReportVisible:NO];
+  Wait(WindowVisibility::kWindowShownLimit);
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  window_.probeOnOtherSpace = YES;
+  PostToWorkspace(NSWorkspaceActiveSpaceDidChangeNotification);
+  EXPECT_EQ(visibility(), Visibility::OCCLUDED);
+}
+
+TEST_P(PageVisibilityTest, MinimizingDuringTheExtraWaitHidesThePage) {
+  PageViewHost host(kFrame, window_);
+  ShowOnScreen(host, window_, web_contents());
+  window_.probeKey = YES;
+  [window_ probePost:NSWindowWillEnterFullScreenNotification];
+  [window_ probeReportVisible:NO];
+  Wait(WindowVisibility::kWindowShownLimit);
+  [window_ probeMinimize];
+  EXPECT_EQ(visibility(), Visibility::HIDDEN);
+  Wait(base::Seconds(1));
+  EXPECT_EQ(visibility(), Visibility::HIDDEN);
+}
+
 TEST_P(PageVisibilityTest, FullscreenChangeThatNeverEndsStopsCounting) {
   PageViewHost host(kFrame, window_);
   ShowOnScreen(host, window_, web_contents());

@@ -763,8 +763,9 @@ func keyCounts() -> (down: UInt32, up: UInt32) {
 }
 
 /// Tells how many letters macOS counted, and how long after the last one was sent.
-func type(_ text: String) throws -> [String: Any] {
+func type(_ text: String, interval: Double = 24) throws -> [String: Any] {
   let before = keyCounts()
+  let start = Date().timeIntervalSince1970
   for character in text {
     let units = Array(String(character).utf16)
     for down in [true, false] {
@@ -772,7 +773,7 @@ func type(_ text: String) throws -> [String: Any] {
       event?.flags = []
       event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
       try post(event)
-      usleep(12_000)
+      usleep(useconds_t(interval * 500))
     }
   }
   // Events that macOS has not taken yet can get lost when this tool ends, so it waits for them.
@@ -786,7 +787,10 @@ func type(_ text: String) throws -> [String: Any] {
   }
   let waited = Int(Date().timeIntervalSince(sent) * 1000)
   usleep(50_000)
-  return ["letters": text.count, "down": counted().down, "up": counted().up, "ms": waited]
+  return [
+    "letters": text.count, "down": counted().down, "up": counted().up, "ms": waited,
+    "start": start, "end": sent.timeIntervalSince1970,
+  ]
 }
 
 /// Presses a shortcut and types at once, faster than a person. A line break is the Return key,
@@ -1505,6 +1509,7 @@ func run(_ arguments: [String]) throws {
     try hold(
       .maskCommand, key: 55, pressing: arguments.dropFirst().map { CGKeyCode(try number($0)) })
   case ("type", 2): try printJSON(type(arguments[1]))
+  case ("type", 3): try printJSON(type(arguments[1], interval: number(arguments[2])))
   case ("tree", 3):
     var budget = 6000
     let application = AXUIElementCreateApplication(try process(arguments[1]))

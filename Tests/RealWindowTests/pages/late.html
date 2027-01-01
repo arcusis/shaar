@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Typing</title>
+<link rel="icon" href="data:,">
+<body>
+<p>Find a changing page while typing.</p>
+<script src="/report.js"></script>
+<script>
+  report('destination', {url: location.href});
+  let sequence = 0;
+  setInterval(() => {
+    const title = 'Typing ' + pageName + ' ' + ++sequence;
+    history.pushState(null, '', '?name=' + pageName + '&tick=' + sequence);
+    document.title = title;
+  }, 45);
+</script>
+</body>
+</html>

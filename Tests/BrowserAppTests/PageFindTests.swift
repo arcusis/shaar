@@ -149,6 +149,8 @@ struct PageFindTests {
     store.nativeTabChanged(tab.id, url: tab.url, title: "New title")
     #expect(store.pageFind != nil)
     store.nativeTabChanged(tab.id, url: URL(string: "https://example.com/other")!, title: "Other")
+    #expect(store.pageFind != nil)
+    store.nativeDocumentCommitted(tab.id, profileID: store.session.selectedSpace.profileID)
     #expect(store.pageFind == nil)
     store.showPageFind()
     store.showCommand()
@@ -234,6 +236,38 @@ struct PageFindTests {
     store.updatePageFindQuery("find me")
     #expect(store.pageFind?.status == "Page unavailable")
     #expect(store.pageFind?.canMove == false)
+  }
+
+  @Test func privateFindTracksOnlyDocumentReplacements() throws {
+    let id = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(sourceProfileID: UUID(), firstTabID: id))
+    let page = PrivatePageSession(
+      runtime: PrivateFindFocusRuntime(), contextID: UUID().uuidString,
+      windowID: UUID().uuidString, firstTabID: id, store: store)
+    store.onFindRequest = { _, _ in true }
+    store.onStopFinding = { _ in }
+    store.showPageFind()
+    store.updatePageFindQuery("word")
+    page.tabChanged(
+      id, url: "https://example.com/chapter", title: "Chapter", loading: true,
+      back: true, forward: false)
+    page.documentCommitted(id, sameDocument: true)
+    #expect(store.pageFind?.query == "word")
+    store.showPageFind()
+    page.documentCommitted(id, sameDocument: false)
+    #expect(store.pageFind == nil)
+  }
+
+  @Test func findClosesOnReloadAndSleep() throws {
+    let store = store()
+    let id = try #require(store.session.selectedPage?.tab.id)
+    store.showPageFind()
+    store.nativeDocumentCommitted(id, profileID: store.session.selectedSpace.profileID)
+    #expect(store.pageFind == nil)
+    store.showPageFind()
+    store.noteTabSleeping(id)
+    #expect(store.pageFind == nil)
   }
 
   @Test func closingPrivateFindReturnsFocusToItsPage() throws {

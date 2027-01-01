@@ -53,7 +53,7 @@ struct FavoriteSelectedPageTests {
     #expect(updated)
     let selected = session.selectFavorite(favoriteID, in: session.selectedSpaceID)
     #expect(selected)
-    let state = PageFindState(profileID: profileID, tabID: pageID, pageURL: favoriteURL)
+    let state = PageFindState(profileID: profileID, tabID: pageID)
     let failure = RendererFailure(
       profileID: profileID, tabID: pageID, pageURL: favoriteURL,
       status: "crashed", exitCode: 1)
@@ -61,14 +61,13 @@ struct FavoriteSelectedPageTests {
     #expect(state.matches(session))
     #expect(failure.belongs(to: session))
 
-    let wrongID = PageFindState(profileID: profileID, tabID: UUID(), pageURL: favoriteURL)
-    let wrongURL = PageFindState(
-      profileID: profileID, tabID: pageID, pageURL: URL(string: "https://other.example")!)
+    let wrongID = PageFindState(profileID: profileID, tabID: UUID())
+    let wrongFindProfile = PageFindState(profileID: UUID(), tabID: pageID)
     let wrongProfile = RendererFailure(
       profileID: UUID(), tabID: pageID, pageURL: favoriteURL,
       status: "crashed", exitCode: 1)
     #expect(!wrongID.matches(session))
-    #expect(!wrongURL.matches(session))
+    #expect(!wrongFindProfile.matches(session))
     #expect(!wrongProfile.belongs(to: session))
 
     let closed = session.closeFavoritePage(favoriteID)

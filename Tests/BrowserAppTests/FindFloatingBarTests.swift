@@ -152,6 +152,8 @@ struct FindFloatingBarTests {
 
     store.nativeTabChanged(
       tabID, url: URL(string: "https://example.com/page?revision=2")!, title: "Updated")
+    #expect(store.pageFind?.id == staleState.id)
+    store.nativeDocumentCommitted(tabID, profileID: staleState.profileID)
     store.showPageFind()
     let replacement = try #require(store.pageFind)
     #expect(replacement.id != staleState.id)

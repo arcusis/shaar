@@ -153,6 +153,11 @@
     /// Tabs where the user explicitly changed volume or mute via Shaar's UI during this
     /// dictation session; the user's manual choice wins for the remainder of the session.
     private var userOverriddenTabs: Set<UUID> = []
+    private var pendingResets: Set<UUID> = []
+    private var resetTasks: [UUID: Task<Void, Never>] = [:]
+    private static let retryDelays: [Duration] = [
+      .milliseconds(100), .milliseconds(500), .seconds(2),
+    ]
     private var failsafeTask: Task<Void, Never>?
 
     private static let log = Logger(subsystem: "com.arcusis.browser", category: "zerm-ducking")
@@ -182,6 +187,7 @@
       guard tryDuckAllEligibleTabs(rollbackAllOnFailure: !wasAlreadyActive) else {
         return false
       }
+      retryPendingResets()
       activeConnections[connectionID] = clock.now
       rescheduleFailsafeTimer()
       return true
@@ -233,6 +239,8 @@
     func stopAll() {
       activeConnections.removeAll()
       restoreAll()
+      for task in resetTasks.values { task.cancel() }
+      resetTasks.removeAll()
     }
 
     /// Called when a tab's engine audible state, mute state, or call-capture state changes.
@@ -241,29 +249,19 @@
       guard isDuckingActive else { return }
       let tabID = snapshot.tabID
 
-      if currentlyDuckedTabs.contains(tabID) {
-        // Active call started mid-dictation: immediately restore and protect the call.
-        if snapshot.isCapturingCall {
-          currentlyDuckedTabs.remove(tabID)
-          _ = engine.setMediaDuckingMultiplier(1.0, for: tabID)
-          return
-        }
-        // User muted the tab: clear duck multiplier cleanly without unmuting.
-        if snapshot.isUserMuted {
-          currentlyDuckedTabs.remove(tabID)
+      if snapshot.isUserMuted || snapshot.isCapturingCall {
+        if snapshot.isUserMuted && loweredTabsThisSession.contains(tabID) {
           userOverriddenTabs.insert(tabID)
-          _ = engine.setMediaDuckingMultiplier(1.0, for: tabID)
-          return
         }
+        restoreIfLowered(tabID)
         return
       }
-
+      guard !currentlyDuckedTabs.contains(tabID) else { return }
       guard !userOverriddenTabs.contains(tabID), snapshot.isEligibleForDucking,
         snapshot.hasMediaSessionPlayer
       else { return }
       if engine.setMediaDuckingMultiplier(duckGain, for: tabID) {
-        currentlyDuckedTabs.insert(tabID)
-        loweredTabsThisSession.insert(tabID)
+        recordLowered(tabID)
       }
     }
 
@@ -271,17 +269,14 @@
     func noteUserChangedVolume(for tabID: UUID) {
       guard isDuckingActive else { return }
       userOverriddenTabs.insert(tabID)
-      guard currentlyDuckedTabs.remove(tabID) != nil else { return }
-      _ = engine.setMediaDuckingMultiplier(1.0, for: tabID)
+      restoreIfLowered(tabID)
     }
 
     /// Called ONLY when the user explicitly mutes or unmutes a tab via Shaar's own UI.
     func noteUserChangedMute(for tabID: UUID, muted: Bool) {
       guard isDuckingActive else { return }
       userOverriddenTabs.insert(tabID)
-      guard currentlyDuckedTabs.remove(tabID) != nil else { return }
-      // Reset duck multiplier cleanly; never alters user-visible mute state.
-      _ = engine.setMediaDuckingMultiplier(1.0, for: tabID)
+      restoreIfLowered(tabID)
     }
 
     /// Called when `forgetMedia()` runs (tab close, sleep, or navigation/move teardown).
@@ -313,17 +308,13 @@
           snapshot.hasMediaSessionPlayer
           && engine.setMediaDuckingMultiplier(duckGain, for: snapshot.tabID)
         if lowered {
-          currentlyDuckedTabs.insert(snapshot.tabID)
-          loweredTabsThisSession.insert(snapshot.tabID)
+          recordLowered(snapshot.tabID)
           newlyLowered.append(snapshot.tabID)
         } else {
-          for tabID in newlyLowered {
-            _ = engine.setMediaDuckingMultiplier(1.0, for: tabID)
-            currentlyDuckedTabs.remove(tabID)
-            loweredTabsThisSession.remove(tabID)
-          }
           if rollbackAllOnFailure {
             restoreAll()
+          } else {
+            for tabID in newlyLowered { restoreIfLowered(tabID) }
           }
           return false
         }
@@ -331,19 +322,66 @@
       return true
     }
 
+    private func recordLowered(_ tabID: UUID) {
+      resetTasks.removeValue(forKey: tabID)?.cancel()
+      currentlyDuckedTabs.insert(tabID)
+      loweredTabsThisSession.insert(tabID)
+    }
+
+    /// Only a native close ends the lifetime of the multiplier. Losing a media
+    /// record or disappearing from a window's live list is not sufficient.
+    func noteTabClosed(_ tabID: UUID) {
+      currentlyDuckedTabs.remove(tabID)
+      loweredTabsThisSession.remove(tabID)
+      pendingResets.remove(tabID)
+      resetTasks.removeValue(forKey: tabID)?.cancel()
+    }
+
+    func noteTabOwnerAvailable(_ tabID: UUID) {
+      guard pendingResets.contains(tabID) else { return }
+      attemptReset(tabID)
+    }
+
+    private func restoreIfLowered(_ tabID: UUID) {
+      guard loweredTabsThisSession.remove(tabID) != nil else { return }
+      currentlyDuckedTabs.remove(tabID)
+      pendingResets.insert(tabID)
+      attemptReset(tabID)
+      scheduleRetry(for: tabID, index: 0)
+    }
+
     private func restoreAll() {
       failsafeTask?.cancel()
       failsafeTask = nil
-
-      let liveSnapshots = deduplicatedSnapshots()
-      let tabsToRestore = loweredTabsThisSession.union(currentlyDuckedTabs)
+      pendingResets.formUnion(loweredTabsThisSession)
       currentlyDuckedTabs.removeAll()
       loweredTabsThisSession.removeAll()
       userOverriddenTabs.removeAll()
+      retryPendingResets()
+      for id in pendingResets { scheduleRetry(for: id, index: 0) }
+    }
 
-      for tabID in tabsToRestore {
-        guard liveSnapshots[tabID] != nil else { continue }
-        _ = engine.setMediaDuckingMultiplier(1.0, for: tabID)
+    private func attemptReset(_ tabID: UUID) {
+      guard !loweredTabsThisSession.contains(tabID),
+        engine.setMediaDuckingMultiplier(1.0, for: tabID)
+      else { return }
+      pendingResets.remove(tabID)
+      resetTasks.removeValue(forKey: tabID)?.cancel()
+    }
+
+    private func retryPendingResets() {
+      guard !pendingResets.isEmpty else { return }
+      let live = deduplicatedSnapshots()
+      for id in pendingResets where live[id] != nil { attemptReset(id) }
+    }
+
+    private func scheduleRetry(for tabID: UUID, index: Int) {
+      resetTasks.removeValue(forKey: tabID)?.cancel()
+      guard pendingResets.contains(tabID), index < Self.retryDelays.count else { return }
+      resetTasks[tabID] = clock.schedule(after: Self.retryDelays[index]) { [weak self] in
+        guard let self, !self.loweredTabsThisSession.contains(tabID) else { return }
+        if self.deduplicatedSnapshots()[tabID] != nil { self.attemptReset(tabID) }
+        self.scheduleRetry(for: tabID, index: index + 1)
       }
     }
 

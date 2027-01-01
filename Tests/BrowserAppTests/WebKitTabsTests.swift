@@ -517,6 +517,26 @@ struct WebKitTabsTests {
     }
   }
 
+  @Test func webKitFindTracksHistoryAndClosesOnReplacement() async throws {
+    let fixture = try WebKitTabFixture()
+    let page = try await fixture.open()
+    let store = fixture.store
+    store.showPageFind()
+    store.updatePageFindQuery("one")
+    _ = try await page.view.evaluateJavaScript("history.pushState({}, '', '/chapter?q=2')")
+    try await waitUntil("The address changes") {
+      store.session.selectedPage?.tab.url.path == "/chapter"
+    }
+    #expect(store.pageFind?.query == "one")
+    #expect(store.keyboardHolder == .findField)
+    store.showPageFind()
+    try await fixture.show("<title>Replacement</title>", at: page.address.absoluteString, in: page)
+    #expect(store.pageFind == nil)
+    store.showPageFind()
+    page.showFailedLoad(of: page.address)
+    #expect(store.pageFind == nil)
+  }
+
   /// Only its page can open such an address, so the click opens it there.
   @Test(arguments: [NSEvent.ModifierFlags.command, []], [true, false])
   func aBlobLinkOpensInThePageItself(
@@ -529,7 +549,16 @@ struct WebKitTabsTests {
     try await fixture.click(
       linkTo: page.address, in: page, with: flags,
       after: "document.querySelector('a').href = URL.createObjectURL(\(blob))")
-    try await waitUntil("The page shows it") { page.view.url?.scheme == "blob" }
+    // WebKit can suspend an offscreen page between the click and the navigation.
+    var nextWake = ContinuousClock.now + .seconds(1)
+    try await waitUntil("The page shows it") {
+      if page.view.url?.scheme == "blob" { return true }
+      if ContinuousClock.now >= nextWake {
+        page.view.evaluateJavaScript("0", completionHandler: nil)
+        nextWake = ContinuousClock.now + .seconds(1)
+      }
+      return false
+    }
     #expect(fixture.engine.webKitTabs.ids == [fixture.tab.id])
   }
 

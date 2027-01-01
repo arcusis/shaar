@@ -341,7 +341,6 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
       inspectors[id]?.documentChanged(
         url: parsed, committed: loading && pages[id]?.loading == false)
     }
-    if loading, store?.pageFind?.tabID == id { store?.dismissPageFind() }
     pages[id] = PageState(
       loading: loading, canGoBack: back, canGoForward: forward, documentID: pages[id]?.documentID)
     if let parsed = URL(string: url) {
@@ -353,6 +352,7 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
 
   func documentCommitted(_ id: UUID, sameDocument: Bool) {
     guard !isClosed, !sameDocument, liveTabs.contains(id) else { return }
+    store?.dismissPageFind(for: id)
     pages[id]?.documentID = UUID()
     documentTookOverPage(id)
   }
@@ -393,6 +393,9 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
   }
 
   private func restoreSelectedPageAfterActivation(_ selected: UUID) {
+    #if !SHAAR_APPSTORE
+      ZermLinkControl.shared.ducker?.noteTabOwnerAvailable(selected)
+    #endif
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.isClosed,
         self.selectedTabID == selected,
@@ -421,11 +424,14 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     mediaAccess[id] = nil
     privateDeveloperTools.remove(id)
     guard liveTabs.remove(id) != nil else { return }
+    #if !SHAAR_APPSTORE
+      ZermLinkControl.shared.ducker?.noteTabClosed(id)
+    #endif
     store?.receiveHTMLFullscreen(id, active: false)
     if selectedTabID == id { selectedTabID = nil }
     if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
     pages[id] = nil
-    if store?.pageFind?.tabID == id { store?.dismissPageFind() }
+    store?.dismissPageFind(for: id)
     if endedWithWindow(id) {
       approveReopening(id)
       return
@@ -444,6 +450,9 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
 
   func retireInspectors() {
     isClosed = true
+    #if !SHAAR_APPSTORE
+      for id in liveTabs { ZermLinkControl.shared.ducker?.noteTabClosed(id) }
+    #endif
     stopSleepingTabWatch()
     for model in inspectors.values where model.isOpen { model.close() }
     inspectors.removeAll()

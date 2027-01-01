@@ -804,6 +804,7 @@ final class BrowserStore {
 
   func noteTabSleeping(_ id: UUID) {
     guard session.page(forTabID: id) != nil else { return }
+    dismissPageFind(for: id)
     sleepingTabIDs.insert(id)
   }
 
@@ -858,14 +859,15 @@ final class BrowserStore {
     requestedTabCloses.remove(id)
     rendererFailures[id] = RendererFailure(
       profileID: profileID, tabID: id, pageURL: tab.url, status: status, exitCode: exitCode)
-    if pageFind?.tabID == id { dismissPageFind() }
+    dismissPageFind(for: id)
     for request in consentRequests where request.tabID == id {
       resolveConsent(request.id, accepted: false)
     }
   }
 
-  func nativeDocumentCommitted(_ id: UUID, profileID: UUID) {
+  func nativeDocumentCommitted(_ id: UUID, profileID: UUID, sameDocument: Bool = false) {
     guard session.profileID(forTabID: id) == profileID else { return }
+    if !sameDocument { dismissPageFind(for: id) }
     requestedTabCloses.remove(id)
     permissionFrames[id] = nil
     permissionFrameOrigins[id] = nil

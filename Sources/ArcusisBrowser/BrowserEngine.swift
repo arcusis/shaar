@@ -528,6 +528,11 @@ final class BrowserEngine: PageKeyboard {
       self.webKitTabs.closeWindow()
       self.nativeFileTabs.closeWindow()
       self.store?.fileAccess.release(keeping: [])
+      #if !SHAAR_APPSTORE
+        for id in self.liveTabs where self.runtime.windowID(forTabID: id.uuidString) == nil {
+          ZermLinkControl.shared.ducker?.noteTabClosed(id)
+        }
+      #endif
       self.liveTabs.removeAll()
       self.sleepingTabs.forgetAll()
       self.pictureInPictureEnterGate.startSwitch()
@@ -633,7 +638,7 @@ final class BrowserEngine: PageKeyboard {
         self.pictureInPictureEnterGate.cancelPending(for: tab)
       }
       self.tabsRestartingRenderer.remove(tab)
-      self.store?.nativeDocumentCommitted(tab, profileID: profile)
+      self.store?.nativeDocumentCommitted(tab, profileID: profile, sameDocument: sameDocument)
       if !sameDocument { self.chromiumPageArrived(tab, profileID: profile) }
       if let model = self.developerModels[tab] {
         model.update(target: model.target, committed: true)
@@ -1134,10 +1139,6 @@ final class BrowserEngine: PageKeyboard {
       }
       self.tabsClosingChromiumNewTab.remove(id)
       let documentHost = document?.host?.lowercased()
-      let startedLoading = loading && self.pages[id]?.loading != true
-      if startedLoading && self.store?.pageFind?.tabID == id {
-        self.store?.dismissPageFind()
-      }
       self.tabEngines[id, default: .init()].pageCanGoBack = back
       let nextPage = PageState(
         loading: loading, canGoBack: self.canGoBack(id, inPage: back), canGoForward: forward,
@@ -1197,6 +1198,9 @@ final class BrowserEngine: PageKeyboard {
         let id = UUID(uuidString: identity)
       else { return }
       if self.fileViewerPane.handleTabClosed(tabID: id) { return }
+      #if !SHAAR_APPSTORE
+        ZermLinkControl.shared.ducker?.noteTabClosed(id)
+      #endif
       if self.lastActivatedTabID == id {
         self.textInputSessionGuard.endSessionForDepartingPage(
           self.pageView(for: id),
@@ -2050,6 +2054,9 @@ final class BrowserEngine: PageKeyboard {
     }
     do {
       try openNativeTab(id: tab.id, profile: profileID, url: url)
+      #if !SHAAR_APPSTORE
+        ZermLinkControl.shared.ducker?.noteTabOwnerAvailable(tab.id)
+      #endif
       clearTabNotice(for: tab.id)
     } catch {
       store?.fileAccess.release(tab.id)
@@ -2068,6 +2075,9 @@ final class BrowserEngine: PageKeyboard {
       liveTabs.contains(id), store?.session.profileID(forTabID: id) == profile
     else { return }
     let isKeptBehind = tabsKeptBehind.remove(id) != nil
+    #if !SHAAR_APPSTORE
+      ZermLinkControl.shared.ducker?.noteTabOwnerAvailable(id)
+    #endif
     // Reconciliation requests activation, whose acknowledgment comes back here.
     // An already-selected tab must not start another reconcile/activate cycle.
     // The answer for the page beside a selected WebKit page must not select it either.

@@ -15,7 +15,7 @@
     const title = 'Typing ' + pageName + ' ' + ++sequence;
     history.pushState(null, '', '?name=' + pageName + separator + sequence);
     document.title = title;
-  }, new URLSearchParams(location.search).get('v') === '250' ? 250 : 45);
+  }, Number(new URLSearchParams(location.search).get('v')) || 45);
 </script>
 </body>
 </html>

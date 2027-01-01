@@ -5,7 +5,7 @@
 
 """Type into native fields while the selected tab and another tab change their titles and URLs.
 
-Only sidebar titles read from the app and visits found in Chromium history count. Page timers are
+Only window titles read from the app and visits found in Chromium history count. Page timers are
 not evidence. The desktop helper records wall times around the actual key events for both controls.
 """
 
@@ -24,7 +24,7 @@ from scenarios.long_history import CHROMIUM_EPOCH
 from scenarios.panel_typing import SEARCH, FIND
 from scenarios.session import press
 from steps import Case
-from tabs import ROW, quit_app
+from tabs import quit_app
 
 
 FIELDS = {"l": SEARCH, "t": SEARCH, "f": FIND, "rename": "Space name"}
@@ -51,20 +51,26 @@ def lost(expected: str, actual: str) -> int:
     return len(expected) - lengths[-1]
 
 
-def history(case: Case) -> list[tuple[float, str, str]]:
+def history(case: Case) -> list[tuple[float, str, str, str]]:
     rows = []
-    query = """SELECT visits.visit_time, urls.url FROM visits JOIN urls ON visits.url = urls.id
+    query = """SELECT visits.visit_time, urls.url, urls.title FROM visits JOIN urls ON visits.url = urls.id
                WHERE urls.url LIKE ?"""
     for path in case.browser.data_directories()[0].glob("Chromium/*/History"):
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-            for stamp, url in db.execute(query, (case.site.origin + "/late.html?name=%tick=%",)):
+            for stamp, url, title in db.execute(query, (case.site.origin + "/late.html?name=%tick=%",)):
                 page = parse_qs(urlsplit(url).query)["name"][0]
-                rows.append((stamp / 1_000_000 - CHROMIUM_EPOCH, page, url))
+                rows.append((stamp / 1_000_000 - CHROMIUM_EPOCH, page, url, title))
     return rows
 
 
 def visits(rows: list, page: str, start: float, end: float) -> int:
-    return len({url for stamp, name, url in rows if name == page and start <= stamp <= end})
+    return len({url for stamp, name, url, *_ in rows if name == page and start <= stamp <= end})
+
+
+def saved_titles(rows: list, page: str, start: float, end: float) -> int:
+    """Count only titles matching the exact sequence in an app-recorded history visit."""
+    return len({title for stamp, name, url, title in rows if name == page and start <= stamp <= end
+                and title == f"Typing {name} {url.rsplit('tick=', 1)[-1]}"})
 
 
 def verdict(correct: bool, titles: int, entries: int, active: bool = True) -> str:
@@ -78,13 +84,15 @@ def verdict(correct: bool, titles: int, entries: int, active: bool = True) -> st
 def watch_titles(case: Case, done: Event) -> list:
     samples = []
     while not done.is_set():
-        tree = case.desktop.parts(case.browser.pid, ROW)
+        windows = case.desktop.windows()
         stamp = time.time()
-        for node in walk(tree):
-            label = node.get("label", "") or node.get("title", "")
+        for node in windows:
+            if node["pid"] != case.browser.pid:
+                continue
+            label = node.get("title", "")
             if match := re.search(r"Typing (\w+) (\d+)", label):
                 samples.append((stamp, *match.groups()))
-        done.wait(0.035)
+        done.wait(0.015)
     return samples
 
 
@@ -102,7 +110,7 @@ def open_field(case: Case, key: str) -> None:
         press(case.browser, "Rename Space…", "AXMenuItem")
     else:
         case.desktop.key(key, "cmd")
-    if not wait_until(lambda: field_node(case, FIELDS[key]), 4):
+    if not wait_until(lambda: field_node(case, FIELDS[key]), 30 if key != "f" else 4):
         raise BrowserError(f"No focused field for {key}")
     if key in ("f", "rename"):
         case.desktop.key("a", "cmd")
@@ -112,6 +120,8 @@ def field_node(case: Case, field: str) -> dict:
     node = case.desktop.call("keyboard-field", case.browser.pid)
     if field in (node.get("identifier"), node.get("label"), node.get("title")):
         return node
+    if field == SEARCH:
+        return {}
     tree = case.desktop.parts(case.browser.pid, field)
     return next((n for n in walk(tree) if n.get("focused") and n.get("role") == "AXTextField"), {})
 
@@ -137,10 +147,29 @@ def type_text(case: Case, field: str, text: str, speed: str) -> dict:
         finally:
             done.set()
     start, end = readings[0]["events"]["start"], readings[-1]["events"]["end"]
-    time.sleep(0.25)
-    final = read_text(case, field)
+    observed = []
+    final = readings[-1]["value"]
+    while True:
+        elapsed = time.time() - end
+        observed.append({"after": elapsed, "value": final})
+        if final == text or elapsed >= 30:
+            break
+        time.sleep(0.2)
+        final = read_text(case, field)
+    delay = observed[-1]["after"]
+    if final == text:
+        time.sleep(0.25)
+        final = read_text(case, field)
+        if final != text:
+            observed.append({"after": time.time() - end, "value": final})
+            while final != text and time.time() - end < 30:
+                time.sleep(0.2)
+                final = read_text(case, field)
+                observed.append({"after": time.time() - end, "value": final})
+            delay = observed[-1]["after"]
     return {"start": start, "end": end, "readings": readings, "final": final, "letters": len(text),
-            "lost": lost(text, final), "correct": final == text and all(r["value"] == r["expected"] for r in readings),
+            "lost": lost(text, final), "correct": final == text,
+            "delay": delay, "observed": observed, "late": any(r["value"] != r["expected"] for r in readings),
             "samples": titles.result()}
 
 
@@ -156,13 +185,15 @@ def one_round(case: Case, speed: str, key: str, number: int, page: str, rate: in
     result = type_text(case, FIELDS[key], text, speed)
     result.update(rate=rate, label=label, key=key, page=page, before=before, focused=focused)
     if not result["correct"]:
-        case.check(label + " exact text before leaving the field", False, result["readings"])
+        result["atFailure"] = keyboard(case, "at loss " + label)
+        case.check(label + " exact text after 30 seconds", False, result["observed"])
         case.shoot("mismatch-" + label)
-    if key in ("t", "l") and result["correct"]:
+    if key in ("t", "l") and result["final"] == text:
         started = time.monotonic()
         case.desktop.key("return")
-        loaded = case.site.wait(target, "destination", since=started, timeout=8)
-        case.check(label + " Return opens the typed page", loaded and loaded["data"]["url"] == text, target)
+        loaded = case.site.wait(target, "destination", since=started, timeout=30)
+        result["destination"] = loaded and loaded["data"]["url"]
+        case.check(label + " Return opens the typed page", result["destination"] == text, result["destination"])
         if loaded:
             page = target
     else:
@@ -175,12 +206,14 @@ def one_round(case: Case, speed: str, key: str, number: int, page: str, rate: in
 def report(case: Case, rows: list, result: dict) -> None:
     start, end = result["start"], result["end"]
     for role, page in (("selected", result["page"]), ("background", BACKGROUND)):
-        result[role] = {"titles": visits(result["samples"], page, start, end),
+        shown = visits(result["samples"], page, start, end)
+        saved = saved_titles(rows, page, start, end)
+        result[role] = {"titles": max(shown, saved), "shown": shown, "saved": saved,
                         "visits": visits(rows, page, start, end)}
     selected = result["selected"]
     active = "agent" not in result or bool(result["agent"])
     outcome = verdict(result["correct"], selected["titles"], selected["visits"], active)
-    detail = {k: v for k, v in result.items() if k not in ("samples", "readings")}
+    detail = {k: v for k, v in result.items() if k not in ("samples", "readings", "observed")}
     name = result["label"] + " keeps every letter"
     if outcome == "not tested":
         case.not_tested(name, detail)

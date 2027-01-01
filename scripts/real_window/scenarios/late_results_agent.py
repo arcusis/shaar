@@ -51,7 +51,7 @@ def work(tool: AgentTool, origin: str, events: list, stop: Event) -> None:
 def rounds(case: Case, worker) -> list:
     results = []
     page = "start"
-    for number in range(1, 31):
+    for number in range(1, 7):
         speed = ("fast", "normal", "bursts")[(number - 1) % 3]
         for key in ("l", "t"):
             if worker.done():

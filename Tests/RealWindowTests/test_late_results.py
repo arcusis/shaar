@@ -22,6 +22,12 @@ class LateResultsTests(unittest.TestCase):
                 (3, "back", "b"), (5, "front", "z")]
         self.assertEqual(typing.visits(rows, "front", 2, 4), 1)
 
+    def test_saved_title_matches_the_visit_and_sequence(self):
+        rows = [(1, "front", "url&tick=1", "Typing front 1"),
+                (2, "front", "url&tick=2", "Typing front 1"),
+                (3, "front", "url&tick=3", "Typing front 3")]
+        self.assertEqual(typing.saved_titles(rows, "front", 1, 2), 1)
+
     def test_weak_control_cannot_hide_a_lost_letter(self):
         self.assertEqual(typing.verdict(False, 0, 0), "fail")
         self.assertEqual(typing.verdict(True, 1, 20), "not tested")

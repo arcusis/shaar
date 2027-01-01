@@ -67,13 +67,14 @@ def compare(case: Case, number: int) -> None:
 
 def sample(case: Case, pid: int, number: int) -> int:
     path = case.path(f"main-{number}.txt")
+    path.parent.mkdir(parents=True, exist_ok=True)
     return subprocess.run(["sample", str(pid), "2", "-file", str(path)], timeout=20).returncode
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    for rate in (250, 45):
+    for rate in (250, 100, 45):
         case = Case(browser, evidence, f"reading at {rate} ms")
-        if rate == 45:
+        if rate != 250:
             browser.start_clean()
         for name, key in (("background", "l"), ("selected", "t")):
             browser.open(f"/late.html?name={name}&v={rate}", name, key)

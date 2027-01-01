@@ -13,7 +13,7 @@
       await report('reloaded', {url: location.href});
       return;
     }
-    const response = await fetch('/change');
+    const response = await fetch('/change?name=' + pageName);
     if (await response.text() !== 'go') return;
     if (pageName === 'reload') {
       sessionStorage.setItem(pageName, 'yes');

@@ -15,17 +15,8 @@ from site_server import Handler
 from steps import Case, run_cases
 
 
-def navigation(case: Case, name: str) -> None:
-    ready = Event()
+def navigation(case: Case, name: str, ready: Event) -> None:
 
-    class OnRequest(Handler):
-        def do_GET(self) -> None:
-            if self.path == "/change":
-                self.respond(b"go" if ready.wait(30) else b"stop")
-            else:
-                super().do_GET()
-
-    case.site.RequestHandlerClass = OnRequest
     try:
         case.browser.open("/find-state.html?name=" + name, name, "l")
         case.desktop.key("f", "cmd")
@@ -34,9 +25,10 @@ def navigation(case: Case, name: str) -> None:
         case.desktop.type("blue")
         before = case.browser.element(FIND) or {}
         case.check("Find has the first letters and the keyboard", holds(before, "blue"), before)
+        start = time.monotonic()
         ready.set()
         event = "reloaded" if name == "reload" else "changed"
-        changed = case.site.wait(name, event)
+        changed = case.site.wait(name, event, since=start)
         if not case.check("the page confirms navigation", changed, changed):
             return
         time.sleep(0.5)
@@ -58,7 +50,6 @@ def navigation(case: Case, name: str) -> None:
         case.look("after-typing")
     finally:
         ready.set()
-        case.site.RequestHandlerClass = Handler
         case.desktop.key("escape")
 
 
@@ -68,4 +59,18 @@ def holds(field: dict, expected: str) -> bool:
 
 def run(browser: Browser, evidence: Evidence) -> None:
     names = ["pushState-query", "pushState-path", "replaceState-query", "replaceState-path", "reload"]
-    run_cases(browser, evidence, {name: lambda case, name=name: navigation(case, name) for name in names})
+    gates = {name: Event() for name in names}
+
+    class OnRequest(Handler):
+        def do_GET(self) -> None:
+            if self.path.startswith("/change?"):
+                self.respond(b"go" if gates[self.query()["name"]].wait(30) else b"stop")
+            else:
+                super().do_GET()
+
+    browser.site.RequestHandlerClass = OnRequest
+    try:
+        run_cases(browser, evidence, {name: lambda case, name=name: navigation(case, name, gates[name])
+                                      for name in names})
+    finally:
+        browser.site.RequestHandlerClass = Handler

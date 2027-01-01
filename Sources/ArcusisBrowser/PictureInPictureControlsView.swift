@@ -12,7 +12,19 @@ import BrowserCore
 final class PictureInPictureControlsView: NSView {
   enum Control: String, CaseIterable {
     case backToTab = "back-to-tab"
-    case minimize, close
+    case minimize, enlarge, close
+    case previous, next, microphone, camera, hangUp
+
+    var action: PictureInPictureAction? {
+      switch self {
+      case .previous: .previous
+      case .next: .next
+      case .microphone: .microphone
+      case .camera: .camera
+      case .hangUp: .hangUp
+      default: nil
+      }
+    }
     case skipBack = "skip-back"
     case playPause = "play-pause"
     case skipForward = "skip-forward"
@@ -31,8 +43,18 @@ final class PictureInPictureControlsView: NSView {
     var isLive = false
     var isTucked = false
     var tuckedLeft = false
+    var enlarged = false
+    var actions: Set<PictureInPictureAction> = []
+    var clock: PictureInPictureClock?
+    var microphoneOn: Bool?
+    var cameraOn: Bool?
   }
 
+  let timeline = PictureInPictureTimeline(frame: .zero)
+  var onSeek: ((Double) -> Void)? {
+    didSet { timeline.onSeek = onSeek }
+  }
+  private var hovering = false
   var onControl: ((Control) -> Void)?
   var onGesture: ((Gesture) -> Void)?
   var presentation = Presentation() {
@@ -42,13 +64,14 @@ final class PictureInPictureControlsView: NSView {
   private(set) var controlsShown = false
 
   private var buttons: [Control: NSButton] = [:]
-  private let controls = FilledView(fill: NSColor.black.withAlphaComponent(0.35))
+  private let controls = VideoBarBackdrop(frame: .zero)
   private var gestureStart: CGPoint?
 
   override init(frame: NSRect) {
     super.init(frame: frame)
     controls.alphaValue = 0
     addSubview(controls)
+    controls.addSubview(timeline)
     for control in Control.allCases {
       let button = makeButton(control)
       buttons[control] = button
@@ -90,18 +113,22 @@ final class PictureInPictureControlsView: NSView {
     layoutCorner(.backToTab, x: corners.backToTab)
     layoutCorner(.close, x: corners.close)
     layoutCorner(.minimize, x: corners.minimize)
-    layoutCenter()
+    layoutCorner(.enlarge, x: corners.enlarge)
+    layoutBar()
     buttons[.restore]?.frame = restoreFrame
   }
 
   static func cornerFrames(width: CGFloat, rightToLeft: Bool) -> (
-    backToTab: CGFloat, minimize: CGFloat, close: CGFloat
+    backToTab: CGFloat, minimize: CGFloat, close: CGFloat, enlarge: CGFloat
   ) {
     let trailing = width - 8 - 28
     let middle = trailing - 4 - 28
     return rightToLeft
-      ? (backToTab: trailing, minimize: width - middle - 28, close: width - trailing - 28)
-      : (backToTab: 8, minimize: middle, close: trailing)
+      ? (
+        backToTab: trailing, minimize: width - middle - 28, close: width - trailing - 28,
+        enlarge: width - middle + 4
+      )
+      : (backToTab: 8, minimize: middle, close: trailing, enlarge: middle - 32)
   }
 
   override func updateTrackingAreas() {
@@ -114,15 +141,37 @@ final class PictureInPictureControlsView: NSView {
         owner: self))
   }
 
-  override func mouseEntered(with event: NSEvent) { setControlsShown(true) }
+  override func mouseEntered(with event: NSEvent) { enter() }
+
+  private func enter() {
+    if !hovering {
+      hovering = true
+      updateTimeline()
+    }
+    setControlsShown(true)
+  }
+
+  private func updateTimeline() {
+    let active = !presentation.isLive && !presentation.isTucked
+    timeline.update(active ? presentation.clock : nil, hovering: hovering)
+  }
   override func mouseExited(with event: NSEvent) {
+    hovering = false
+    updateTimeline()
     setControlsShown(false)
     NSCursor.arrow.set()
   }
 
   override func mouseMoved(with event: NSEvent) {
-    setControlsShown(true)
+    enter()
     cursor(for: edges(of: event)).set()
+  }
+
+  func resetInteraction() {
+    hovering = false
+    gestureStart = nil
+    setControlsShown(false, animated: false)
+    updateTimeline()
   }
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -148,13 +197,34 @@ final class PictureInPictureControlsView: NSView {
     onGesture?(.ended)
   }
 
+  func setBackToTabSite(_ url: URL?) {
+    let (symbol, action) = Self.symbol(for: .backToTab)
+    let host = url?.host()
+    let label = [action, host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    setSymbol(.backToTab, symbol, label: label)
+  }
+
   private func applyPresentation() {
     let tucked = presentation.isTucked
-    if tucked { setControlsShown(false, animated: false) }
+    if tucked {
+      hovering = false
+      setControlsShown(false, animated: false)
+    }
+    updateTimeline()
     controls.isHidden = tucked
     buttons[.restore]?.isHidden = !tucked
-    buttons[.skipBack]?.isHidden = presentation.isLive
-    buttons[.skipForward]?.isHidden = presentation.isLive
+    layoutBar()
+    let enlarged = presentation.enlarged
+    setSymbol(
+      .enlarge,
+      enlarged ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+      label: PanelsL10n.string(enlarged ? "Restore size" : "Enlarge"))
+    updateDevice(
+      .microphone, active: presentation.microphoneOn, symbol: "mic",
+      name: "Microphone", enable: "Microphone muted. Unmute microphone", disable: "Mute microphone")
+    updateDevice(
+      .camera, active: presentation.cameraOn, symbol: "video",
+      name: "Camera", enable: "Camera off. Turn on camera", disable: "Turn off camera")
     let restore = presentation.tuckedLeft ? "chevron.right" : "chevron.left"
     setSymbol(.restore, restore, label: PanelsL10n.string("Restore Picture in Picture"))
     let playing = presentation.isPlaying
@@ -168,17 +238,59 @@ final class PictureInPictureControlsView: NSView {
     buttons[control]?.frame = NSRect(x: x, y: bounds.height - 8 - 28, width: 28, height: 28)
   }
 
-  /// Skip back, play/pause and skip forward, centered; play/pause alone for live video.
-  private func layoutCenter() {
-    let size: CGFloat = 44
-    let gap: CGFloat = 16
-    let center = CGPoint(x: bounds.midX, y: bounds.midY)
-    buttons[.playPause]?.frame = NSRect(
-      x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)
-    buttons[.skipBack]?.frame = NSRect(
-      x: center.x - size / 2 - gap - size, y: center.y - size / 2, width: size, height: size)
-    buttons[.skipForward]?.frame = NSRect(
-      x: center.x + size / 2 + gap, y: center.y - size / 2, width: size, height: size)
+  private func updateDevice(
+    _ control: Control, active: Bool?, symbol: String,
+    name: String, enable: String, disable: String
+  ) {
+    let label = active.map { $0 ? disable : enable } ?? name
+    setSymbol(
+      control, symbol + (active == false ? ".slash.fill" : ".fill"),
+      label: PanelsL10n.string(label))
+  }
+
+  private func layoutBar() {
+    let width = bounds.width
+    let size = min(40, max(24, (bounds.height - 70) / 2), max(0, (width - 16) / 4))
+    let offered: [Control] = [.previous, .next, .microphone, .camera, .hangUp]
+    for control in offered {
+      guard let action = control.action else { continue }
+      buttons[control]?.isHidden = !presentation.actions.contains(action)
+    }
+    let calls = visible([.microphone, .camera, .hangUp])
+    let tracks = visible([.previous, .next])
+    let skips = !presentation.isLive && width >= max(216, 16 + CGFloat(tracks.count + 3) * size)
+    buttons[.skipBack]?.isHidden = !skips
+    buttons[.skipForward]?.isHidden = !skips
+    if width < 180 && tracks.count == 2 {
+      buttons[.previous]?.isHidden = true
+      buttons[.next]?.isHidden = true
+    }
+    let transport = visible([.previous, .skipBack, .playPause, .skipForward, .next])
+    let gap = calls.contains(.hangUp) ? Self.hangUpGap : 0
+    let split = !calls.isEmpty && CGFloat(transport.count + calls.count) * size + 16 + gap > width
+    layoutRow(split ? transport : transport + calls, size: size, y: 7)
+    if split { layoutRow(calls, size: size, y: 7 + size) }
+    let y = 7 + size * (split ? 2 : 1)
+    controls.barHeight = y + (timeline.isHidden ? 0 : 22)
+    timeline.frame = NSRect(x: 10, y: y, width: max(0, width - 20), height: 22)
+  }
+
+  private func visible(_ row: [Control]) -> [Control] {
+    row.filter { buttons[$0]?.isHidden == false }
+  }
+
+  private static let hangUpGap: CGFloat = 12
+
+  private func layoutRow(_ row: [Control], size: CGFloat, y: CGFloat) {
+    let count = CGFloat(row.count)
+    let gap = row.last == .hangUp && row.count > 1 ? Self.hangUpGap : 0
+    let spacing = min(size + 12, (bounds.width - 16 - size - gap) / max(1, count - 1))
+    var x = bounds.midX - (size + (count - 1) * spacing + gap) / 2
+    for control in row {
+      if control == .hangUp { x += gap }
+      buttons[control]?.frame = NSRect(x: x, y: y, width: size, height: size)
+      x += spacing
+    }
   }
 
   /// The strip left on screen by a tucked window.
@@ -189,7 +301,9 @@ final class PictureInPictureControlsView: NSView {
   }
 
   private func makeButton(_ control: Control) -> NSButton {
-    let button = ControlButton(fill: fill(control), cornerRadius: isCorner(control) ? 6 : 0)
+    var radius: CGFloat = isCorner(control) ? 6 : 0
+    if control == .hangUp { radius = 20 }
+    let button = ControlButton(fill: fill(control), cornerRadius: radius)
     button.target = self
     button.action = #selector(pressed(_:))
     button.title = ""
@@ -203,21 +317,29 @@ final class PictureInPictureControlsView: NSView {
   }
 
   private func isCorner(_ control: Control) -> Bool {
-    [.backToTab, .minimize, .close].contains(control)
+    [.backToTab, .minimize, .enlarge, .close].contains(control)
   }
 
   private func fill(_ control: Control) -> NSColor? {
     if control == .restore { return NSColor.black.withAlphaComponent(0.55) }
-    return isCorner(control) ? NSColor.white.withAlphaComponent(0.16) : nil
+    if control == .hangUp { return NSColor(srgbRed: 0.8, green: 0.08, blue: 0.13, alpha: 1) }
+    return isCorner(control) ? NSColor.black.withAlphaComponent(0.64) : nil
   }
 
   private func pointSize(_ control: Control) -> CGFloat {
-    isCorner(control) || control == .restore ? 13 : 24
+    if control == .hangUp { return 17 }
+    return isCorner(control) || control == .restore ? 13 : 24
   }
 
   private static func symbol(for control: Control) -> (String, String) {
     switch control {
     case .backToTab: ("pip.exit", PanelsL10n.string("Back to Tab"))
+    case .previous: ("backward.end.fill", InspectorToolsL10n.string("Previous"))
+    case .next: ("forward.end.fill", InspectorToolsL10n.string("Next"))
+    case .enlarge: ("arrow.up.left.and.arrow.down.right", PanelsL10n.string("Enlarge"))
+    case .microphone: ("mic.fill", PanelsL10n.string("Microphone"))
+    case .camera: ("video.fill", PanelsL10n.string("Camera"))
+    case .hangUp: ("phone.down.fill", PanelsL10n.string("Hang up"))
     case .minimize: ("minus", PanelsL10n.string("Minimize"))
     case .close: ("xmark", PanelsL10n.string("Close"))
     case .skipBack: ("gobackward.10", PanelsL10n.string("Skip Back 10 Seconds"))
@@ -276,17 +398,11 @@ final class PictureInPictureControlsView: NSView {
   }
 }
 
-/// A view that fills its bounds with one color.
-private final class FilledView: NSView {
-  private let fill: NSColor
-
-  init(fill: NSColor) {
-    self.fill = fill
-    super.init(frame: .zero)
+/// Keep the center of the video clear and shade only the transport area.
+private final class VideoBarBackdrop: NSView {
+  var barHeight: CGFloat = 0 {
+    didSet { if oldValue != barHeight { needsDisplay = true } }
   }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard alphaValue > 0.01 else { return nil }
@@ -294,13 +410,18 @@ private final class FilledView: NSView {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    fill.setFill()
-    bounds.fill()
+    let bottom = NSColor.black.withAlphaComponent(0.78)
+    let edge = NSColor.black.withAlphaComponent(0.61)
+    let bar = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
+    NSGradient(starting: bottom, ending: edge)?.draw(in: bar, angle: 90)
+    let fade = NSRect(x: 0, y: barHeight, width: bounds.width, height: min(44, bounds.height * 0.2))
+    NSGradient(starting: edge, ending: .clear)?.draw(in: fade, angle: 90)
   }
 }
 
 /// A borderless symbol button over an optional rounded fill.
 private final class ControlButton: NSButton {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   private let fill: NSColor?
   private let cornerRadius: CGFloat
 

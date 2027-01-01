@@ -206,17 +206,20 @@ import SwiftUI
 
   /// Chooses the row with this identifier in whichever system list owns it, as a click or the
   /// arrow keys do.
-  func selectListRow(_ identifier: String) {
+  /// Returns false only when the row is absent, so callers can wait without selecting twice.
+  @discardableResult
+  func selectListRow(_ identifier: String) -> Bool {
     for list in Self.lists(in: host) {
       for row in 0..<list.numberOfRows {
         let cells = list.rowView(atRow: row, makeIfNecessary: true).map(elements(below:)) ?? []
         if cells.contains(where: { $0.identifier == identifier }) {
           list.selectRowIndexes([row], byExtendingSelection: false)
           settle()
-          return
+          return true
         }
       }
     }
+    return false
   }
 
   private static func list(in view: NSView) -> NSTableView? {

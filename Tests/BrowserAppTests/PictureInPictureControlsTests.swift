@@ -75,10 +75,10 @@ final class PictureInPictureControlsTests: XCTestCase {
     view.presentation = .init(isPlaying: true, isLive: false)
     XCTAssertEqual(
       view.availableControls,
-      [.backToTab, .minimize, .close, .skipBack, .playPause, .skipForward])
+      [.backToTab, .minimize, .enlarge, .close, .skipBack, .playPause, .skipForward])
     XCTAssertEqual(view.button(.playPause)?.accessibilityLabel(), "Pause")
     view.presentation = .init(isPlaying: false, isLive: true)
-    XCTAssertEqual(view.availableControls, [.backToTab, .minimize, .close, .playPause])
+    XCTAssertEqual(view.availableControls, [.backToTab, .minimize, .enlarge, .close, .playPause])
     XCTAssertEqual(view.button(.playPause)?.accessibilityLabel(), "Play")
     view.presentation.isTucked = true
     XCTAssertEqual(view.availableControls, [.restore])

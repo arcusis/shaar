@@ -502,6 +502,21 @@ struct WebKitTabsTests {
     #expect(fixture.engine.webKitTabs.ids == [fixture.tab.id])
   }
 
+  @Test func anUnacknowledgedClickFailsAtTheLink() async throws {
+    let fixture = try WebKitTabFixture()
+    let page = try await fixture.open()
+    // Suppress both navigation and the fixture's click listener.
+    let intercept = """
+      document.querySelector('a').addEventListener('click', event => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      })
+      """
+    await #expect(throws: WebKitTabFixture.UnacknowledgedClick.self) {
+      try await fixture.click(linkTo: page.address, in: page, after: intercept)
+    }
+  }
+
   /// Only its page can open such an address, so the click opens it there.
   @Test(arguments: [NSEvent.ModifierFlags.command, []], [true, false])
   func aBlobLinkOpensInThePageItself(

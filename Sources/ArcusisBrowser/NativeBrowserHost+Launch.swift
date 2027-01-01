@@ -6,11 +6,31 @@ import AppIntents
 import AppKit
 import BrowserCore
 import ChromiumBridge
+import CoreServices
 
 extension NativeBrowserHost {
   enum LaunchResult {
     case exited(Int32)
     case restart
+  }
+
+  /// Chromium launches the alert service by executable path. A fresh install
+  /// may not have registered its nested app when the first alert arrives.
+  static func registerAlertHelper(
+    in framework: URL, using register: (URL, Bool) -> OSStatus = { LSRegisterURL($0 as CFURL, $1) }
+  ) {
+    let framework = framework.resolvingSymlinksInPath()
+    let helper = framework.appending(
+      path: "Versions/Current/Helpers/Shaar Helper (Aperitif Alerts).app",
+      directoryHint: .isDirectory
+    ).resolvingSymlinksInPath()
+    guard helper.pathComponents.starts(with: framework.pathComponents),
+      Bundle(url: helper)?.bundleIdentifier == "com.arcusis.shaar.helper.aperitif.alerts"
+    else { return }
+    let status = register(helper, true)
+    if status != noErr {
+      NSLog("Could not register the alert helper with Launch Services (%d)", status)
+    }
   }
 
   static func makeRuntime(frameworkURL: URL) throws -> ARCChromiumRuntime {
@@ -50,6 +70,9 @@ extension NativeBrowserHost {
       let preferences = BrowserPreferencesStore(
         fileURL: directory.appending(path: "preferences.json"))
       let runtime = try makeRuntime(frameworkURL: frameworkURL)
+      #if !SHAAR_APPSTORE
+        registerAlertHelper(in: frameworkURL)
+      #endif
       runtime.languageIdentifier = launchLanguage.localeIdentifier
       BrowserSettingsAppearance.apply(
         UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")

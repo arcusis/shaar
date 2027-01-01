@@ -89,6 +89,13 @@ struct ProfilePrivacySections: View {
 
   // MARK: Cookies
 
+  var cookieExceptionNotice: String? {
+    guard model.cookiesBlocked == true else { return nil }
+    return SettingsL10n.string(
+      "Microsoft Teams may use cookies from Microsoft's own sites, because it needs them to stay signed in."
+    )
+  }
+
   private var thirdPartyCookies: some View {
     Section {
       if let blocked = model.cookiesBlocked {
@@ -108,6 +115,9 @@ struct ProfilePrivacySections: View {
     } header: {
       Text(SettingsL10n.string("Cookies")).settingsRow(.thirdPartyCookies)
     } footer: {
+      if let cookieExceptionNotice {
+        Text(cookieExceptionNotice)
+      }
       if model.cookiesManaged {
         Text(SettingsL10n.string("This cookie policy is managed by your organization."))
       } else if model.cookiesBlocked == nil {

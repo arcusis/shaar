@@ -18,11 +18,17 @@
 
 @interface ShaarPageHostWindow : NSWindow
 @property(nonatomic, readonly) BOOL wasShown;
+// While YES, WindowVisibility defers Refresh() / OnWindowChanged() notifications
+// (ResignKey, ResignMain, ChangeOcclusionState, postOrdered) during a closing
+// orderOut so WindowServer removes the window before Chromium hides its page.
+@property(nonatomic) BOOL shaarDeferVisibilityUpdates;
 @end
 
 @implementation ShaarPageHostWindow {
   BOOL _wasShown;
 }
+
+@synthesize shaarDeferVisibilityUpdates = _shaarDeferVisibilityUpdates;
 - (BOOL)wasShown { return _wasShown; }
 - (void)orderWindow:(NSWindowOrderingMode)place relativeTo:(NSInteger)otherWin {
   if (place != NSWindowOut) _wasShown = YES;
@@ -63,14 +69,18 @@ void DismissPage(content::WebContents* contents) {
 }  // namespace
 
 bool HasHiddenNativeWindow(content::WebContents* contents) {
-  NSView* view = contents ? contents->GetNativeView().GetNativeNSView() : nil;
+  if (!contents || contents->IsBeingDestroyed())
+    return false;
+  NSView* view = contents->GetNativeView().GetNativeNSView();
   return view.window && !view.window.isVisible;
 }
 
 void UpdateDockedDevTools(content::WebContents* inspected,
                           content::WebContents* frontend) {
-  if (!inspected)
+  if (!inspected || inspected->IsBeingDestroyed())
     return;
+  if (frontend && frontend->IsBeingDestroyed())
+    frontend = nullptr;
   NSView* view = inspected->GetNativeView().GetNativeNSView();
   void* key = (__bridge void*)view;
   auto it = SelectedOwners().find(key);
@@ -234,6 +244,8 @@ void PageViewHost::Resize(NSSize size) {
 }
 
 void PageViewHost::SetDevToolsContents(content::WebContents* frontend) {
+  if (frontend && frontend->IsBeingDestroyed())
+    frontend = nullptr;
   base::WeakPtr<content::WebContents> previous = devtools_contents_;
   devtools_contents_ = frontend ? frontend->GetWeakPtr() : base::WeakPtr<content::WebContents>();
   if (frontend)

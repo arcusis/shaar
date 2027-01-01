@@ -15,7 +15,8 @@ SOURCE = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/media/shaa
 FIXTURE = """
 const assert = require('node:assert/strict');
 const navigator = {};
-class HTMLMediaElement {
+class HTMLMediaElement extends EventTarget {
+  playbackRate = 1;
   static HAVE_CURRENT_DATA = 2;
   currentSrc = 'fixture';
   readyState = 4;
@@ -107,6 +108,26 @@ class MediaScriptTests(unittest.TestCase):
         script += f"const poll = ticket => require('node:vm').runInThisContext({self.reader});\n" + FIXTURE
         script += "(async () => {\n" + code + "\n})().catch(e => {console.error(e); process.exitCode=1;});"
         subprocess.run(["node", "-"], input=script, text=True, check=True, timeout=10)
+
+    def test_floating_seeks_only_target_the_current_video(self):
+        self.check("""
+          document.elements = [song, clip];
+          document.pictureInPictureElement = clip;
+          const sample = command(-1);
+          assert.equal(sample.position.duration, 100);
+          assert.equal(sample.position.position, 40);
+          clip.currentTime = 41;
+          assert.equal(command(-1).position.position, 40);
+          assert.equal(command(18, 7), 1);
+          clip.dispatchEvent(new Event('seeking'));
+          assert.equal(command(-1).position.position, 7);
+          assert.equal(song.currentTime, 40);
+          clip.pause();
+          assert.equal(command(-1).position.rate, 0);
+          document.pictureInPictureElement = null;
+          assert.equal(command(18, 12), 0);
+          assert.equal(clip.currentTime, 7);
+        """)
 
     def test_preloads_in_new_document_do_not_resurrect_a_paused_player(self):
         self.check("""

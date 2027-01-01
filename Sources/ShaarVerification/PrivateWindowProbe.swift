@@ -76,7 +76,6 @@ final class PrivateWindowProbe {
     "multipleTabsShareNativePrivateWindow", "privateSelectionAndNativeViewsOwned",
     "privateNavigationReloadBackForward", "privateCallbacksUseOwnersWithoutRegularContamination",
     "invalidPrivateOperationsRejected", "privateTabCloseConfirmedAndStaleRejected",
-    "privateDuckingKeepsPageVolume", "privateDuckingRejectsClosedWindow",
     "privateWindowCloseCallbackOwnerRouted", "repeatedPrivateWindowCloseRejected",
     "normalFactoriesRejectPrivateIdentities", "releaseWhileOwnedWindowRejected",
     "sameSourcePendingCallbacksShareOTR",
@@ -381,13 +380,7 @@ final class PrivateWindowProbe {
     try await runtime.setPrivateCookiesAllowed(
       true, tabID: t1, windowID: w1, contextID: contextA,
       origin: SiteOrigin.string(for: fixture)!)
-    markStage("checking-private-media")
-    checks["privateDuckingKeepsPageVolume"] = try await checkPrivateDucking(
-      tab: t1, window: w1, context: contextA)
     checks["closingOneSharedWindowRetainsOther"] = await close(w1)
-    checks["privateDuckingRejectsClosedWindow"] =
-      !runtime.setPrivateMediaDuckingMultiplier(0.10, tabID: t1, windowID: w1, contextID: contextA)
-      && !runtime.setPrivateMediaDuckingMultiplier(1, tabID: t1, windowID: w1, contextID: contextA)
     privateWindows.removeAll { $0 == w1 }
     checks["privateWindowCloseCallbackOwnerRouted"] =
       privateClosedWindows.contains(w1)
@@ -1004,62 +997,6 @@ final class PrivateWindowProbe {
       throw PrivateWindowFailure("Normal fixture evaluation failed.")
     }
     return value
-  }
-
-  /// A silent video exercises the real private handles without opening an audio device.
-  /// Page properties cannot measure the output multiplier.
-  private func checkPrivateDucking(tab: String, window: String, context: String) async throws
-    -> Bool
-  {
-    let start = """
-      (() => {
-        const canvas = document.createElement('canvas');
-        const paint = canvas.getContext('2d');
-        const video = document.createElement('video');
-        video.id = 'private-ducking';
-        document.body.append(video);
-        video.srcObject = canvas.captureStream(20);
-        let hue = 0;
-        setInterval(() => {
-          paint.fillStyle = 'hsl(' + (++hue % 360) + ' 60% 50%)';
-          paint.fillRect(0, 0, canvas.width, canvas.height);
-        }, 50);
-        video.play().catch(() => {});
-        return true;
-      })()
-      """
-    guard await privateMediaCheck(tab, start) else { return false }
-    let unchanged = """
-      (() => {
-        const video = document.getElementById('private-ducking');
-        return !video.paused && video.readyState >= 2 && video.volume === 1 && !video.muted;
-      })()
-      """
-    // The player can start before the private media event arrives.
-    for _ in 0..<80 {
-      if await privateMediaCheck(tab, unchanged),
-        runtime.setPrivateMediaDuckingMultiplier(
-          0.10, tabID: tab, windowID: window, contextID: context)
-      {
-        let ducked = await privateMediaCheck(tab, unchanged)
-        guard
-          runtime.setPrivateMediaDuckingMultiplier(
-            1, tabID: tab, windowID: window, contextID: context), ducked
-        else { return false }
-        try await Task.sleep(for: .milliseconds(350))
-        return await privateMediaCheck(tab, unchanged)
-      }
-      try await Task.sleep(for: .milliseconds(100))
-    }
-    return false
-  }
-
-  private func privateMediaCheck(_ tab: String, _ script: String) async -> Bool {
-    await withCheckedContinuation { continuation in
-      runtime.evaluatePrivateProbeTabID(tab, script: script) { result in
-        continuation.resume(returning: result == "true")
-      }
-    }
   }
 
   private func readPrivate(_ tab: String) async throws -> [String: Any] {

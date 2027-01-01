@@ -7,7 +7,6 @@
 #import "ChromiumShaarRuntimeInternal.h"
 
 #include <CoreFoundation/CoreFoundation.h>
-#include <cmath>
 #include <dlfcn.h>
 #include <unordered_map>
 #include <string>
@@ -216,25 +215,6 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
          [tab[@"contextID"] isEqualToString:contextID] &&
          [tab[@"windowID"] isEqualToString:windowID] &&
          [window[@"tabs"] containsObject:tabID];
-}
-
-- (BOOL)setPrivateMediaDuckingMultiplier:(double)multiplier tabID:(NSString *)tabID
-                               windowID:(NSString *)windowID contextID:(NSString *)contextID {
-  if (!std::isfinite(multiplier) || multiplier < 0 || multiplier > 1) return NO;
-  if (![self privateTabPresent:tabID windowID:windowID contextID:contextID]) return NO;
-  NSDictionary *state = ARCPrivateShaarState(self);
-  shaar_scope scope = PrivateScope(state[@"contexts"][contextID]);
-  shaar_window *window = PrivateWindow(state[@"windows"][windowID]);
-  shaar_tab *tab = PrivateTab(state[@"tabs"][tabID]);
-  if (!scope.private_session || !window || !tab) return NO;
-
-  if (multiplier < 1 && (![self privateTabOwned:tabID windowID:windowID contextID:contextID] ||
-      ![state[@"tabs"][tabID][@"playingUnmuted"] boolValue])) return NO;
-  // A reset must still work after playback stops or the user mutes the page.
-  return ARCPrivateShaarSubmit(
-      self, scope, window, tab, SHAAR_OP_MEDIA_CONTROL,
-      @{@"schemaVersion": @1, @"command": @(SHAAR_MEDIA_SET_DUCKING), @"value": @(multiplier)},
-      ^(NSDictionary *) {});
 }
 
 - (BOOL)openPrivateTabHandleID:(NSString *)tabID windowID:(NSString *)windowID
@@ -996,16 +976,6 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
       self.onPrivateVideoChanged(contextID, windowID, tabID, video);
     else if (video)
       ARCShowVideoWindowOverFullscreenApps(video);
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_MEDIA && [payload[@"kind"] isEqual:@"state_changed"]) {
-    if (![self privateTabPresent:tabID windowID:windowID contextID:contextID]) return;
-    // Keep one bit with the private tab. Never publish its metadata to regular media controls.
-    NSDictionary *media = [payload[@"state"] isKindOfClass:NSDictionary.class] ? payload[@"state"] : nil;
-    BOOL playing = [payload[@"schemaVersion"] isEqual:@1] &&
-        [media[@"playbackState"] isEqual:@"playing"] && [media[@"tabMuted"] isEqual:@NO] &&
-        ![media[@"silent"] isEqual:@YES] && ![media[@"pageVolume"] isEqual:@0];
-    state[@"tabs"][tabID][@"playingUnmuted"] = @(playing);
     return;
   }
   if (event->kind == SHAAR_EVENT_MEDIA) {

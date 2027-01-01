@@ -166,17 +166,6 @@ class PrivateWindowFixtureTests(unittest.TestCase):
         self.assertIn('productPrivateHostRemainsAttachedAcrossTabs', fixture.PRIVATE_WINDOW_CHECKS)
         self.assertIn('productPrivateHostRemainsAttachedAfterTabClose', fixture.PRIVATE_WINDOW_CHECKS)
 
-    def test_private_audio_requires_live_and_closed_handle_checks(self):
-        for name in ('privateDuckingKeepsPageVolume', 'privateDuckingRejectsClosedWindow'):
-            with self.subTest(name=name):
-                self.assertIn(name, fixture.PRIVATE_WINDOW_CHECKS)
-                evidence = self.evidence('initial')
-                evidence['checks'][name] = False
-                self.write_phase('initial', evidence)
-                with self.assertRaises(RuntimeError):
-                    fixture.validate_private_window_report(
-                        self.root, 'initial', self.report('initial'))
-
     def test_private_disk_audit_requires_baseline_after_normal_controls(self):
         evidence = self.evidence('initial')
         evidence['privateDiskArtifactAudit'].pop('baselineStage')

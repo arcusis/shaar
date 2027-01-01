@@ -1060,7 +1060,6 @@ PRIVATE_WINDOW_CHECKS = (
     'multipleTabsShareNativePrivateWindow', 'privateSelectionAndNativeViewsOwned',
     'privateNavigationReloadBackForward', 'privateCallbacksUseOwnersWithoutRegularContamination',
     'invalidPrivateOperationsRejected', 'privateTabCloseConfirmedAndStaleRejected',
-    'privateDuckingKeepsPageVolume', 'privateDuckingRejectsClosedWindow',
     'privateWindowCloseCallbackOwnerRouted', 'repeatedPrivateWindowCloseRejected',
     'normalFactoriesRejectPrivateIdentities', 'releaseWhileOwnedWindowRejected',
     'sameSourcePendingCallbacksShareOTR',

@@ -18,17 +18,28 @@ from steps import Case
 from tabs import quit_app
 
 
-def cycle(tool: AgentTool, origin: str, events: list) -> None:
+def cycle(tool: AgentTool, case: Case, events: list) -> None:
     def ask(name: str, *args: str) -> dict:
         start = time.time()
         result = tool.ask(*args)
         events.append((name, start, time.time()))
         return result
 
-    opened = ask("open", "tab", "open", origin + "/titled.html?name=worker")
+    origin = case.site.origin
+    url = origin + "/titled.html?name=worker"
+    before = tool.ask("tab", "list")
+    opened = ask("open", "tab", "open", url)
     tab = opened["id"]
     try:
         if opened["isSelected"]:
+            proof = {"command": ["shaar", "tab", "open", url, "--json", "--agent", tool.agent],
+                     "before": before, "opened": opened, "times": events[-1],
+                     "after": tool.ask("tab", "list"), "observed": time.time()}
+            case.save("selected-worker.json", proof)
+            case.shoot("selected-worker")
+            proof["focus"] = case.desktop.call("keyboard-field", case.browser.pid)
+            proof["afterCapture"] = tool.ask("tab", "list")
+            case.save("selected-worker.json", proof)
             raise BrowserError("The worker tab opened in front")
         ask("goto", "goto", "--tab", tab, origin + "/late-agent.html")
         button = snapshot_ref(tool, tab, "Start")
@@ -43,9 +54,9 @@ def cycle(tool: AgentTool, origin: str, events: list) -> None:
         ask("close", "tab", "close", tab)
 
 
-def work(tool: AgentTool, origin: str, events: list, stop: Event) -> None:
+def work(tool: AgentTool, case: Case, events: list, stop: Event) -> None:
     while not stop.is_set():
-        cycle(tool, origin, events)
+        cycle(tool, case, events)
 
 
 def rounds(case: Case, worker) -> list:
@@ -60,7 +71,10 @@ def rounds(case: Case, worker) -> list:
             page, result = one_round(case, speed, key, number, page)
             results.append(result)
             if key == "t" and page != previous:
+                result["closeStart"] = time.time()
                 case.desktop.key("w", "cmd")
+                result["closeEnd"] = time.time()
+                case.save(result["label"] + ".json", result)
                 time.sleep(0.3)
                 page = previous
     return results
@@ -74,10 +88,10 @@ def run(browser: Browser, evidence: Evidence) -> None:
     browser.open("/late.html?name=start", "start")
     tool = AgentTool(browser, "background typing check")
     events = []
-    cycle(tool, case.site.origin, events)
+    cycle(tool, case, events)
     stop = Event()
     with ThreadPoolExecutor(max_workers=1) as pool:
-        worker = pool.submit(work, tool, case.site.origin, events, stop)
+        worker = pool.submit(work, tool, case, events, stop)
         try:
             results = rounds(case, worker)
         finally:

@@ -65,8 +65,13 @@ struct LibraryDownloadTests {
           UUID().uuidString.lowercased(), filename: url.lastPathComponent, path: url.path))
     }
     model.restore(rows, profileID: profile)
-    #expect(await eventually { model.libraryItems(in: profile).count == 100 })
     let items = model.items(in: profile)
+    try #require(items.count == 100)
+    // The folder scan can find all 100 files before the restored records have preview URLs.
+    try #require(
+      await eventually {
+        items.allSatisfy { model.previewURL(id: $0.id, profileID: profile) != nil }
+      })
 
     let beforeStart = ContinuousClock.now
     var beforeCount = 0

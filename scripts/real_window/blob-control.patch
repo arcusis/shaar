@@ -1,0 +1,114 @@
+--- a/Tests/BrowserAppTests/WebKitTestSupport.swift
++++ b/Tests/BrowserAppTests/WebKitTestSupport.swift
+@@ -34,5 +34,13 @@
+   let other = BrowserTab(url: URL(string: "https://other.example/")!)
+   private var clickWindow: NSWindow?
++  private var alternate: WebKitTabFixture?
++  var probeMode: String { ProcessInfo.processInfo.environment["BLOB_MODE"] ?? "hidden" }
+
++  func restorePage(_ page: WebKitPage) {
++    clickWindow?.contentView = page.view
++    clickWindow?.makeFirstResponder(page.view)
++    print("BLOB restored", Date())
++  }
++
+   /// The sites that this fixture's profile opens in WebKit. The real list would load real pages.
+   static let webKitSites = ["player.example", "localhost", "127.0.0.1"]
+@@ -302,5 +310,5 @@
+     // synthetic NSEvents, while never ordering the window onto the screen.
+     let window = NSWindow(
+-      contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
++      contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
+     window.isReleasedWhenClosed = false
+     page.view.frame = frame
+@@ -309,4 +317,16 @@
+     page.view.layoutSubtreeIfNeeded()
+     clickWindow = window
++    try #require(ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true")
++    if probeMode == "switch" {
++      let other = try WebKitTabFixture()
++      _ = try await other.open("<title>Other</title>")
++      alternate = other
++    }
++    if probeMode != "hidden" {
++      NSApp.setActivationPolicy(.regular)
++      NSApp.activate()
++      window.makeKeyAndOrderFront(nil)
++      window.makeFirstResponder(page.view)
++    }
+     let linksURL = "https://player.example/links"
+     try await show("<title>Links</title>\(link)", at: linksURL, in: page)
+@@ -336,4 +356,12 @@
+     _ = try? await page.view.takeSnapshot(configuration: snapshotConfig)
+
++    if probeMode != "hidden" {
++      try await waitUntil("Window visible and key") {
++        window.isKeyWindow && window.occlusionState.contains(.visible)
++      }
++    }
++    let visible = try await page.view.evaluateJavaScript("!document.hidden") as? Bool
++    print("BLOB click", Date(), "visible", visible == true, "key", window.isKeyWindow)
++    try #require(visible == (probeMode != "hidden"))
+     let initialWebKitTabCount = engine.webKitTabs.ids.count
+     let initialChromiumTabCount = runtime.opened.count
+@@ -374,4 +402,9 @@
+         context: nil, eventNumber: eventNumberBase + 1, clickCount: 1, pressure: 1))
+     view.mouseUp(with: up)
++    if let alternate, let other = alternate.engine.webKitTabs.page(alternate.tab.id) {
++      clickWindow?.contentView = other.view
++      clickWindow?.makeFirstResponder(other.view)
++      print("BLOB switched", Date(), "detached", view.window == nil)
++    }
+   }
+
+--- a/Tests/BrowserAppTests/WebKitTabsTests.swift
++++ b/Tests/BrowserAppTests/WebKitTabsTests.swift
+@@ -530,5 +530,22 @@
+       linkTo: page.address, in: page, with: flags,
+       after: "document.querySelector('a').href = URL.createObjectURL(\(blob))")
+-    try await waitUntil("The page shows it") { page.view.url?.scheme == "blob" }
++    if fixture.probeMode != "front" {
++      try await Task.sleep(for: .seconds(12))
++      print("BLOB before return", Date(), "scheme", page.view.url?.scheme ?? "-",
++            "title", page.view.title ?? "-", "attached", page.view.window != nil)
++      if fixture.probeMode == "switch" {
++        fixture.restorePage(page)
++      } else {
++        print("BLOB wake", Date())
++        _ = try? await page.view.evaluateJavaScript("0")
++      }
++    }
++    try await waitUntil("Blob document committed") {
++      page.view.url?.scheme == "blob" && page.view.title == "Blob" && !page.view.isLoading
++    }
++    let visible = try await page.view.evaluateJavaScript("!document.hidden") as? Bool
++    print("BLOB result", Date(), "command", flags.contains(.command), "secureOnly", secureOnly,
++          "visible", visible == true, "tabs", fixture.engine.webKitTabs.ids.count)
++    #expect(visible == (fixture.probeMode != "hidden"))
+     #expect(fixture.engine.webKitTabs.ids == [fixture.tab.id])
+   }
+--- a/Sources/ArcusisBrowser/WebKit/WebKitPageNavigation.swift
++++ b/Sources/ArcusisBrowser/WebKit/WebKitPageNavigation.swift
+@@ -23,6 +23,15 @@
+     if action.request.url?.scheme?.lowercased() == "blob" {
+       preferences.preferredHTTPSNavigationPolicy = .keepAsRequested
++      print("BLOB action", Date(), "command", action.modifierFlags.contains(.command),
++            "main", action.targetFrame?.isMainFrame == true, "attached", webView.window != nil)
++      if ProcessInfo.processInfo.environment["BLOB_DELAY"] == "8" {
++        try? await Task.sleep(for: .seconds(8))
++      }
+     }
+-    return (policy(for: action), preferences)
++    let decision = policy(for: action)
++    if action.request.url?.scheme == "blob" {
++      print("BLOB decision", Date(), decision.rawValue, "attached", webView.window != nil)
++    }
++    return (decision, preferences)
+   }
+
+@@ -80,4 +89,5 @@
+
+   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
++    if webView.url?.scheme == "blob" { print("BLOB committed", Date()) }
+     committedDocument()
+   }

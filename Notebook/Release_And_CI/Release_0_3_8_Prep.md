@@ -22,7 +22,7 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 <li><strong>Works with the next version of Zerm</strong>
 <ul>
 <li><strong>Read Aloud with Zerm.</strong> Right-click selected text on a page, including inside embedded frames, and choose <strong>Read Aloud with Zerm</strong>.</li>
-<li>Sound from your tabs returns to its previous volume when dictation ends.</li>
+<li>While you dictate, Shaar lowers the sound of your tabs and brings it back afterwards. If a private window plays sound, Zerm mutes the Mac as before.</li>
 <li><strong>Direct local link with Zerm.</strong> Connect Zerm directly to Shaar on your Mac.</li>
 </ul>
 </li>
@@ -41,8 +41,6 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 <li><strong>Open Office documents and local files in tabs.</strong> View Word (<code>.docx</code>) and other local documents directly in Shaar tabs, or open the Library file viewer pane beside a page.</li>
 <li><strong>Cleaner document previews.</strong> Word (<code>.docx</code>) previews keep their scrollbar at the window edge, local file tabs can be shared directly, and previews of downloaded files stay offline.</li>
 <li><strong>One Share panel for websites and Shaar.</strong> Click the Share button beside extensions, or use a website’s own Share button, to open Shaar’s Share panel with the requesting site clearly named.</li>
-<li>Text you type right after Command-T or Command-F arrives even on a busy Mac.</li>
-<li><strong>Floating Find bar.</strong> Press Command-F to search a page. Find stays open and keeps your text when the page changes its address without loading a new document.</li>
 </ul>
 </li>
 <li><strong>Connected agents</strong>
@@ -52,9 +50,11 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 </li>
 <li><strong>Windows, Settings and Hebrew menus</strong>
 <ul>
+<li>Text you type right after Command-T or Command-F arrives even on a busy Mac.</li>
+<li><strong>Floating Find bar.</strong> Press Command-F to search a page. Find stays open and keeps your text when the page changes its address without loading a new document.</li>
 <li><strong>Arrow-key navigation in Settings on macOS 27.</strong> Move through the Settings sidebar with the Up and Down arrow keys. Settings also keeps focus after installing an extension, keeps scrollbars clear of profile buttons, and renders selected profile text clearly.</li>
 <li><strong>Hebrew right-to-left menus.</strong> In Hebrew, Shaar’s sidebar and page right-click menus lay out from right to left while keeping web page dropdown lists in the page’s own direction.</li>
-<li>You can sign in to Microsoft Teams on the web.</li>
+<li>Shaar now allows the sign-in cookies that Microsoft Teams needs, only on Teams pages and not in private windows.</li>
 <li>Shaar gives the keyboard back to other apps after you leave a password field.</li>
 <li>Closing a window with hundreds of tabs is faster.</li>
 <li>Shaar now shows the first persistent website alert after you allow notifications.</li>

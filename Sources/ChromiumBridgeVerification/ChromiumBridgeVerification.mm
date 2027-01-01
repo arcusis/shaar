@@ -19,6 +19,12 @@
 #include <dlfcn.h>
 #include <string>
 
+BOOL ARCPrepareLaunchLocalState(NSURL *userDataDirectory);
+
+BOOL ARCProbePrepareLaunchLocalState(NSURL *directory) {
+  return ARCPrepareLaunchLocalState(directory);
+}
+
 BOOL ARCProbeShouldIgnoreHostTabActivationForTesting(NSString *source, NSString *tabID,
                                                       NSString *hostTargetTabID) {
   return ARCShouldIgnoreHostTabActivation(source, tabID, hostTargetTabID);

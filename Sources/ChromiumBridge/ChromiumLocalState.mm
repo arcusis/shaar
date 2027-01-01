@@ -78,6 +78,19 @@ static BOOL ARCSetHttpsFirstDialogOff(NSMutableDictionary *state, BOOL *changed)
   return YES;
 }
 
+static BOOL ARCSeedSystemDns(NSMutableDictionary *state) {
+  // Chromium policy takes precedence. Avoid persisting a fallback under managed settings.
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  if (state[@"dns_over_https"] || [defaults objectForKey:@"BuiltInDnsClientEnabled"] ||
+      [defaults objectForKey:@"DnsOverHttpsMode"] || [defaults objectForKey:@"DnsOverHttpsTemplates"])
+    return NO;
+  NSMutableDictionary *dns = state[@"async_dns"] ?: [NSMutableDictionary dictionary];
+  if (![dns isKindOfClass:NSMutableDictionary.class] || dns[@"enabled"]) return NO;
+  dns[@"enabled"] = @NO;
+  state[@"async_dns"] = dns;
+  return YES;
+}
+
 static BOOL ARCUpdateLocalState(NSURL *userDataDirectory, BOOL background, BOOL dialog) {
   NSURL *url = [userDataDirectory URLByAppendingPathComponent:@"Local State"];
   NSMutableDictionary *state = ARCReadLocalState(url);
@@ -87,6 +100,7 @@ static BOOL ARCUpdateLocalState(NSURL *userDataDirectory, BOOL background, BOOL 
   if (changed) ARCSetBackgroundModeOff(state);
   // A malformed experiments entry must not prevent the independent background-mode fix.
   BOOL valid = !dialog || ARCSetHttpsFirstDialogOff(state, &changed);
+  if (background && dialog && ARCSeedSystemDns(state)) changed = YES;
   if (!changed) return valid;
   NSData *json = [NSJSONSerialization dataWithJSONObject:state options:0 error:nil];
   NSFileManager *files = NSFileManager.defaultManager;

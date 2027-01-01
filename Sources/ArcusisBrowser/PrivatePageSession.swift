@@ -393,6 +393,9 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
   }
 
   private func restoreSelectedPageAfterActivation(_ selected: UUID) {
+    #if !SHAAR_APPSTORE
+      ZermLinkControl.shared.ducker?.noteTabOwnerAvailable(selected)
+    #endif
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.isClosed,
         self.selectedTabID == selected,
@@ -421,6 +424,9 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
     mediaAccess[id] = nil
     privateDeveloperTools.remove(id)
     guard liveTabs.remove(id) != nil else { return }
+    #if !SHAAR_APPSTORE
+      ZermLinkControl.shared.ducker?.noteTabClosed(id)
+    #endif
     store?.receiveHTMLFullscreen(id, active: false)
     if selectedTabID == id { selectedTabID = nil }
     if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
@@ -444,6 +450,9 @@ final class PrivatePageSession: PageKeyboard, PagesOfAWindow {
 
   func retireInspectors() {
     isClosed = true
+    #if !SHAAR_APPSTORE
+      for id in liveTabs { ZermLinkControl.shared.ducker?.noteTabClosed(id) }
+    #endif
     stopSleepingTabWatch()
     for model in inspectors.values where model.isOpen { model.close() }
     inspectors.removeAll()

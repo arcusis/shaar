@@ -160,15 +160,13 @@ private final class SplitClickFixture {
 }
 
 /// Never shown; it only says that it has the keyboard.
-private final class SplitClickWindow: NSWindow {
+private final class SplitClickWindow: FieldTestWindow {
   init() {
     super.init(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: .borderless,
       backing: .buffered, defer: false)
     isReleasedWhenClosed = false
   }
-
-  override var isKeyWindow: Bool { true }
 }
 
 /// Ends an open press when it changes windows, as Chromium's page view does.

@@ -5,7 +5,7 @@
 import AppKit
 
 /// Answers as a window on screen would, and records what the app asks of it.
-final class OnScreenWindowDouble: NSWindow {
+final class OnScreenWindowDouble: FieldTestWindow {
   var shown = true
   var key = true
   var acceptsKey = true
@@ -24,7 +24,7 @@ final class OnScreenWindowDouble: NSWindow {
   private(set) var isNextKey = false
   private(set) var isNextMain = false
   override var isVisible: Bool { shown }
-  override var isKeyWindow: Bool { key }
+  override var claimsKeyboard: Bool { key }
   override var canBecomeKey: Bool { acceptsKey }
   override var canBecomeMain: Bool { acceptsMain }
   override var isOnActiveSpace: Bool { !elsewhere }

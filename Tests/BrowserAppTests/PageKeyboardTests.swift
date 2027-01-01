@@ -580,7 +580,7 @@ private final class PageStandIn: NSView {
   }
 }
 
-private final class KeyboardWindow: NSWindow {
+private final class KeyboardWindow: FieldTestWindow {
   enum Showing { case withKeyboard, withoutKeyboard, behind }
   var inUse = false
   var isOnScreen = false
@@ -593,7 +593,7 @@ private final class KeyboardWindow: NSWindow {
     isReleasedWhenClosed = false
   }
 
-  override var isKeyWindow: Bool { inUse }
+  override var claimsKeyboard: Bool { inUse }
   override var isVisible: Bool { isOnScreen }
   override var isOnActiveSpace: Bool { isOnScreen }
   override var occlusionState: NSWindow.OcclusionState { isOnScreen ? .visible : [] }

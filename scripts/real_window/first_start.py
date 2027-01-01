@@ -26,7 +26,7 @@ from crash_reports import CrashWatch
 from desktop import Desktop, center, static_text, wait_until, walk
 from evidence import Evidence, problems, write_report
 from install_build import REQUIREMENT, designated_requirement, sha256
-from release_feed import load_config
+from signed_release import signed_config
 from run import ROOT, require_screen
 from scenarios.dialogs import PromptCase
 from scenarios.permissions import ALL_ASKING, visible_prompt_texts
@@ -189,7 +189,7 @@ def main() -> int:
         parser.error("this installs into Applications; it runs on GitHub Actions only")
     if APP.exists():
         parser.error(f"{APP} already exists")
-    config, desktop, evidence = load_config(), Desktop(ROOT / "build/real-window-tools"), Evidence(options.output)
+    config, desktop, evidence = signed_config(), Desktop(ROOT / "build/real-window-tools"), Evidence(options.output)
     evidence.save("session", "session.json", require_screen(desktop))
     image = options.directory / config.dmg_name
     copy_from_image(evidence, desktop, image)
@@ -197,7 +197,7 @@ def main() -> int:
     watched_start(PromptCase(browser, evidence, CASE))
     build = {"name": "candidate", "version": browser.info["CFBundleShortVersionString"],
              "number": browser.info["CFBundleVersion"], "toolchain": toolchain.inspect_bundle(APP),
-             "install": {"source": f"draft release {config.tag}", "sha256": sha256(image)}}
+             "install": {"source": f"signed release {config.tag}", "sha256": sha256(image)}}
     write_report(options.output, build, evidence.checks, desktop.lost_clicks, desktop.typing)
     found = problems(evidence.checks, {})
     print("\n".join(["Problems:", *found] if found else ["All checks passed."]))

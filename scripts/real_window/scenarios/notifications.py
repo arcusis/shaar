@@ -389,7 +389,8 @@ def check_shown_once(case: PromptCase, page: str, shown_event: str, started: flo
 
 
 def notify(case: PromptCase, page: str, button: str, title: str, shown_event: str,
-           clicks: tuple[str, str], alert_outcome: list[str] | None = None) -> None:
+           clicks: tuple[str, str], alert_outcome: list[str] | None = None, *,
+           permission_retained: bool = False) -> None:
     """Sends a notification from a tab that has been left, and clicks the banner."""
     case.browser.open(f"/notifications.html?name={page}", page)
     started = case.click_page(page, button)
@@ -405,6 +406,8 @@ def notify(case: PromptCase, page: str, button: str, title: str, shown_event: st
             chromium_log(case, "first-alert")
             raise BrowserError("Neither the alert helper prompt nor the fallback banner appeared")
         kind, found = arrived
+        if permission_retained:
+            case.check("no new helper permission question after upgrade", kind != "helper")
         if kind == "helper":
             if alert_outcome is not None:
                 alert_outcome.append(OUTCOME_HELPER_ALLOWED)
@@ -414,7 +417,10 @@ def notify(case: PromptCase, page: str, button: str, title: str, shown_event: st
         else:
             if alert_outcome is not None:
                 alert_outcome.append(OUTCOME_HELPER_FALLBACK)
-            case.check("first persistent alert outcome", True, OUTCOME_HELPER_FALLBACK)
+            outcome = "banner without new permission question" if permission_retained else OUTCOME_HELPER_FALLBACK
+            case.check("first persistent alert outcome", True, outcome)
+            if not permission_retained:
+                case.check("fresh install requested helper permission", False, outcome)
             shown = found
             immediate_fallback = True
     else:

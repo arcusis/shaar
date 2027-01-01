@@ -65,6 +65,13 @@ def normal_banner_auto_dismisses(case: PromptCase) -> None:
     system_log(case, "normal-auto")
 
 
+def logged_persistence(case: PromptCase) -> None:
+    try:
+        persistent_alert_stays_60s(case)
+    finally:
+        system_log(case, "persistence", minutes=3)
+
+
 def persistent_alert_stays_60s(case: PromptCase) -> None:
     """Sends a persistent alert (requireInteraction: true) and verifies it is still on screen after 60 seconds."""
     page = "alert-60s"
@@ -101,6 +108,7 @@ def persistent_alert_stays_60s(case: PromptCase) -> None:
     still_shown = banner(case, ALERT_TITLE)
     case.shoot("alert-after-60s")
     if not still_shown and rejected:
+        case.check("helper validation succeeded", False, rejected)
         count = check_shown_once(case, page, "note-show", started)
         if count != 1:
             case.check(DURATION, False, "The site did not receive exactly one delivery event")
@@ -140,5 +148,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "notification permission": allow,
         "normal banner auto-dismisses": normal_banner_auto_dismisses,
         "first persistent alert": first_alert,
-        "persistent alert stays after 60s": persistent_alert_stays_60s,
+        "persistent alert stays after 60s": logged_persistence,
     })

@@ -157,6 +157,7 @@ NEEDS_ENGINE: dict[str, int] = {}
 # These repeat something many times, take pictures, or need public servers that others run, the files of a draft
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {
+    "alert_update",
     "drag_rounds",
     "extensions_settings_pictures",
     "early_keys_rounds",

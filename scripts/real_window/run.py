@@ -128,6 +128,8 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
             traceback.print_exc()
         report_stop(name, evidence, error)
     finally:
+        if name.startswith("late_results_"):
+            save_key_trace(browser, evidence, name)
         modifiers_stuck = False
         try:
             browser.desktop.assert_no_modifiers(f"at the end of scenario {name}")
@@ -159,6 +161,21 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
                 browser.desktop.assert_no_modifiers(f"after quitting scenario {name}")
             except DesktopError as modifier_error:
                 evidence.check(name, "no modifier keys are held afterwards", False, str(modifier_error))
+
+
+def save_key_trace(browser: Browser, evidence: Evidence, name: str) -> None:
+    """Read the instrumented app's event counts and branch names, restricted to this process."""
+    pid = browser.pid
+    if not isinstance(pid, int) or pid <= 0:
+        return
+    predicate = f'processIdentifier == {pid} AND subsystem == "com.arcusis.browser" AND category == "key-trace"'
+    try:
+        done = subprocess.run(["/usr/bin/log", "show", "--style", "compact", "--last", "90m",
+                               "--predicate", predicate], capture_output=True, text=True, timeout=60)
+        evidence.save(name, "key-trace.json", {"pid": pid, "status": done.returncode,
+                                               "events": done.stdout.splitlines(), "error": done.stderr[:300]})
+    except (OSError, subprocess.TimeoutExpired) as error:
+        evidence.not_tested(name, "key trace", str(error))
 
 
 def judge_crashes(evidence: Evidence, crashes: CrashWatch) -> None:

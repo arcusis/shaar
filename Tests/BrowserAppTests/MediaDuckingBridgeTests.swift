@@ -14,7 +14,7 @@ final class MediaDuckingBridgeTests: XCTestCase {
   }
 
   func testPrivateControlNeverUsesARegularHandle() {
-    let runtime = DuckingCaptureRuntime()
+    let runtime = MediaCaptureRuntime()
     for gain in [0.1, 1.0, Double.nan] {
       XCTAssertFalse(
         runtime.setPrivateMediaDuckingMultiplier(

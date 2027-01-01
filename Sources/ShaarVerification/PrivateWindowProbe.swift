@@ -1077,7 +1077,7 @@ final class PrivateWindowProbe {
     return false
   }
 
-  private func privateDuckingBlocker(_ tab: String) async -> String {
+  func privateDuckingBlocker(_ tab: String) async -> String {
     let video = "document.getElementById('video')"
     guard await privateMediaCheck(tab, "!!" + video) else { return "missing-video" }
     if await privateMediaCheck(tab, video + ".paused") { return "paused" }

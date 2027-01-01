@@ -48,6 +48,7 @@ SPLIT = {
 # screen_sharing runs last in prompts (tccd restart), pdf_viewer runs before printing (so the
 # one-time local-network prompt #3997 is observed in pdf_viewer), and updates isolates bundle swaps.
 SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("late_results_agent", ("late_results_agent",)),
     ("late_results_typing", ("late_results_typing",)),
     ("late_results_fast_more", ("late_results_fast_more",)),
     ("late_results_normal", ("late_results_normal",)),
@@ -155,6 +156,7 @@ NEEDS_ENGINE: dict[str, int] = {}
 # These repeat something many times, take pictures, or need public servers that others run, the files of a draft
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {
+    "late_results_agent",
     "late_results_typing",
     "late_results_fast_more",
     "late_results_normal",

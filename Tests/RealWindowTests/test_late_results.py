@@ -27,6 +27,8 @@ class LateResultsTests(unittest.TestCase):
         self.assertEqual(typing.verdict(True, 1, 20), "not tested")
         self.assertEqual(typing.verdict(True, 20, 1), "not tested")
         self.assertEqual(typing.verdict(True, 2, 2), "pass")
+        self.assertEqual(typing.verdict(True, 2, 2, active=False), "not tested")
+        self.assertEqual(typing.verdict(False, 2, 2, active=False), "fail")
 
     def test_bursts_read_prefixes_and_the_full_address(self):
         address = typing.address("http://127.0.0.1:49168", "target10")

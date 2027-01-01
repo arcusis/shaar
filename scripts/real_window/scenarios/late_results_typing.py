@@ -67,10 +67,10 @@ def visits(rows: list, page: str, start: float, end: float) -> int:
     return len({url for stamp, name, url in rows if name == page and start <= stamp <= end})
 
 
-def verdict(correct: bool, titles: int, entries: int) -> str:
+def verdict(correct: bool, titles: int, entries: int, active: bool = True) -> str:
     if not correct:
         return "fail"
-    if min(titles, entries) < 2:
+    if not active or min(titles, entries) < 2:
         return "not tested"
     return "pass"
 
@@ -169,7 +169,8 @@ def report(case: Case, rows: list, result: dict) -> None:
         result[role] = {"titles": visits(result["samples"], page, start, end),
                         "visits": visits(rows, page, start, end)}
     selected = result["selected"]
-    outcome = verdict(result["correct"], selected["titles"], selected["visits"])
+    active = "agent" not in result or bool(result["agent"])
+    outcome = verdict(result["correct"], selected["titles"], selected["visits"], active)
     detail = {k: v for k, v in result.items() if k not in ("samples", "readings")}
     name = result["label"] + " keeps every letter"
     if outcome == "not tested":

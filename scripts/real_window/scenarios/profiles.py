@@ -136,11 +136,11 @@ def create_space(steps: Steps, name: str, profile: str) -> None:
                 header(browser).startswith(name) and profile in header(browser), header(browser))
 
 
-def switch_space(steps: Steps, name: str) -> None:
+def switch_space(steps: Steps, name: str, *, check_name: str | None = None) -> None:
     browser = steps.browser
     press(browser, f"Switch to {name}")
-    steps.check(f"a click switches to \u201c{name}\u201d", wait_until(lambda: header(browser).startswith(name), 5),
-                header(browser))
+    label = check_name or f"a click switches to \u201c{name}\u201d"
+    steps.check(label, wait_until(lambda: header(browser).startswith(name), 5), header(browser))
     time.sleep(1)
     steps.shoot(f"space-{name}")
 

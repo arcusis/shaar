@@ -532,7 +532,21 @@ class SelectionTests(unittest.TestCase):
             "first persistent alert / the case runs to its end",
             "second persistent alert / the second alert stays on screen until clicked",
         }
-        unknown = sorted(key for key in all_keys if evidence.round_n(key) not in real_checks)
+        # The 0.3.7 comparison also uses literal case and check names, with a few
+        # labels formatted by the scenarios. Require both names in the same module.
+        from scenarios import update
+
+        sources = [path.read_text(encoding="utf-8") for path in (SCRIPTS / "scenarios").glob("*.py")]
+
+        def defined_together(key):
+            case, check = key.split(" / ", 1)
+            case = case.replace(f"update {update.OLD}", "update {OLD}")
+            check = re.sub(r"^hebrew (light|dark) ", "hebrew {appearance} ", check)
+            check = check.replace("split-right: ", "{label}: ")
+            return any(case in source and check in source for source in sources)
+
+        unknown = sorted(key for key in all_keys if evidence.round_n(key) not in real_checks
+                         and not defined_together(key))
         self.assertEqual(unknown, [])
 
     def test_round_n_entries_in_builds_json_match_concrete_rounds(self):

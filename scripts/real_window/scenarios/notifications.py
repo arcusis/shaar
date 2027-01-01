@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import os
 from pathlib import Path
 import platform
@@ -14,6 +15,7 @@ import subprocess
 import tempfile
 import time
 
+from alert_delivery import alert_evidence
 from browser import Browser, BrowserError
 from desktop import center, remove, require_hosted_runner, wait_until, walk
 from evidence import Evidence
@@ -378,11 +380,12 @@ def wait_for_first_alert(case: PromptCase, title: str) -> tuple[str, object] | N
     return wait_until(prompt_or_banner, 20, 0.3)
 
 
-def check_shown_once(case: PromptCase, page: str, shown_event: str, started: float) -> None:
+def check_shown_once(case: PromptCase, page: str, shown_event: str, started: float) -> int:
     case.site.wait(page, shown_event, since=started, timeout=2)
     shown_events = case.site.events(page, shown_event, since=started)
     case.check("the site is told that the notification is shown", len(shown_events) == 1,
                {"shown": len(shown_events), "errors": case.site.events(page, "note-error", since=started)})
+    return len(shown_events)
 
 
 def notify(case: PromptCase, page: str, button: str, title: str, shown_event: str,
@@ -464,10 +467,11 @@ def from_page(case: PromptCase, page: str = "page-sender") -> None:
     notify(case, page, "from-page", "Real window page note", "note-show", (page, "note-click"))
 
 
-def second_persistent_alert(case: PromptCase, prior_outcome: str | None) -> None:
+def second_persistent_alert(case: PromptCase) -> None:
     """Sends a second persistent alert after Allow to verify whether macOS presents it as an alert or banner."""
     page = "second-alert"
     case.browser.open(f"/notifications.html?name={page}", page)
+    sent = datetime.now()
     started = case.click_page(page, "alert")
     case.browser.open("/plain.html?name=other", "other")
     behind = case.site.state(page, timeout=2)
@@ -478,22 +482,24 @@ def second_persistent_alert(case: PromptCase, prior_outcome: str | None) -> None
         return banner(case, ALERT_TITLE)
 
     shown = wait_until(wait_banner, 20, 0.3)
+    observed = datetime.now()
     case.shoot("banner")
     subrole = shown.get("subrole") if shown else None
-    immediate_fallback = prior_outcome == OUTCOME_HELPER_FALLBACK
-    if immediate_fallback and shown:
+    # A prior request cannot establish how this alert was delivered.
+    case.check("the banner is on screen", shown,
+               {"subrole": subrole, "texts": texts(shown)} if shown else "no banner")
+    if not shown:
+        system_log(case, "second-alert")
+        chromium_log(case, "second-alert")
+        raise BrowserError("There is no banner to click")
+    rejection = alert_evidence(case, sent, observed)
+    duration = "the second alert stays on screen until clicked"
+    if rejection:
         case.desktop.click(*center(shown["frame"]))
-        case.check("the banner is on screen", shown, {"subrole": subrole, "texts": texts(shown)})
     else:
-        case.check("the banner is on screen", shown,
-                   {"subrole": subrole, "texts": texts(shown)} if shown else "no banner")
-        if not shown:
-            system_log(case, "second-alert")
-            chromium_log(case, "second-alert")
-            raise BrowserError("There is no banner to click")
         time.sleep(8)
         still_shown = banner(case, ALERT_TITLE)
-        case.check("the second alert stays on screen until clicked", still_shown,
+        case.check(duration, still_shown,
                    {"subrole": still_shown.get("subrole") if still_shown else subrole})
         if not still_shown:
             check_shown_once(case, page, "note-show", started)
@@ -509,7 +515,11 @@ def second_persistent_alert(case: PromptCase, prior_outcome: str | None) -> None
         system_log(case, "click")
     state = case.site.state(page, timeout=3)
     case.check("the click brings the sending tab to the front", state and not state["hidden"])
-    check_shown_once(case, page, "note-show", started)
+    count = check_shown_once(case, page, "note-show", started)
+    if rejection and count == 1:
+        case.not_tested(duration, {**rejection, "shown": count})
+    elif rejection:
+        case.check(duration, False, "The site did not receive exactly one delivery event")
     keyboard = keyboard_after_click(case, page, ALERT_TITLE)
     case.check("the tab has the keyboard once the banner is gone", keyboard["banner gone"], keyboard)
     system_log(case, "second-alert")
@@ -517,14 +527,9 @@ def second_persistent_alert(case: PromptCase, prior_outcome: str | None) -> None
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    first_alert_outcome: list[str] = []
-
     def first_alert(case: PromptCase) -> None:
         notify(case, "first-alert", "alert", ALERT_TITLE, "note-show",
-               ("first-alert", "note-click"), alert_outcome=first_alert_outcome)
-
-    def second_alert(case: PromptCase) -> None:
-        second_persistent_alert(case, first_alert_outcome[-1] if first_alert_outcome else None)
+               ("first-alert", "note-click"))
 
     def from_worker(case: PromptCase) -> None:
         notify(case, "worker-sender", "from-worker", "Real window worker note", "worker-note-show",
@@ -535,7 +540,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "notification permission": allow,
         "notification from a page": from_page,
         "first persistent alert": first_alert,
-        "second persistent alert": second_alert,
+        "second persistent alert": second_persistent_alert,
         "notification from a worker": from_worker,
         "notification after Settings": after_settings,
         "notification after another site": after_another_site,

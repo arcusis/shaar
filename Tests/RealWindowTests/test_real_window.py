@@ -392,6 +392,51 @@ class FloatingVideoTests(unittest.TestCase):
                 departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
             return ev.checks[0].status
 
+    def test_only_the_037_baseline_samples_below_the_moving_square(self):
+        for baseline, expected in ((None, (0.28, 0.34)), ("0.3.7", (0.68, 0.95)), ("0.3.8", (0.28, 0.34))):
+            with self.subTest(baseline=baseline):
+                ev = evidence.Evidence(Path("."), baseline_version=baseline)
+                player = departures.Departure(mock.Mock(), ev, "x", departures.VIDEO, False)
+                self.assertEqual(player.clip_rows, expected)
+
+    def test_setup_checks_the_selected_space_even_when_no_click_is_needed(self):
+        from scenarios import last_window_tabs as windows
+        for initial in ("Personal", "Work"):
+            steps = mock.Mock()
+            with patch.object(windows, "header", return_value=initial), patch.object(windows, "switch_space") as switch:
+                windows.select_for_setup(steps, "Work")
+                if initial == "Work":
+                    switch.assert_not_called()
+                    steps.check.assert_called_once_with("Work is selected for setup", True, "Work")
+                else:
+                    switch.assert_called_once_with(steps, "Work", check_name="Work is selected for setup")
+
+    def test_playback_bar_does_not_hide_the_sampled_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev = evidence.Evidence(Path(directory))
+            desktop = fake_desktop()
+
+            def pixels(_, points):
+                # In the 284 x 160 capture, buttons end at 36 and the fade starts at 60.
+                y = points[0][1] - self.FRAME["y"]
+                return [[228, 106, 14] if 36 < y < 60 else [79, 37, 5]] * len(points)
+
+            desktop.pixels.side_effect = pixels
+            app = mock.Mock(desktop=desktop)
+            app.floating_windows.return_value = [{"title": "", "layer": 3, "frame": self.FRAME}]
+            with mock.patch.object(departures, "FOLLOW_UP_SECONDS", 0):
+                departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
+            self.assertEqual(ev.checks[0].status, evidence.PASS)
+
+    def test_controls_must_appear_and_leave_the_video_uncovered(self):
+        orange, shade = [228, 106, 14], [79, 37, 5]
+        for inside, outside, expected in (
+            (shade, orange, True), (orange, orange, False), (shade, shade, False),
+            ([0, 0, 0], orange, False), (shade, [0, 195, 208], False),
+        ):
+            with self.subTest(inside=inside, outside=outside):
+                self.assertEqual(departures.controls_faded([inside] * 3, [outside] * 3), expected)
+
     def test_the_video_counts_with_and_without_the_shade(self):
         for pixel in ([214, 91, 15], [213, 91, 15], [149, 63, 11], [139, 59, 10]):
             self.assertEqual(self.status(pixel, ["", "Picture in Picture"]), evidence.PASS, pixel)
@@ -597,6 +642,42 @@ class LatePromptTests(unittest.TestCase):
 
 
 class ScenarioHelperTests(unittest.TestCase):
+    def test_missing_add_menu_is_reported_before_extension_loading(self):
+        from scenarios import extension_stays_open as extensions
+
+        steps = mock.Mock()
+        with patch.multiple(extensions, open_settings=mock.Mock(), bring_settings_front=mock.Mock(),
+                            close_settings=mock.Mock(), enable_developer_mode=mock.Mock(
+                                side_effect=extensions.BrowserError("Add Extensions menu button not found"))):
+            self.assertEqual(extensions.load_unpacked_extensions(steps, []), {})
+        steps.check.assert_called_once_with("Settings offers Add Extensions", False)
+
+    def test_localhost_popup_waits_for_an_element_from_the_agent_page(self):
+        from scenarios import agent_reopen_and_popup as popup
+
+        html = (Path(__file__).parent / "pages/agent.html").read_text()
+        self.assertIn(f'id="{popup.AGENT_PAGE_MARKER}"', html)
+
+    def test_public_page_text_is_measured_only_inside_the_screen(self):
+        from scenarios import webkit_failed_pages as pages
+        screen = dict(x=0, y=0, width=1024, height=768)
+        frame = dict(x=20, y=740, width=90, height=270)
+        self.assertEqual(pages.visible_sample(frame, screen), dict(x=20, y=740, width=90, height=28))
+        self.assertIsNone(pages.visible_sample({**frame, "y": 987}, screen))
+
+    def test_case_and_scenario_completion_are_explicit(self):
+        import steps
+        app = mock.Mock(desktop=fake_desktop(), ignored_clicks=[])
+        app.desktop.windows.return_value = []
+        app.running.return_value = False
+        with tempfile.TemporaryDirectory() as directory:
+            ev = evidence.Evidence(Path(directory))
+            steps.run_cases(app, ev, {"sample": lambda case: case.check("ready", True)})
+            with patch.object(runner.importlib, "import_module", return_value=mock.Mock()):
+                runner.run_scenario("sample", app, ev)
+            self.assertIn("the case runs to its end", [c.name for c in ev.checks if c.status == evidence.PASS])
+            self.assertIn("the scenario runs to its end", [c.name for c in ev.checks if c.status == evidence.PASS])
+
     def test_clear_site_data_handler_keeps_a_cookie_and_numbers_its_file(self):
         site = site_server.Site()
         self.addCleanup(site.server_close)

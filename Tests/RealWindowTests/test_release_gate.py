@@ -258,6 +258,67 @@ class GateTests(unittest.TestCase):
         self.allowed[1]["until"] = "2027-01-09"
         self.assert_stops("allowed until 2027-01-09 only")
 
+    def alert_result(self, case):
+        names = [key for key in gate.ALERT_CHECKS if key.startswith(case + " / ")]
+        self.allowed.append({**ENTRY, "needed": "sometimes", "issue": "#4627", "checks": names})
+        self.candidate["toolchain"]["signing"] = "adhoc"
+        self.candidate["tested"] = [case + " / the site is told that the notification is shown",
+                                    case + " / " + gate.ALERT_APPEARANCE[case]]
+        proof = {
+            "case": case, "origin": "http://127.0.0.1:4567", "shown": 1, "signing": "adhoc",
+            "start": "2027-01-01 12:00:00.000", "end": "2027-01-01 12:00:15.000",
+            "lines": [
+                "2027-01-01 12:00:08.001 E usernoted[1:a] Failed to find or validate client of identifier "
+                "com.arcusis.shaar.helper.aperitif.alerts with audit token <PID: 42;>",
+                "2027-01-01 12:00:08.002 Df Shaar Helper (Aperitif Alerts)[42:b] "
+                "[com.arcusis.shaar.helper.aperitif.alerts] Requested authorization [ didGrant: 0 hasError: 1 ]",
+                '2027-01-01 12:00:08.003 I usernoted[1:a] Added request <NotificationRecord '
+                'app:"com.arcusis.browser" req:"r|Profile 4|n#http://127.0.0.1:4567#ABC">',
+            ],
+        }
+        return names, proof
+
+    def test_accepted_alert_needs_no_exception_and_failed_alert_still_stops(self):
+        names, _ = self.alert_result("persistent alert stays after 60s")
+        self.assertEqual(len(names), 4)
+        self.candidate["tested"].extend(names)
+        self.assertEqual(self.run_gate()[0], 0)
+        self.candidate["problems"].append(names[0] + ": fail")
+        self.assert_stops(names[0])
+
+    def test_both_alert_cases_require_their_own_proof(self):
+        for case in ("persistent alert stays after 60s", "second persistent alert"):
+            names, proof = self.alert_result(case)
+            self.assertTrue(names)
+            for key in names:
+                self.candidate["not_tested"][key] = json.dumps(proof)
+            self.assertEqual(self.run_gate()[0], 0)
+            for change in ({"signing": "unknown"}, {"shown": 0}, {"shown": 2}, {"shown": True},
+                           {"case": "earlier request"}, {"origin": "http://127.0.0.1:9999"},
+                           {"end": proof["start"]}, {"lines": [None]}, {"lines": []},
+                           *({"lines": proof["lines"][:i] + proof["lines"][i + 1:]} for i in range(3))):
+                with self.subTest(case=case, change=change):
+                    self.candidate["not_tested"][names[0]] = json.dumps({**proof, **change})
+                    self.assert_stops("missing alert proof")
+            self.candidate["not_tested"][names[0]] = "helper refused"
+            self.assert_stops("missing alert proof")
+            self.candidate["not_tested"][names[0]] = json.dumps(proof)
+            self.candidate["toolchain"]["signing"] = "Developer ID Application"
+            self.assert_stops("missing alert proof")
+            self.candidate["toolchain"]["signing"] = "adhoc"
+            self.candidate["tested"] = []
+            self.assert_stops("missing alert proof")
+            self.candidate["not_tested"].clear()
+            self.candidate["not_tested"][CAMERA] = "no camera"
+
+    def test_a_missing_alert_cannot_borrow_an_exception(self):
+        names, _ = self.alert_result("second persistent alert")
+        self.result["missing_from_candidate"] = names
+        self.assert_stops("missing alert proof")
+        self.result["missing_from_candidate"] = []
+        self.allowed[-1]["checks"].append("second persistent alert / another check")
+        self.assert_stops("may not be marked")
+
     def test_no_other_entry_may_be_needed_only_sometimes(self):
         swipes = "own window, two quick swipes / the page stays fullscreen"
         for needed, check in (("sometimes", CAMERA), ("sometimes", f"{swipes} (round n)"), ("sometimes", VIDEO),
@@ -305,8 +366,8 @@ class GateTests(unittest.TestCase):
         checks = [check for entry in entries for check in entry["checks"]]
         self.assertEqual([gate.entry_problems(entry, datetime.date.min) for entry in entries], [[]] * len(entries))
         self.assertEqual(len(checks), len(set(checks)))
-        self.assertEqual([check for entry in entries if "needed" in entry for check in entry["checks"]],
-                         [gate.NEEDED_SOMETIMES])
+        self.assertEqual({check for entry in entries if "needed" in entry for check in entry["checks"]},
+                         gate.NEEDED_SOMETIMES)
         self.assertEqual([problem for entry in entries for problem in gate.sometimes_problems(entry)], [])
         self.assertEqual([problem for entry in entries for problem in gate.runner_problems(entry)], [])
 

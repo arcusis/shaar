@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cookie access check</title>
+<script src="/report.js"></script>
+<body>
+<script>
+const params = new URLSearchParams(location.search);
+if (window !== parent || params.has("seed")) {
+    if (window === parent) document.cookie = "probe=1; Secure; SameSite=None; Path=/";
+    report("cookie", {allowed: document.cookie.split("; ").includes("probe=1")});
+} else {
+    const frame = document.createElement("iframe");
+    frame.hidden = true;
+    const url = new URL(location.href);
+    url.hostname = "127.0.0.1";
+    frame.src = url;
+    document.body.append(frame);
+}
+</script>

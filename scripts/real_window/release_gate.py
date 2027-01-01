@@ -38,6 +38,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from alert_delivery import CLICK_CHECKS, DURATION, helper_rejected
 from evidence import round_n
 from install_build import download_candidate, gh, sha256
 from scenarios.loop_restart import RESTARTS, ROUNDS
@@ -52,8 +53,14 @@ SOURCE_CHECKS = ".github/workflows/source-checks.yml"
 FIELDS = ("reason", "issue", "person", "until")
 PROVEN_SITES = 3
 MISSED_ROUNDS = 2
-# macOS decides in every run whether it takes the second swipe. The mark "needed": "sometimes" is for this check only.
-NEEDED_SOMETIMES = "own window, two quick swipes / the page stays fullscreen"
+# Only these exact checks depend on whether the runner accepts a swipe or validates an ad hoc helper.
+ALERT_APPEARANCE = {"persistent alert stays after 60s": "the persistent alert appears on screen",
+                    "second persistent alert": "the banner is on screen"}
+ALERT_CHECKS = frozenset({
+    *(f"persistent alert stays after 60s / {name}" for name in (DURATION, *CLICK_CHECKS)),
+    "second persistent alert / the second alert stays on screen until clicked",
+})
+NEEDED_SOMETIMES = ALERT_CHECKS | {"own window, two quick swipes / the page stays fullscreen"}
 # What must be the same in the tested and in the released bundle. The signature and the Mac differ.
 COMPARED = ("minos", "sdk", "linker", "libs", "dt_xcode_build", "dt_sdk_build", "engine", "engine_uuid")
 
@@ -108,7 +115,41 @@ def sometimes_problems(entry: dict) -> list[str]:
     if "needed" not in entry:
         return []
     return [f"not_tested.json, {check}: may not be marked as needed {entry['needed']}"
-            for check in entry.get("checks") or [] if (check, entry["needed"]) != (NEEDED_SOMETIMES, "sometimes")]
+            for check in entry.get("checks") or [] if entry["needed"] != "sometimes" or check not in NEEDED_SOMETIMES]
+
+
+def alert_proven(candidate: dict, key: str) -> bool:
+    """Recheck the actual request evidence, even if a scenario marked the check untested."""
+    case = key.split(" / ", 1)[0]
+    if candidate.get("toolchain", {}).get("signing") != "adhoc":
+        return False
+    required = {f"{case} / {ALERT_APPEARANCE[case]}", f"{case} / the site is told that the notification is shown"}
+    passed = set(candidate.get("tested", [])) - set(candidate.get("known_failures", {}))
+    if not required <= passed or key in passed:
+        return False
+    try:
+        proof = json.loads(candidate["not_tested"].get(key, ""))
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(proof, dict) or proof.get("case") != case or proof.get("signing") != "adhoc":
+        return False
+    if type(proof.get("shown")) is not int or proof["shown"] != 1:
+        return False
+    origin, lines = proof.get("origin"), proof.get("lines")
+    if not isinstance(origin, str) or not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", origin):
+        return False
+    if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+        return False
+    try:
+        start, end = (datetime.datetime.fromisoformat(proof[field]) for field in ("start", "end"))
+        times = [datetime.datetime.fromisoformat(line[:23]) for line in lines]
+        if not times or times != sorted(times) or not start <= times[0] <= times[-1] <= end:
+            return False
+        if not 0 < (end - start).total_seconds() <= 45:
+            return False
+    except (KeyError, TypeError, ValueError):
+        return False
+    return helper_rejected(lines, origin, proof["signing"])
 
 
 def runner_problems(entry: dict) -> list[str]:
@@ -183,6 +224,8 @@ def coverage_problems(result: dict, allowed: list[dict], today: datetime.date,
                               *sometimes_problems(entry), *runner_problems(entry)]),
             *proof_problems(result["builds"]["candidate"]["proven_sites"]),
             *missed_rounds_problems(missed),
+            *(f"{key}: missing alert proof" for key in sorted(ALERT_CHECKS.intersection(left_out))
+              if key in result["missing_from_candidate"] or not alert_proven(result["builds"]["candidate"], key)),
             *(f"{key}: {why}" for key, why in left_out.items() if key not in listed and key not in missed),
             *(f"not_tested.json, {key}: no longer needed, remove it" for key in unneeded)]
 

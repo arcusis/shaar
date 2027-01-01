@@ -14,10 +14,21 @@ import Testing
 /// The click that closes the command panel also reaches the page (#4097).
 @Suite(.serialized, .keyboardTurn, .mouseUpTurn) @MainActor
 struct CommandPanelClickTests {
+  @Test func aClosedPanelWindowGivesUpTheKeyboard() async throws {
+    let fixture = try PanelClickFixture()
+    defer {
+      fixture.close()
+      #expect(!fixture.window.isKeyWindow)
+    }
+    _ = try await fixture.openPanel()
+    _ = try await fixture.searchEditor()
+    #expect(fixture.window.isKeyWindow)
+  }
+
   @Test(arguments: [NSEvent.EventType.leftMouseDown, .rightMouseDown, .otherMouseDown])
   func aClickOnThePageClosesThePanelAndReachesThePage(_ type: NSEvent.EventType) async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let monitor = try await fixture.openPanel()
     let page = fixture.pages[1]
 
@@ -29,7 +40,7 @@ struct CommandPanelClickTests {
   /// Scrolling and dragging follow the same hit test. Neither closes the panel by itself.
   @Test func thePageKeepsEveryPointAroundThePanel() async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let closed = fixture.pageHits()
     #expect(!closed.isEmpty)
 
@@ -41,7 +52,7 @@ struct CommandPanelClickTests {
 
   @Test func aClickInsideThePanelStaysThere() async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let monitor = try await fixture.openPanel()
     let panel = monitor.convert(monitor.bounds, to: nil)
 
@@ -58,7 +69,7 @@ struct CommandPanelClickTests {
 
   @Test func aClickOnTheOtherSplitPaneSelectsIt() async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let tabs = fixture.tabs
     // AppKit does not promise which of the two click monitors runs first.
     for (index, paneIsFirst) in [(0, true), (1, true), (0, false), (1, false)] {
@@ -81,7 +92,7 @@ struct CommandPanelClickTests {
 
   @Test func aClickForTheMenuSelectsTheOtherPaneAtOnce() async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let clicks: [(Int, NSEvent.EventType, NSEvent.ModifierFlags)] = [
       (1, .leftMouseDown, .control), (0, .rightMouseDown, []),
     ]
@@ -96,7 +107,7 @@ struct CommandPanelClickTests {
 
   @Test func aSheetKeepsThePanelBehindIt() async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let monitor = try await fixture.openPanel()
     fixture.store.sheet = .downloads(profileID: fixture.store.session.selectedSpace.profileID)
 
@@ -109,8 +120,8 @@ struct CommandPanelClickTests {
     let fixture = try PanelClickFixture()
     let other = try PanelClickFixture()
     defer {
-      fixture.window.close()
-      other.window.close()
+      fixture.close()
+      other.close()
     }
     let monitor = try await fixture.openPanel()
 
@@ -120,7 +131,7 @@ struct CommandPanelClickTests {
 
   @Test func theClickThatBringsTheWindowForwardKeepsThePanel() async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let monitor = try await fixture.openPanel()
     let point = fixture.edge(of: fixture.pages[0])
 
@@ -144,7 +155,7 @@ struct CommandPanelClickTests {
     async throws
   {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let monitor = try await fixture.openPanel()
     var typed = "abc"
     try await fixture.searchEditor().insertText(
@@ -166,7 +177,7 @@ struct CommandPanelClickTests {
 
   @Test func theFieldGetsTheKeyboardEvenIfItHadLostItBefore() async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let monitor = try await fixture.openPanel()
     try await fixture.searchEditor().insertText(
       "abc", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -183,7 +194,7 @@ struct CommandPanelClickTests {
 
   @Test func theEmptySpaceAroundTheAddressIsTitleBar() async throws {
     let fixture = try PanelClickFixture(isSplit: false)
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let monitor = try await fixture.openPanel()
     let address = try #require(fixture.widestTitleBarControl())
     // The address is short and centered in the space it can take.
@@ -203,7 +214,7 @@ struct CommandPanelClickTests {
 
   @Test func theTitleBarAndTheWindowButtonsKeepThePanel() async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let monitor = try await fixture.openPanel()
     let dragArea = try #require(fixture.titleBarPoints { $0 is WindowDragView }.first)
     let button = try #require(fixture.window.standardWindowButton(.closeButton))
@@ -220,7 +231,7 @@ struct CommandPanelClickTests {
 
   @Test func toolbarControlsAndTheSidebarCloseThePanel() async throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let controls = fixture.titleBarPoints { !($0 is WindowDragView) }
     for point in [try #require(controls.first), NSPoint(x: 100, y: 300)] {
       let monitor = try await fixture.openPanel()
@@ -231,7 +242,7 @@ struct CommandPanelClickTests {
 
   @Test func dockedToolsKeepTheKeyboardTheClickGaveThem() throws {
     let fixture = try PanelClickFixture()
-    defer { fixture.window.close() }
+    defer { fixture.close() }
     let page = fixture.pages[0]
     let tools = PanelClickPage()
     try #require(page.superview).addSubview(tools)
@@ -292,6 +303,12 @@ private final class PanelClickFixture {
     window.contentView = NSHostingView(
       rootView: BrowserWindow(store: store).transaction { $0.disablesAnimations = true })
     window.contentView?.layoutSubtreeIfNeeded()
+  }
+
+  func close() {
+    store.dismissCommand()
+    window.contentView = nil
+    window.close()
   }
 
   func openPanel() async throws -> CommandPanelClickMonitorView {
@@ -399,10 +416,10 @@ private final class PanelClickFixture {
 }
 
 /// Never shown; it only says that it has the keyboard.
-private final class PanelClickWindow: NSWindow {
+private final class PanelClickWindow: FieldTestWindow {
   var hasKeyboard = true
 
-  override var isKeyWindow: Bool { hasKeyboard }
+  override var claimsKeyboard: Bool { hasKeyboard }
 }
 
 private final class PanelClickPage: NSView {

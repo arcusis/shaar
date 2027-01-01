@@ -58,7 +58,7 @@ struct FocusRestorationTests {
 }
 
 @MainActor
-private final class RestoreWindow: NSWindow {
+private final class RestoreWindow: FieldTestWindow {
   let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 30))
   let anchor = WindowTextFieldFocusAnchor.AnchorView()
   let coordinator = WindowTextFieldFocusAnchor.Coordinator()
@@ -74,8 +74,6 @@ private final class RestoreWindow: NSWindow {
     contentView?.addSubview(field)
     contentView?.addSubview(anchor)
   }
-
-  override var isKeyWindow: Bool { true }
 
   func requestFocus() {
     coordinator.configure(

@@ -903,7 +903,7 @@ private final class EarlyKeysPage: NSView {
   override func keyUp(with event: NSEvent) { keys.append("up \(event.characters ?? "")") }
 }
 
-private final class EarlyKeysWindow: NSWindow {
+private final class EarlyKeysWindow: FieldTestWindow {
   var losses = 0
   var onLoss: (() throws -> Void)?
 
@@ -923,7 +923,7 @@ private final class EarlyKeysWindow: NSWindow {
 
   /// Only one window at a time: the fields of two would take the keyboard from each other for ever.
   var hasKeyboard = true
-  override var isKeyWindow: Bool { hasKeyboard }
+  override var claimsKeyboard: Bool { hasKeyboard }
   var others: () -> [NSWindow] = { [] }
   /// Takes the keyboard without coming on the screen.
   override func makeKeyAndOrderFront(_ sender: Any?) {

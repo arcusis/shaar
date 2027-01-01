@@ -4,6 +4,8 @@
 
 #include "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h"
 
+#include <os/log.h>
+
 #include <unordered_map>
 #include <unordered_set>
 
@@ -195,6 +197,11 @@ void WindowVisibility::ReadWindow() {
       SetStage(Stage::kNotShown);
     return;
   }
+  if (stage_ == Stage::kFullscreenGrace && !CanWaitForFullscreen()) {
+    fullscreen_change_ = false;
+    SetStage(Stage::kShown);
+    return;
+  }
   if (stage_ == Stage::kNotShown || stage_ == Stage::kOpening)
     SetStage(Stage::kAppearing);
   if (ReportedVisible(window_) && !fullscreen_change_)
@@ -206,12 +213,33 @@ void WindowVisibility::SetStage(Stage stage) {
   if (stage == Stage::kOpening || stage == Stage::kAppearing) {
     shown_limit_.Start(FROM_HERE, kWindowShownLimit, this,
                        &WindowVisibility::OnShownLimit);
+  } else if (stage == Stage::kFullscreenGrace) {
+    shown_limit_.Start(FROM_HERE, kFullscreenGrace, this,
+                       &WindowVisibility::OnShownLimit);
   } else {
     shown_limit_.Stop();
   }
 }
 
+bool WindowVisibility::CanWaitForFullscreen() const {
+  return fullscreen_change_ && window_.isVisible && !window_.isMiniaturized &&
+         window_.isKeyWindow && window_.isOnActiveSpace;
+}
+
 void WindowVisibility::OnShownLimit() {
+  if (stage_ == Stage::kAppearing) {
+    if (fullscreen_change_ || !ReportedVisible(window_)) {
+      os_log(OS_LOG_DEFAULT,
+             "Shaar visibility deadline window=%{public}ld changing=%{public}d "
+             "key=%{public}d active_space=%{public}d visible=%{public}d",
+             window_.windowNumber, fullscreen_change_, window_.isKeyWindow,
+             window_.isOnActiveSpace, ReportedVisible(window_));
+    }
+    if (CanWaitForFullscreen()) {
+      SetStage(Stage::kFullscreenGrace);
+      return;
+    }
+  }
   // From here on the window counts as macOS reports it.
   fullscreen_change_ = false;
   SetStage(stage_ == Stage::kOpening ? Stage::kNotShown : Stage::kShown);
@@ -267,6 +295,8 @@ NSWindow* WindowVisibility::FindCover() const {
 }
 
 void WindowVisibility::FullscreenChangeStarted() {
+  if (fullscreen_change_)
+    return;
   fullscreen_change_ = true;
   SetStage(Stage::kAppearing);
   Refresh();

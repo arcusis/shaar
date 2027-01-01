@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Find after navigation</title>
+<link rel="icon" href="data:,">
+<body>
+<p>blueberry</p>
+<script src="/report.js"></script>
+<script>
+  async function change() {
+    if (sessionStorage.getItem(pageName)) {
+      sessionStorage.removeItem(pageName);
+      await report('reloaded', {url: location.href});
+      return;
+    }
+    const response = await fetch('/change?name=' + pageName);
+    if (await response.text() !== 'go') return;
+    if (pageName === 'reload') {
+      sessionStorage.setItem(pageName, 'yes');
+      location.reload();
+      return;
+    }
+    const [method, part] = pageName.split('-');
+    const before = location.href;
+    const url = part === 'path' ? '/changed' + location.search : location.search + '&changed=1';
+    history[method](null, '', url);
+    await report('changed', {before, url: location.href});
+  }
+  change();
+</script>
+</body>
+</html>

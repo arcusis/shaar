@@ -133,12 +133,17 @@ class ScenarioTests(unittest.TestCase):
     def cases(self):
         return list(dict.fromkeys(item.case for item in self.evidence.checks))
 
+    def assert_rounds_and_completion(self):
+        completed = [item for item in self.evidence.checks if item.name == "the case runs to its end"]
+        self.assertEqual([item.case for item in completed], self.cases())
+        self.assertEqual(len(self.evidence.checks) - len(completed), 70)
+
     def test_every_order_gets_ten_rounds(self):
         self.run_scenario()
         with_delay = [call.args for call in self.desktop.other_app.call_args_list]
         expected = [("space", delay) for delay in (0, 100, 200, 300, 500) for _ in range(10)]
         self.assertEqual(with_delay, [*expected, ("space",), *[("space", 500)] * 10])
-        self.assertEqual(len(self.evidence.checks), 70)
+        self.assert_rounds_and_completion()
         self.assertEqual(self.cases(), [
             *(f"departure to an app that goes fullscreen after {delay} ms" for delay in (0, 100, 200, 300, 500)),
             "departure to an app that is already fullscreen, recorded",
@@ -154,7 +159,7 @@ class ScenarioTests(unittest.TestCase):
                 self.browser.start_clean.reset_mock()
                 self.evidence.checks.clear()
                 self.run_scenario(name)
-                self.assertEqual(len(self.evidence.checks), 70)
+                self.assert_rounds_and_completion()
                 self.assertEqual(self.browser.start_clean.call_count, 6 + 10)
 
     def test_a_video_that_stays_open_gets_a_new_profile(self):

@@ -78,6 +78,110 @@
 
   @Suite("Zerm Audio Ducking (#4632)")
   struct ZermAudioDuckingTests {
+    @MainActor
+    private final class RestoreFixture {
+      let tab = UUID()
+      let clock = ManualDuckingClock()
+      let engine = FakeAudioDuckingEngine()
+      let ducker: ZermAudioDucker
+      var level: Double? { engine.currentMultipliers[tab] }
+
+      init() {
+        ducker = ZermAudioDucker(engine: engine, clock: clock)
+        attach()
+        #expect(ducker.start(connectionID: 1))
+        engine.failMultiplierForTabs = [tab]
+      }
+
+      func attach() {
+        engine.setSnapshot(
+          DuckableTabSnapshot(
+            tabID: tab, isPrivate: false, isAudible: true, isUserMuted: false,
+            isCapturingCall: false))
+      }
+
+      func recover() {
+        engine.failMultiplierForTabs.removeAll()
+        clock.advance(by: .seconds(1))
+      }
+    }
+
+    @Test @MainActor func retriesRefusedRestoreAfterDisconnect() {
+      let f = RestoreFixture()
+      f.ducker.disconnect(connectionID: 1)
+      #expect(f.level == 0.10)
+      f.recover()
+      #expect(f.level == 1)
+      #expect(!f.clock.hasAlarm)
+    }
+
+    @Test @MainActor func stopsRetryingUntilOwnerReturns() {
+      let f = RestoreFixture()
+      f.ducker.stop(connectionID: 1)
+      for _ in 0..<10 { f.clock.advance(by: .seconds(3)) }
+      #expect(f.engine.multiplierCalls.count == 5)
+      #expect(!f.clock.hasAlarm)
+      f.recover()
+      #expect(f.level == 0.10)
+      f.ducker.noteTabOwnerAvailable(f.tab)
+      #expect(f.level == 1)
+    }
+
+    @Test @MainActor func restoresTabMissingAtStop() {
+      let f = RestoreFixture()
+      f.engine.removeSnapshot(f.tab)
+      f.ducker.stop(connectionID: 1)
+      f.recover()
+      #expect(f.engine.multiplierCalls.count == 1)
+      f.attach()
+      f.ducker.noteTabOwnerAvailable(f.tab)
+      #expect(f.level == 1)
+    }
+
+    @Test @MainActor func definiteCloseCancelsPendingRestore() {
+      let f = RestoreFixture()
+      f.ducker.stop(connectionID: 1)
+      #expect(f.clock.hasAlarm)
+      f.ducker.noteTabClosed(f.tab)
+      #expect(!f.clock.hasAlarm)
+      f.recover()
+      f.ducker.noteTabOwnerAvailable(f.tab)
+      #expect(f.engine.multiplierCalls.count == 2)
+    }
+
+    @Test @MainActor func newDictationSupersedesPendingReset() {
+      let f = RestoreFixture()
+      f.ducker.stop(connectionID: 1)
+      #expect(f.clock.hasAlarm)
+      f.engine.failMultiplierForTabs.removeAll()
+      #expect(f.ducker.start(connectionID: 2))
+      f.clock.advance(by: .seconds(1))
+      f.ducker.noteTabOwnerAvailable(f.tab)
+      #expect(f.engine.multiplierCalls.map(\.multiplier) == [0.10, 1, 0.10])
+      #expect(f.level == 0.10)
+      f.ducker.stop(connectionID: 2)
+      #expect(f.level == 1)
+    }
+
+    @Test @MainActor func userMuteDuringPendingResetPreventsReducking() {
+      let f = RestoreFixture()
+      f.ducker.noteUserChangedVolume(for: f.tab)
+      f.ducker.noteUserChangedMute(for: f.tab, muted: true)
+      f.recover()
+      #expect(f.ducker.ping(connectionID: 1))
+      #expect(f.level == 1)
+      #expect(f.ducker.duckedTabIDs.isEmpty)
+    }
+
+    @Test @MainActor func quitFlushesPendingRestoreWithoutTimer() {
+      let f = RestoreFixture()
+      f.ducker.stop(connectionID: 1)
+      f.engine.failMultiplierForTabs.removeAll()
+      f.ducker.stopAll()
+      #expect(f.level == 1)
+      #expect(!f.clock.hasAlarm)
+    }
+
     @Test @MainActor func ducksRegularAndPrivateAudibleTabsAndRestoresOnStop() {
       let engine = FakeAudioDuckingEngine()
       let regularTab = UUID()
@@ -644,20 +748,24 @@
   @MainActor
   private final class ManualDuckingClock: DuckingClock {
     private(set) var now = ContinuousClock.Instant.now
-    private var alarm: (deadline: ContinuousClock.Instant, fire: @MainActor () -> Void)?
+    private var alarms:
+      [(deadline: ContinuousClock.Instant, token: Task<Void, Never>, fire: @MainActor () -> Void)] =
+        []
+    var hasAlarm: Bool { alarms.contains { !$0.token.isCancelled } }
 
     func schedule(after delay: Duration, fire: @escaping @MainActor () -> Void) -> Task<
       Void, Never
     >? {
-      alarm = (now.advanced(by: delay), fire)
-      return nil
+      let token = Task<Void, Never> {}
+      alarms.append((now.advanced(by: delay), token, fire))
+      return token
     }
 
     func advance(by duration: Duration) {
       now = now.advanced(by: duration)
-      guard let alarm, alarm.deadline <= now else { return }
-      self.alarm = nil
-      alarm.fire()
+      let due = alarms.filter { $0.deadline <= now }
+      alarms.removeAll { $0.deadline <= now }
+      for alarm in due where !alarm.token.isCancelled { alarm.fire() }
     }
   }
 

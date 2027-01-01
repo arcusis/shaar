@@ -103,15 +103,17 @@ def extension_popup_area(browser: Browser) -> dict | None:
     )
 
 
-def extension_password_field(area: dict) -> dict | None:
-    for node in walk(area):
+def click_extension_field(case: Case) -> bool:
+    area = extension_popup_area(case.browser)
+    for node in walk(area or {}):
         if "frame" not in node:
             continue
         role = node.get("role") or ""
         label = text_of(node)
         if role in ("AXTextField", "AXSecureTextField") or "Extension Password" in label:
-            return node
-    return None
+            case.desktop.click(*center(node["frame"]))
+            return True
+    return False
 
 
 def load_unpacked_extension_via_developer_settings(case: Case, ext_folder: Path) -> None:
@@ -200,15 +202,9 @@ def extension_panel_password(case: Case) -> None:
         if not area or not close_button:
             raise BrowserError(f"{EXT_NAME} extension panel did not open")
 
-        field = wait_until(
-            lambda: extension_password_field(extension_popup_area(browser) or {}),
-            5,
-            0.2,
-        )
-        if not field:
+        if not wait_until(lambda: click_extension_field(case), 5, 0.2):
             raise BrowserError(f"#ext-pw password field not found in {EXT_NAME} extension panel")
 
-        case.desktop.click(*center(field["frame"]))
         case.check(
             "password field in extension panel enables Secure Event Input",
             secure_on(case),

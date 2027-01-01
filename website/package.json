@@ -27,7 +27,7 @@
     "overrides": {
       "esbuild": "0.28.2",
       "htmlparser2>domutils": "^4.1.0",
-      "ws": "^8.23.0"
+      "ws": "^8.23.4"
     }
   },
   "devDependencies": {

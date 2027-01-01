@@ -38,6 +38,16 @@ class ScenarioIntegrityTests(unittest.TestCase):
                             f"{name}:{node.lineno} has hardcoded case.check(..., True)",
                         )
 
+    def test_extension_field_poll_returns_only_click_success(self) -> None:
+        case = SimpleNamespace(browser=object(), desktop=mock.Mock())
+        field = {"role": "AXSecureTextField", "value": "fixture",
+                 "frame": {"x": 10, "y": 20, "width": 80, "height": 30}}
+        with mock.patch.object(psi, "extension_popup_area", side_effect=[None, field]):
+            self.assertIs(psi.click_extension_field(case), False)
+            case.desktop.click.assert_not_called()
+            self.assertIs(psi.click_extension_field(case), True)
+        case.desktop.click.assert_called_once_with(50, 35)
+
     def test_make_password_extension_creates_valid_mv3_popup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             folder = psi.make_password_extension(Path(tmp))

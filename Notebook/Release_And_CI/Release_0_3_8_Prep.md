@@ -1,4 +1,4 @@
-# Release 0.3.8 preparation (draft)
+# Release 0.3.8 build 16 preparation (draft)
 
 Draft release notes and full real-window scenario checklist for the 0.3.8 release run on both `macos-26` and `xcode-27`.
 
@@ -58,7 +58,8 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 <li>Shaar now allows the sign-in cookies that Microsoft Teams needs, only on Teams pages and not in private windows.</li>
 <li>Shaar gives the keyboard back to other apps after you leave a password field.</li>
 <li>Closing a window with hundreds of tabs is faster.</li>
-<li>Shaar now shows the first persistent website alert after you allow notifications.</li>
+<li>Website alerts that need your attention stay on screen until you click or dismiss them.</li>
+<li>Fixed a problem that could make macOS 27 ask for access to your local network when Shaar reopened your tabs after an update.</li>
 <li>Bookmark search results stay visible while you type.</li>
 <li>Shaar remembers tabs when you reopen the last regular window you closed.</li>
 <li><strong>Consistent menu icons and VoiceOver improvements.</strong> Menus use consistent icons throughout Shaar, and VoiceOver reads the Add Extensions and media menus on macOS 27.</li>
@@ -67,7 +68,6 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 <li>Shaar now uses Chromium 159.</li>
 <li><strong>Known limits</strong>
 <ul>
-<li>On macOS 27, a website alert may disappear before you click it.</li>
 <li>Office, iWork and CSV previews do not support text search or copying. Code previews use plain text.</li>
 <li><strong>Website notifications.</strong> If you allow notifications for a website and nothing happens, click the clock in the menu bar, find “Shaar” Notifications there, and choose Options &gt; Allow. Then allow the website again.</li>
 <li><strong>Import.</strong> Passwords, cookies, payment cards and extensions do not come along. You sign in to your websites again.</li>

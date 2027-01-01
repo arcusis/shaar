@@ -10,6 +10,7 @@
 #include <iterator>
 
 #include "base/scoped_environment_variable_override.h"
+#include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "components/keep_alive_registry/keep_alive_registry.h"
@@ -50,6 +51,27 @@ TEST(ShaarLifecycleProbeTest, NothingAsksAServerForFieldTrials) {
              "/test/Shaar", "/tmp/data", "en", testing)) {
       EXPECT_FALSE(argument.contains("variations")) << argument;
     }
+  }
+}
+
+// On macOS Chromium falls back to software drawing without SkiaGraphite.
+TEST(ShaarLifecycleProbeTest, MacHardwareDrawingNeedsGraphite) {
+  for (const bool testing : {false, true}) {
+    bool enabled = false;
+    for (const auto& arg : shaar::lifecycle::ChromeMainArguments(
+             "/test/Shaar", "/tmp/data", "en", testing)) {
+      auto option = base::SplitStringOnce(arg, '=');
+      if (!option)
+        continue;
+      const auto& [name, value] = *option;
+      const auto features = base::SplitStringPiece(
+          value, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
+      if (std::ranges::contains(features, "SkiaGraphite")) {
+        EXPECT_NE(name, "--disable-features");
+        enabled |= name == "--enable-features";
+      }
+    }
+    EXPECT_TRUE(enabled);
   }
 }
 

@@ -13,6 +13,16 @@ final class MediaDuckingBridgeTests: XCTestCase {
     XCTAssertFalse(base.setMediaDuckingMultiplier(0.1, tabID: "tab-1"))
   }
 
+  func testPrivateControlNeverUsesARegularHandle() {
+    let runtime = MediaCaptureRuntime()
+    for gain in [0.1, 1.0, Double.nan] {
+      XCTAssertFalse(
+        runtime.setPrivateMediaDuckingMultiplier(
+          gain, tabID: "tab-1", windowID: "window", contextID: "context"))
+    }
+    XCTAssertTrue(runtime.submissions.isEmpty)
+  }
+
   func testValidMultipliersSubmitMediaDuckingControl() throws {
     let runtime = MediaCaptureRuntime()
     for multiplier in [0.0, 0.1, 0.5, 1.0] {

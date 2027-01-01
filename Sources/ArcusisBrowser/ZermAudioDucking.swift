@@ -39,6 +39,9 @@
       self.isCapturingCall = isCapturingCall
     }
 
+    /// The private bridge checks for a playing media session inside its own scope.
+    var canAttemptDucking: Bool { hasMediaSessionPlayer || isPrivate }
+
     var isEligibleForDucking: Bool {
       isAudible && !isUserMuted && !isCapturingCall
     }
@@ -258,7 +261,7 @@
       }
       guard !currentlyDuckedTabs.contains(tabID) else { return }
       guard !userOverriddenTabs.contains(tabID), snapshot.isEligibleForDucking,
-        snapshot.hasMediaSessionPlayer
+        snapshot.canAttemptDucking
       else { return }
       if engine.setMediaDuckingMultiplier(duckGain, for: tabID) {
         recordLowered(tabID)
@@ -305,7 +308,7 @@
 
         // Pure Web Audio `AudioContext` without a media session player cannot be lowered.
         let lowered =
-          snapshot.hasMediaSessionPlayer
+          snapshot.canAttemptDucking
           && engine.setMediaDuckingMultiplier(duckGain, for: snapshot.tabID)
         if lowered {
           recordLowered(snapshot.tabID)
@@ -512,7 +515,8 @@
 
     func setMediaDuckingMultiplier(_ multiplier: Double, for tabID: UUID) -> Bool {
       guard !isClosed, liveTabs.contains(tabID) else { return false }
-      return runtime.setMediaDuckingMultiplier(multiplier, tabID: tabID.uuidString)
+      return runtime.setPrivateMediaDuckingMultiplier(
+        multiplier, tabID: tabID.uuidString, windowID: windowID, contextID: contextID)
     }
   }
 #endif

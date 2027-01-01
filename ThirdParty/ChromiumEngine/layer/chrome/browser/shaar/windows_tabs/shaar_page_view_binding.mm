@@ -132,13 +132,13 @@ bool HasTransparentVerificationPageHost(shaar_window* window,
 
 void ShowSelectedWebContents(content::WebContents* previous,
                              content::WebContents* selected) {
-  if (previous && previous != selected) {
+  if (previous && previous != selected && !previous->IsBeingDestroyed()) {
     if (PageVisibility* page = PageVisibility::Get(previous))
       page->Dismiss();
     else
       previous->UpdateWebContentsVisibility(content::Visibility::HIDDEN);
   }
-  if (!selected)
+  if (!selected || selected->IsBeingDestroyed())
     return;
   if (PageVisibility* page = PageVisibility::Get(selected)) {
     page->SettlePlace();

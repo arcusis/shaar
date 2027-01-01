@@ -1,0 +1,13 @@
+diff --git a/third_party/blink/renderer/modules/media_controls/resources/mediaInterstitials.css b/third_party/blink/renderer/modules/media_controls/resources/mediaInterstitials.css
+index 44877ec..921ff98 100644
+--- a/third_party/blink/renderer/modules/media_controls/resources/mediaInterstitials.css
++++ b/third_party/blink/renderer/modules/media_controls/resources/mediaInterstitials.css
+@@ -38,7 +38,7 @@ video::-internal-media-interstitial-background-image {
+     border-width: 0px;
+     background-color: transparent;
+     padding: 0;
+-    filter: grayscale(100%) blur(5px) opacity(40%);
++    opacity: 0.4;
+ }
+ 
+ video::-internal-media-remoting-cast-icon {

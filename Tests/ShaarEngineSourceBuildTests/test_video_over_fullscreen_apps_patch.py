@@ -15,6 +15,7 @@ MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 PATCH_REL = "ThirdParty/ChromiumEngine/patches/0200-shaar-video-over-fullscreen-apps.patch"
 PATCH_PATH = ROOT / PATCH_REL
 WINDOW = "chrome/browser/ui/views/overlay/video_overlay_window_native_widget_mac"
+CONTROLS = "chrome/browser/ui/views/overlay/video_overlay_window_views.cc"
 
 
 class VideoOverFullscreenAppsPatchTests(unittest.TestCase):
@@ -31,10 +32,17 @@ class VideoOverFullscreenAppsPatchTests(unittest.TestCase):
 
     def test_only_the_video_window_changes(self):
         files = [line[len("+++ b/"):] for line in self.patch.splitlines() if line.startswith("+++ b/")]
-        self.assertEqual(files, [f"{WINDOW}.h", f"{WINDOW}.mm"])
-        removed = [line for line in self.patch.splitlines()
+        self.assertEqual(files, [f"{WINDOW}.h", f"{WINDOW}.mm", CONTROLS])
+        native = self.patch.split(f"diff --git a/{CONTROLS}", 1)[0]
+        removed = [line for line in native.splitlines()
                    if line.startswith("-") and not line.startswith("---")]
         self.assertEqual(removed, [])
+
+    def test_shaar_hides_playback_controls_but_keeps_the_permission_title(self):
+        controls = self.patch.split(f"diff --git a/{CONTROLS}", 1)[1]
+        self.assertIn('HasSwitch("shaar-embedder")', controls)
+        self.assertIn("!shaar && !IsOverlayViewShown()", controls)
+        self.assertIn("title_is_visible = IsOverlayViewShown();", controls)
 
     def test_window_is_prepared_when_it_is_created_and_before_it_is_shown(self):
         self.assertIn("void OnWindowInitialized() override;", self.added)

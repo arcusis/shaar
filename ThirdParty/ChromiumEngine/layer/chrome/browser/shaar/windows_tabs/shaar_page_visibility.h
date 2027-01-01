@@ -31,6 +31,8 @@ extern NSNotificationName const kPageHostWindowOrderedNotification;
 class WindowVisibility {
  public:
   static constexpr base::TimeDelta kWindowShownLimit = base::Seconds(2);
+  // One last wait for a key window still moving into or out of fullscreen.
+  static constexpr base::TimeDelta kFullscreenGrace = base::Seconds(1);
   // How long another Shaar window must cover this one before that counts.
   static constexpr base::TimeDelta kCoverLimit = base::Seconds(1);
 
@@ -62,12 +64,14 @@ class WindowVisibility {
     kOpening,
     // Ordered in, and macOS has not reported it visible yet.
     kAppearing,
+    kFullscreenGrace,
     kShown,
   };
 
   static content::Visibility Decide(NSWindow* window, Stage stage);
   void ReadWindow();
   void SetStage(Stage stage);
+  bool CanWaitForFullscreen() const;
   void OnShownLimit();
   // This window was moved, resized, ordered or faded. That ends every cover it
   // is part of.

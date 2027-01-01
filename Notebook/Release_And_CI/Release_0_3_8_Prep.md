@@ -39,6 +39,7 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 <li><strong>Open Office documents and local files in tabs.</strong> View Word (<code>.docx</code>) and other local documents directly in Shaar tabs, or open the Library file viewer pane beside a page.</li>
 <li><strong>Cleaner document previews.</strong> Word (<code>.docx</code>) previews keep their scrollbar at the window edge, local file tabs can be shared directly, and previews of downloaded files stay offline.</li>
 <li><strong>One Share panel for websites and Shaar.</strong> Click the Share button beside extensions, or use a website’s own Share button, to open Shaar’s Share panel with the requesting site clearly named.</li>
+<li>Text you type right after Command-T or Command-F arrives even on a busy Mac.</li>
 <li><strong>Floating Find bar.</strong> Press Command-F to search a page in a floating glass capsule.</li>
 </ul>
 </li>

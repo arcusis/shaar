@@ -79,6 +79,21 @@ def shown_engine(case: Case, page: str) -> str | None:
     return engines.pop() if len(engines) == 1 else None
 
 
+def visible_part(page: dict, window: dict, edge: float = 10) -> dict:
+    """The frame of a page has the length of the whole document."""
+    left, top = max(page["x"], window["x"]) + edge, max(page["y"], window["y"]) + edge
+    right = min(page["x"] + page["width"], window["x"] + window["width"]) - edge
+    bottom = min(page["y"] + page["height"], window["y"] + window["height"]) - edge
+    return {"x": left, "y": top, "width": right - left, "height": bottom - top}
+
+
+def visible_sample(frame: dict, screen: dict) -> dict | None:
+    sample = visible_part(frame, screen, edge=0)
+    if sample["width"] > 0 and sample["height"] > 0:
+        return sample
+    return None
+
+
 def grid(frame: dict, columns: int, rows: int) -> list[tuple[float, float]]:
     return [(frame["x"] + (column + 0.5) * frame["width"] / columns, frame["y"] + (row + 0.5) * frame["height"] / rows)
             for row in range(rows) for column in range(columns)]
@@ -120,10 +135,15 @@ def has_text(pixels: list[list[int]]) -> bool:
 
 def shows_sentence(case: Case, name: str, pid: int) -> bool:
     """Whether the picture has the letters of engine.html. Its background can be there without them."""
-    text = wait_until(lambda: case.desktop.find(pid, role="AXStaticText", value=SENTENCE), 10)
+    def sentence():
+        return case.desktop.find(pid, role="AXStaticText", value=SENTENCE)
+
+    wait_until(sentence, 10)
     time.sleep(1)
+    text = sentence()
     image = case.look(name, pid)
-    return bool(text) and has_text(case.desktop.pixels(image, grid(text["frame"], *GRID)))
+    sample = text and visible_sample(text["frame"], case.desktop.screen())
+    return bool(sample) and has_text(case.desktop.pixels(image, grid(sample, *GRID)))
 
 
 def check_text(case: Case, check: str, shown: bool, engine: str, detail: object = "") -> None:

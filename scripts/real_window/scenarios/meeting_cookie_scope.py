@@ -7,6 +7,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import time
 
 from browser import Browser
@@ -37,6 +38,17 @@ def rules(data: dict) -> dict:
     return data.get("profile", {}).get("content_settings", {}).get("exceptions", {}).get("cookies", {})
 
 
+def sign_in_frame(key: str) -> bool:
+    # Chromium stores a primary frame pattern and a secondary top-level pattern.
+    primary = key.partition(",")[0]
+    pattern = r"(?:(?:https?|\*)://)?(?:\[\*\.\])?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(?:[0-9]+|\*))?"
+    match = re.fullmatch(pattern, primary, re.IGNORECASE)
+    if not match:
+        return False
+    host = match[1].lower()
+    return host == "microsoftonline.com" or host.endswith(".microsoftonline.com")
+
+
 def installed(browser: Browser, evidence: Evidence) -> Path | None:
     for path in browser.data_directories()[0].rglob("Preferences"):
         if not path.is_file() or path.is_symlink():
@@ -46,7 +58,7 @@ def installed(browser: Browser, evidence: Evidence) -> Path | None:
         except (ValueError, UnicodeError):
             continue
         pairs = [key for key, value in cookies.items()
-                 if "microsoftonline.com" in key and value.get("setting") == 1]
+                 if sign_in_frame(key) and value.get("setting") == 1]
         if not pairs:
             continue
         tops = {key.split(",")[-1].removesuffix(":443") for key in pairs}

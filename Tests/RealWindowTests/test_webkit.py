@@ -35,6 +35,21 @@ import steps
 class PageEngineTests(unittest.TestCase):
     """Which engine a page counts for."""
 
+    @mock.patch.object(page_engine.time, "sleep")
+    def test_sentence_samples_settled_visible_text(self, sleep):
+        case = mock.Mock()
+        case.desktop.screen.return_value = dict(x=0, y=0, width=1024, height=768)
+        stale = {"frame": dict(x=20, y=987, width=90, height=60)}
+        settled = {"frame": dict(x=20, y=740, width=90, height=60)}
+        case.desktop.find.side_effect = lambda *args, **kwargs: settled if sleep.called else stale
+        case.desktop.pixels.return_value = [[0, 0, 0], [255, 255, 255]]
+        self.assertTrue(page_engine.shows_sentence(case, "plain", 42))
+        sample = dict(x=20, y=740, width=90, height=28)
+        case.desktop.pixels.assert_called_once_with(case.look.return_value, page_engine.grid(sample, *page_engine.GRID))
+        case.desktop.find.side_effect = [stale, stale]
+        self.assertFalse(page_engine.shows_sentence(case, "outside", 42))
+        case.desktop.pixels.assert_called_once()
+
     def test_click_checks_the_exact_split_button_including_webkit_and_pane_labels(self):
         case = mock.Mock()
         case.browser.elements.return_value = [

@@ -16,7 +16,7 @@ import time
 from browser import Browser
 from desktop import wait_until, walk
 from evidence import Evidence
-from page_engine import grid, notice
+from page_engine import grid, notice, visible_part
 from scenarios.session import close_settings, open_settings, press_in_settings
 from steps import Case, run_cases, with_new_profile
 
@@ -38,14 +38,6 @@ def is_drawn(case: Case, image: Path, page: dict) -> bool:
         return False
     points = grid(visible_part(page["frame"], window["frame"]), 96, 72)
     return len(set(map(tuple, case.desktop.pixels(image, points)))) > 3
-
-
-def visible_part(page: dict, window: dict, edge: float = 10) -> dict:
-    """The frame of a page has the length of the whole document."""
-    left, top = max(page["x"], window["x"]) + edge, max(page["y"], window["y"]) + edge
-    right = min(page["x"] + page["width"], window["x"] + window["width"]) - edge
-    bottom = min(page["y"] + page["height"], window["y"] + window["height"]) - edge
-    return {"x": left, "y": top, "width": right - left, "height": bottom - top}
 
 
 def check_notice(case: Case, check: str, address: str, expected: bool, shortcut: str) -> None:

@@ -19,8 +19,8 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
 from page_engine import (GRID, SITE, WEBKIT, can_go_back, check_engine, check_text, go_back, grid, has_text, notice,
-                         open_player, takes_player_sites, with_player_site)
-from scenarios.webkit_public_sites import loaded_page, visible_part
+                         open_player, takes_player_sites, visible_part, visible_sample, with_player_site)
+from scenarios.webkit_public_sites import loaded_page
 from steps import Case, run_cases
 
 
@@ -85,13 +85,6 @@ def check_local(page: str) -> Page:
 
 
 # Public pages
-
-def visible_sample(frame: dict, screen: dict) -> dict | None:
-    sample = visible_part(frame, screen, edge=0)
-    if sample["width"] > 0 and sample["height"] > 0:
-        return sample
-    return None
-
 
 def public_text(case: Case) -> dict | None:
     """The first text of the page that is inside the window. What it says does not matter: it can change any day."""

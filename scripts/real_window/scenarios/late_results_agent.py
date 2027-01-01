@@ -40,7 +40,7 @@ def cycle(tool: AgentTool, case: Case, events: list) -> None:
             proof["focus"] = case.desktop.call("keyboard-field", case.browser.pid)
             proof["afterCapture"] = tool.ask("tab", "list")
             case.save("selected-worker.json", proof)
-            raise BrowserError("The worker tab opened in front")
+            events.append(("selected", events[-1][2], events[-1][2]))
         ask("goto", "goto", "--tab", tab, origin + "/late-agent.html")
         button = snapshot_ref(tool, tab, "Start")
         ask("click", "click", "--tab", tab, "--ref", button)
@@ -59,24 +59,26 @@ def work(tool: AgentTool, case: Case, events: list, stop: Event) -> None:
         cycle(tool, case, events)
 
 
-def rounds(case: Case, worker) -> list:
+def rounds(case: Case, tool: AgentTool, events: list) -> list:
     results = []
     page = "start"
     for number in range(1, 7):
         speed = ("fast", "normal", "bursts")[(number - 1) % 3]
-        for key in ("l", "t"):
-            if worker.done():
-                worker.result()
-            previous = page
-            page, result = one_round(case, speed, key, number, page)
-            results.append(result)
-            if key == "t" and page != previous:
-                result["closeStart"] = time.time()
-                case.desktop.key("w", "cmd")
-                result["closeEnd"] = time.time()
-                case.save(result["label"] + ".json", result)
-                time.sleep(0.3)
-                page = previous
+        stop = Event()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            worker = pool.submit(work, tool, case, events, stop)
+            try:
+                page, current = one_round(case, speed, "l", number, page)
+                results.append(current)
+                new_page, new_tab = one_round(case, speed, "t", number, page)
+                results.append(new_tab)
+            finally:
+                stop.set()
+        worker.result()
+        # Wait until the agent has closed its tab. Otherwise Cmd-W can select its neighbour.
+        if new_page != page:
+            case.desktop.key("w", "cmd")
+            time.sleep(0.3)
     return results
 
 
@@ -89,18 +91,15 @@ def run(browser: Browser, evidence: Evidence) -> None:
     tool = AgentTool(browser, "background typing check")
     events = []
     cycle(tool, case, events)
-    stop = Event()
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        worker = pool.submit(work, tool, case, events, stop)
-        try:
-            results = rounds(case, worker)
-        finally:
-            stop.set()
-    case.save("agent.json", events)
-    worker.result()
+    try:
+        results = rounds(case, tool, events)
+    finally:
+        case.save("agent.json", events)
     quit_app(case)
     rows = history(case)
     for result in results:
         result["agent"] = [name for name, start, end in events if result["start"] <= end <= result["end"]]
+        case.check(result["label"] + " worker stays behind during typing",
+                   "selected" not in result["agent"], result["agent"])
         report(case, rows, result)
     case.save("rounds.json", results)

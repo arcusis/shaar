@@ -3297,7 +3297,8 @@ static void ProbeCancelNativeHold(ARCShaarRuntime *runtime, NSString *tabID,
   if (!ProbeCaptureAllowed()) return nil;
   NSDictionary *tab = ARCPrivateShaarState(self)[@"tabs"][tabID];
   if (!tab) return nil;
-  return @{@"stage": tab[@"navigationStage"] ?: @"none",
+  return @{@"playingUnmuted": tab[@"playingUnmuted"] ?: NSNull.null,
+           @"stage": tab[@"navigationStage"] ?: @"none",
            @"generation": tab[@"requestGeneration"] ?: @0,
            @"requestedURL": tab[@"requestedURL"] ?: @"none",
            @"observedURL": tab[@"url"] ?: @"none",

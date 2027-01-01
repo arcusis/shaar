@@ -34,6 +34,7 @@ final class PrivateWindowProbe {
   private var productSmokeDiagnostics: [String: Any] = [:]
   private var productLifecycleBlocker: String?
   private var stage = "preflight"
+  private var duckingStage = "not-started"
   private var lastDocumentAudit: [String: Any] = [:]
   private var privateEvaluationShape = "unavailable"
   private var normalSelectionBefore: [AnyHashable: Any] = [:]
@@ -1024,10 +1025,11 @@ final class PrivateWindowProbe {
           paint.fillStyle = 'hsl(' + (++hue % 360) + ' 60% 50%)';
           paint.fillRect(0, 0, canvas.width, canvas.height);
         }, 50);
-        video.play().catch(() => {});
+        video.play().catch(() => { video.dataset.rejected = "yes"; });
         return true;
       })()
       """
+    duckingStage = "setup"
     guard await privateMediaCheck(tab, start) else { return false }
     let unchanged = """
       (() => {
@@ -1041,17 +1043,39 @@ final class PrivateWindowProbe {
         runtime.setPrivateMediaDuckingMultiplier(
           0.10, tabID: tab, windowID: window, contextID: context)
       {
+        duckingStage = "reset-rejected"
         let ducked = await privateMediaCheck(tab, unchanged)
         guard
           runtime.setPrivateMediaDuckingMultiplier(
-            1, tabID: tab, windowID: window, contextID: context), ducked
+            1, tabID: tab, windowID: window, contextID: context)
         else { return false }
+        duckingStage = "changed-while-lowered"
+        guard ducked else { return false }
         try await Task.sleep(for: .milliseconds(350))
-        return await privateMediaCheck(tab, unchanged)
+        duckingStage = "changed-after-reset"
+        guard await privateMediaCheck(tab, unchanged) else { return false }
+        duckingStage = "passed"
+        return true
       }
       try await Task.sleep(for: .milliseconds(100))
     }
+    duckingStage = await privateDuckingBlocker(tab)
     return false
+  }
+
+  private func privateDuckingBlocker(_ tab: String) async -> String {
+    let video = "document.getElementById('private-ducking')"
+    guard await privateMediaCheck(tab, "!!" + video) else { return "missing-video" }
+    if await privateMediaCheck(tab, video + ".dataset.rejected === 'yes'") {
+      return "play-rejected"
+    }
+    if await privateMediaCheck(tab, video + ".paused") { return "paused" }
+    if await privateMediaCheck(tab, video + ".readyState < 2") { return "no-decoded-frame" }
+    if await privateMediaCheck(tab, video + ".muted") { return "page-muted" }
+    if await privateMediaCheck(tab, video + ".volume !== 1") { return "page-volume" }
+    let audit = runtime.privateNavigationProbeAudit(forTabID: tab)
+    guard let playing = audit?["playingUnmuted"] as? Bool else { return "no-state-event" }
+    return playing ? "lowering-rejected" : "state-not-playing-unmuted"
   }
 
   private func privateMediaCheck(_ tab: String, _ script: String) async -> Bool {
@@ -1337,6 +1361,7 @@ final class PrivateWindowProbe {
       "checks": sanitized,
       "expectedFailures": expectedPrivateFailures,
       "lastStage": stage,
+      "duckingStage": duckingStage,
       "pendingCallbackExercise":
         "Two same-source contexts queued before pinned native factory callback; each waiter retires its context reentrantly.",
       "lastDocumentAudit": lastDocumentAudit.merging(

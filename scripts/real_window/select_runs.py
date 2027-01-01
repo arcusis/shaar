@@ -110,6 +110,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("webkit_change", ("webkit_failed_pages", "webkit_engine_change")),
     ("webkit_change_more", ("webkit_engine_change_more",)),
     ("webkit_pages", ("webkit_pages",)),
+    ("blob_front", ("blob_front",)),
+    ("blob_away", ("blob_away",)),
     ("webkit_page_media", ("webkit_page_media",)),
     ("webkit_video", ("webkit_protected_video", "webkit_public_sites", "webkit_public_music")),
     ("panel_click_rounds", ("panel_click_rounds",)),
@@ -149,6 +151,7 @@ NEEDS_ENGINE: dict[str, int] = {}
 # These repeat something many times, take pictures, or need public servers that others run, the files of a draft
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {
+    "blob_front", "blob_away",
     "drag_rounds",
     "extensions_settings_pictures",
     "early_keys_rounds",

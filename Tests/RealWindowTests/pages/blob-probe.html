@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Source</title>
+<body>
+<a id="link" style="display:block;padding:50px;font:30px system-ui">Open blob</a>
+<script src="/report.js"></script>
+<script>
+document.title = 'Page ' + pageName;
+const link = document.getElementById('link');
+function destination(page, endpoint) {
+  function tell(event) {
+    const data = {title: document.title, protocol: location.protocol, hidden: document.hidden};
+    navigator.sendBeacon(endpoint, JSON.stringify({page, event, data, at: Date.now() / 1000}));
+  }
+  document.addEventListener('visibilitychange', () => tell('blob-visibility'));
+  addEventListener('load', () => tell('blob-load'));
+}
+const endpoint = location.origin + '/report';
+const html = '<!doctype html><title>Result ' + pageName + '</title><h1>Result ' + pageName +
+  '</h1><script>(' + destination.toString() + ')(' + JSON.stringify(pageName) + ',' +
+  JSON.stringify(endpoint) + ')<\/script>';
+link.href = URL.createObjectURL(new Blob([html], {type:'text/html'}));
+link.addEventListener('click', event => {
+  const request = new XMLHttpRequest();
+  request.open('POST', '/clicked/' + pageName, false);
+  request.send(JSON.stringify({page:pageName, event:'pressed', at:Date.now()/1000,
+    data:{trusted:event.isTrusted, command:event.metaKey, hidden:document.hidden, engine:report.engine}}));
+  navigator.sendBeacon(endpoint, JSON.stringify({page:pageName, event:'released',
+    at:Date.now()/1000, data:{hidden:document.hidden, status:request.status}}));
+});
+</script>
+</body>
+</html>

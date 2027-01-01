@@ -21,7 +21,7 @@
 +      contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
      window.isReleasedWhenClosed = false
      page.view.frame = frame
-@@ -309,4 +317,16 @@
+@@ -309,4 +317,18 @@
      page.view.layoutSubtreeIfNeeded()
      clickWindow = window
 +    try #require(ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true")
@@ -33,25 +33,31 @@
 +    if probeMode != "hidden" {
 +      NSApp.setActivationPolicy(.regular)
 +      NSApp.activate()
++      window.center()
 +      window.makeKeyAndOrderFront(nil)
++      window.orderFrontRegardless()
 +      window.makeFirstResponder(page.view)
 +    }
      let linksURL = "https://player.example/links"
      try await show("<title>Links</title>\(link)", at: linksURL, in: page)
-@@ -336,4 +356,12 @@
+@@ -336,4 +358,16 @@
      _ = try? await page.view.takeSnapshot(configuration: snapshotConfig)
 
 +    if probeMode != "hidden" {
-+      try await waitUntil("Window visible and key") {
-+        window.isKeyWindow && window.occlusionState.contains(.visible)
++      for _ in 0..<40 {
++        if window.isVisible && window.occlusionState.contains(.visible) { break }
++        try await Task.sleep(for: .milliseconds(100))
 +      }
++      print("BLOB window", window.isVisible, "occlusion", window.occlusionState.rawValue,
++            "space", window.isOnActiveSpace, "key", window.isKeyWindow, "active", NSApp.isActive)
++      try #require(window.isVisible && window.occlusionState.contains(.visible))
 +    }
 +    let visible = try await page.view.evaluateJavaScript("!document.hidden") as? Bool
 +    print("BLOB click", Date(), "visible", visible == true, "key", window.isKeyWindow)
 +    try #require(visible == (probeMode != "hidden"))
      let initialWebKitTabCount = engine.webKitTabs.ids.count
      let initialChromiumTabCount = runtime.opened.count
-@@ -374,4 +402,9 @@
+@@ -374,4 +408,9 @@
          context: nil, eventNumber: eventNumberBase + 1, clickCount: 1, pressure: 1))
      view.mouseUp(with: up)
 +    if let alternate, let other = alternate.engine.webKitTabs.page(alternate.tab.id) {

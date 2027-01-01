@@ -4,7 +4,9 @@
 
 """Disposable hosted Macs only. No scripting or wake-ups of the WebKit view."""
 
+from datetime import datetime
 import json
+import re
 import os
 import subprocess
 import sys
@@ -55,11 +57,44 @@ def visible(case, page):
     return case.site.state(page, timeout=1) or {}
 
 
+def trace(case, page, pid, start, click, end):
+    """Preserve WebKit diagnostics for this app only. Strip URLs before writing."""
+    predicate = (f'processID == {pid} AND subsystem BEGINSWITH "com.apple.WebKit" AND '
+                 '(category == "Loading" OR category == "ProcessSuspension")')
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(start))
+    result = subprocess.run(["/usr/bin/log", "show", "--start", stamp, "--style", "compact",
+                             "--info", "--debug", "--predicate", predicate],
+                            capture_output=True, text=True, errors="replace", timeout=45)
+    lines = re.sub(r'(?:blob:|https?://|file:)[^\s]+', '<url>', result.stdout + result.stderr)
+    case.path(page + "-webkit.txt").write_text(lines)
+    source = None
+    suspended = []
+    decisions = []
+    for line in lines.splitlines():
+        clock = re.match(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)', line)
+        process = re.search(r'\bPID=(\d+)', line)
+        if not clock or not process:
+            continue
+        at = datetime.strptime(clock[1], "%Y-%m-%d %H:%M:%S.%f").timestamp()
+        proxy = re.search(r'pageProxyID=(\d+)', line)
+        if start <= at < click and proxy and "didCommitLoadForFrame" in line:
+            source = (proxy[1], process[1])
+        if not source or at < click or at > end or process[1] != source[1]:
+            continue
+        if "didChangeThrottleState(Suspended)" in line:
+            suspended.append(at)
+        if proxy and proxy[1] == source[0] and "receivedNavigationActionPolicyDecision" in line:
+            decisions.append(at)
+    return {"source": source, "suspended": suspended, "decisions": decisions, "logStatus": result.returncode}
+
+
 def attempt(case, armed, away, command, delayed):
-    page = ("away" if away else "front") + ("-cmd" if command else "-plain") + ("-8" if delayed else "-0")
+    hold = delayed == "server"
+    page = ("away" if away else "front") + ("-cmd" if command else "-plain") + ("-http" if hold else "-8" if delayed else "-0")
     other = "other-" + page
     if away:
         open_ordinary(case, other)
+    start = time.time()
     open_player(case, page, "blob-probe.html")
     if shown_engine(case, page) != WEBKIT:
         raise BrowserError("The source is not visible in WebKit")
@@ -77,7 +112,10 @@ def attempt(case, armed, away, command, delayed):
             info["switch"] = time.time()
             case.desktop.key("[", "cmd+shift")
             info["awayBeforeResponse"] = wait_until(lambda: visible(case, other).get("hidden") is False, 3)
-        if delayed:
+        if hold:
+            info["held"] = time.time()
+            time.sleep(10)
+        elif delayed:
             child = subprocess.Popen([sys.executable, "-c", PAUSE, str(pid)], stdout=subprocess.PIPE, text=True)
             children.append(child)
             first = child.stdout.readline().split()
@@ -87,7 +125,7 @@ def attempt(case, armed, away, command, delayed):
     armed["/clicked/" + page] = handle
     case.desktop.click_with(*position, "cmd" if command else "")
     pressed = case.site.wait(page, "pressed", timeout=4)
-    if not pressed or not wait_until(lambda: "response" in info, 7):
+    if not pressed or not wait_until(lambda: "response" in info, 18):
         case.not_tested(page, {"click": pressed, "timing": info})
         return False
     if children:
@@ -96,7 +134,8 @@ def attempt(case, armed, away, command, delayed):
         info["duration"] = info["resumed"] - info["stopped"]
         child.wait()
     if away:
-        time.sleep(max(0, info["response"] + 15 - time.time()))
+        back = info["switch"] + 20 if hold else info["response"] + 15
+        time.sleep(max(0, back - time.time()))
         info["otherVisible"] = visible(case, other).get("hidden") is False
         info["return"] = time.time()
         case.desktop.key("]", "cmd+shift")
@@ -109,6 +148,8 @@ def attempt(case, armed, away, command, delayed):
     events = [e for e in case.site.events(page) if e["event"] in
               ("pressed", "released", "visibilitychange", "pagehide", "blob-load", "blob-visibility")]
     info["events"] = events
+    if away:
+        info["trace"] = trace(case, page, pid, start, pressed["at"], info["return"])
     case.save(page + ".json", info)
     title = "Result " + page
     labels = [r.get("label", "") for r in rows(case.browser)]
@@ -122,7 +163,9 @@ def attempt(case, armed, away, command, delayed):
     detail.update(labels=labels, hidden=hidden, source=source, loaded=loaded and loaded["data"])
     detail["released"] = released and released["at"]
     valid = source == {"trusted": True, "command": command, "hidden": False, "engine": WEBKIT}
-    if delayed:
+    if hold:
+        valid = valid and info["response"] - info["held"] >= 9.9
+    elif delayed:
         valid = valid and "T" in info["state"] and info["duration"] >= 7.9
         if loaded:
             valid = valid and info["clickToLoad"] >= 7.9
@@ -135,7 +178,14 @@ def attempt(case, armed, away, command, delayed):
         return False
     shown = loaded and loaded["data"]["protocol"] == "blob:" and loaded["data"]["title"] == title
     visible_result = any(e["event"] in ("blob-load", "blob-visibility") and not e["data"]["hidden"] for e in events)
-    return case.check(page, shown and visible_result and any(title in label for label in labels) and len(labels) == len(before), detail)
+    arrived = shown and visible_result and any(title in label for label in labels) and len(labels) == len(before)
+    if away and arrived:
+        record = info["trace"]
+        limit = min(record["decisions"], default=info["return"])
+        if not any(at < limit for at in record["suspended"]):
+            case.not_tested(page, {"reason": "suspension before policy decision not reached", **detail})
+            return False
+    return case.check(page, arrived, detail)
 
 
 def run_matrix(browser, evidence, away):
@@ -145,7 +195,7 @@ def run_matrix(browser, evidence, away):
     def probe(case):
         armed = {}
         install(case, armed)
-        for delayed in (False, True):
+        for delayed in ((False, True, "server") if away else (False, True)):
             for command in (False, True):
                 if not attempt(case, armed, away, command, delayed) and not away:
                     return

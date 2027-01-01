@@ -46,6 +46,7 @@ class Evidence:
 
     directory: Path
     checks: list[Check] = field(default_factory=list)
+    baseline_version: str | None = None
 
     def check(self, case: str, name: str, passed: bool, detail: object = "") -> bool:
         self.record(case, name, PASS if passed else FAIL, detail)

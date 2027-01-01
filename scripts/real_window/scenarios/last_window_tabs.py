@@ -57,11 +57,20 @@ def has_all_pages(shown: list[str], pages: tuple[str, ...]) -> bool:
     return all(any(f"Page {page}" in title for title in shown) for page in pages)
 
 
+def select_for_setup(steps: Steps, name: str) -> None:
+    """Check the same precondition whether or not the previous case left this Space selected."""
+    label = f"{name} is selected for setup"
+    current = header(steps.browser)
+    if current.startswith(name):
+        steps.check(label, True, current)
+    else:
+        switch_space(steps, name, check_name=label)
+
+
 def ensure_work_tabs(steps: Steps) -> None:
     """Ensures Work is selected with work-a and work-b open so each case runs independently even after a prior failure."""
     browser = steps.browser
-    if not header(browser).startswith(WORK_SPACE):
-        switch_space(steps, WORK_SPACE)
+    select_for_setup(steps, WORK_SPACE)
     shown = tabs(browser)
     for name in ("work-a", "work-b"):
         if not any(f"Page {name}" in title for title in shown):
@@ -246,8 +255,7 @@ def private_window_never_returns(steps: Steps) -> None:
 def restart_and_crash_recovery(steps: Steps) -> None:
     """Clean restart keeps tabs; unexpected tab loss shows recovery notice with tab count and timestamp."""
     browser = steps.browser
-    if not header(browser).startswith(SECOND_SPACE):
-        switch_space(steps, SECOND_SPACE)
+    select_for_setup(steps, SECOND_SPACE)
     if not has_all_pages(tabs(browser), ("office-a", "office-b")):
         open_named_tabs(browser, "office-a", "office-b")
     # Clean restart with open window (update/app relaunch path).

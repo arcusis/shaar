@@ -70,7 +70,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("long_sidebar", ("long_sidebar",)),
     ("spaces_overview", ("spaces_overview",)),
     ("panels", ("command_panel_clicks",)),
-    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen", "share_panel", "floating_find_mouse", "localhost_error_pill")),
+    ("panel_input", ("panel_typing", "panel_return", "site_controls_low_screen", "share_panel", "floating_find_mouse", "find_history_state", "localhost_error_pill")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard", "early_keys")),
     ("secure_input_isolation", ("secure_input_isolation",)),
     ("native_file_tabs", ("native_file_tabs",)),
@@ -124,6 +124,14 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("signed_update", ("signed_update",)),
     ("public_update", ("public_update",)),
     ("website_pictures", ("website_pictures",)),
+    ("devtools_network_rules", ("devtools_network_rules",)),
+    ("devtools_sources_folders", ("devtools_sources_folders",)),
+    ("engine84_features", ("engine84_features",)),
+    ("hebrew_menus", ("hebrew_menus",)),
+    ("notifications_60s_proof", ("notifications_60s_proof",)),
+    ("agent_reopen_and_popup", ("agent_reopen_and_popup",)),
+    ("floating_video_controls", ("floating_video_controls",)),
+    ("meeting_cookie_scope", ("meeting_cookie_scope",)),
 )
 
 # About how many minutes the slower build of a shard takes, from full runs in December 2026. GitHub runs 50 macOS

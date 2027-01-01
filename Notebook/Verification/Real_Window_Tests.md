@@ -26,7 +26,7 @@ Other engine and application checks use a hidden verification bundle and may sim
 - `long_sidebar`: drag operations in high-tab-count sidebars
 - `spaces_overview`: slow drags after restoring saved sessions
 - `panels`: `command_panel_clicks`
-- `panel_input`: `panel_typing`, `panel_return`, `site_controls_low_screen`
+- `panel_input`: `panel_typing`, `panel_return`, `site_controls_low_screen`, `share_panel`, `floating_find_mouse`, `find_history_state`, `localhost_error_pill`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`, `early_keys`
 - `temporary_pages`: isolated wait for other tabs to sleep
 - `setup`: `setup_clicks`, `install_notice`, `start_inherited`, `ai_agents`
@@ -206,7 +206,7 @@ A check of the candidate that was not tested, or that is missing, stops the rele
 
 A round of `loop_restart` that misses the new start of the clip says nothing about Shaar: up to two of 20 rounds in a case are allowed without an entry, and `check` names them. One exception for entries: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site.
 
-In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release. The other exception is `"needed": "sometimes"` for "the page stays fullscreen" of "two quick swipes": macOS decides in every run whether it takes the second swipe, and a repeat cannot tell a lost swipe from an app that put the page back in its window. The gate refuses this mark for every other check.
+In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release. The other exception is `"needed": "sometimes"` for "the page stays fullscreen" of "two quick swipes": macOS decides in every run whether it takes the second swipe, and a repeat cannot tell a lost swipe from an app that put the page back in its window. Only five other checks may use this mark when macOS verifiably rejects the ad hoc helper (#4627), and the signed run must pass all five — second alert persistence, 60-second persistence, click delivery, tab activation and keyboard focus.
 
 To see the result without building: `bash scripts/release.sh --real-window-run <run id> --check-only`, in a checkout of the release commit.
 

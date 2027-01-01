@@ -86,12 +86,22 @@ def check_local(page: str) -> Page:
 
 # Public pages
 
+def visible_sample(frame: dict, screen: dict) -> dict | None:
+    sample = visible_part(frame, screen, edge=0)
+    if sample["width"] > 0 and sample["height"] > 0:
+        return sample
+    return None
+
+
 def public_text(case: Case) -> dict | None:
     """The first text of the page that is inside the window. What it says does not matter: it can change any day."""
     page, window = loaded_page(case), case.browser.window()
     if not page or not window:
         return None
-    seen = visible_part(page["frame"], window["frame"])
+    viewport = visible_sample(window["frame"], case.desktop.screen())
+    if not viewport:
+        return None
+    seen = visible_part(page["frame"], viewport)
     return next((node for node in walk(page) if node.get("role") == "AXStaticText"
                  and (node.get("value") or "").strip() and is_inside(node["frame"], seen)), None)
 
@@ -106,7 +116,8 @@ def check_public(site: str) -> Page:
         wait_until(lambda: public_text(case), 30, 0.5)
         time.sleep(1)
         text, image, address = public_text(case), case.look("public-page"), case.browser.shown_address()
-        drawn = bool(text) and has_text(case.desktop.pixels(image, grid(text["frame"], *GRID)))
+        sample = text and visible_sample(text["frame"], case.desktop.screen())
+        drawn = bool(sample) and has_text(case.desktop.pixels(image, grid(sample, *GRID)))
         detail = {"text": text and text["frame"], "address": address}
         if text and site in address:
             check_text(case, check, drawn, WEBKIT, detail)

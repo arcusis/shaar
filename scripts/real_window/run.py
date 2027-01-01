@@ -127,6 +127,8 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
         except Exception:
             traceback.print_exc()
         report_stop(name, evidence, error)
+    else:
+        evidence.check(name, "the scenario runs to its end", True)
     finally:
         modifiers_stuck = False
         try:
@@ -239,6 +241,8 @@ def main() -> int:
         "number": browser.info["CFBundleVersion"],
         "toolchain": toolchain.inspect_bundle(options.app),
     }
+    if options.build == "baseline":
+        evidence.baseline_version = build["version"]
     if install_meta := load_install_meta(options.output):
         build["install"] = install_meta
     known, intermittent = expected_failures(

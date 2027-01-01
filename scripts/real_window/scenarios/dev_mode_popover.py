@@ -106,25 +106,27 @@ def accept_install_consent(case: Case) -> None:
         time.sleep(1.5)
 
 
-def check_balanced_margins(case: Case, node: dict) -> None:
+def check_balanced_margins(case: Case, node: dict) -> bool:
     area = body(node)
     rows = [item["frame"] for item in walk(node)
             if item.get("role") == "AXButton" and "frame" in item and item["frame"]["width"] >= 200]
-    if not rows:
-        raise BrowserError("Dev Mode popover has no full-width action row")
+    if not case.check("Dev Mode has a full-width action row", rows):
+        return False
     row = max(rows, key=lambda frame: frame["width"])
     left = row["x"] - area["x"]
     right = (area["x"] + area["width"]) - (row["x"] + row["width"])
     case.check("popover left and right margins match within 1pt",
                abs(left - right) <= 1,
                {"left": left, "right": right, "row": row, "body": area})
+    return True
 
 
 def normal_and_active_simulation(case: Case) -> None:
     open_page(case, PATH, PAGE, "l")
     node = open_dev_popover(case)
     case.look("popover-normal")
-    check_balanced_margins(case, node)
+    if not check_balanced_margins(case, node):
+        return
     toggle, _ = entry(node, "Disable cache", "AXCheckBox")
     case.desktop.click(*center(toggle))
     time.sleep(0.8)
@@ -177,11 +179,13 @@ def settings_unpacked_reload(case: Case) -> None:
                             and "0.4.2" in window_texts(case, "Settings"), 12)
         case.look("settings-unpacked-v042")
         case.check("unpacked extension v0.4.2 is shown", loaded)
-        case.check("Reload, Open, and Remove buttons are shown",
+        controls = case.check("Reload, Open, and Remove buttons are shown",
                    bool(settings_node(case, f"settings.extensions.unpacked.reload.{ext_id}"))
                    and bool(settings_node(case, f"settings.extensions.unpacked.open.{ext_id}"))
                    and bool(settings_node(case, f"settings.extensions.unpacked.remove.{ext_id}")))
 
+        if not controls:
+            return
         write_manifest("0.5.0")
         click_settings(case, f"settings.extensions.unpacked.reload.{ext_id}")
         accept_install_consent(case)

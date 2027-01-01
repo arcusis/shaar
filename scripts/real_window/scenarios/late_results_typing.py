@@ -18,7 +18,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from browser import Browser, BrowserError
-from desktop import walk
+from desktop import wait_until, walk
 from evidence import Evidence
 from scenarios.long_history import CHROMIUM_EPOCH
 from scenarios.panel_typing import SEARCH, FIND
@@ -31,8 +31,8 @@ FIELDS = {"l": SEARCH, "t": SEARCH, "f": FIND, "rename": "Space name"}
 BACKGROUND = "background"
 
 
-def address(origin: str, page: str) -> str:
-    return f"{origin}/late.html?name={page}&v=sample"
+def address(origin: str, page: str, rate: int = 45) -> str:
+    return f"{origin}/late.html?name={page}&v={rate}"
 
 
 def chunks(text: str, speed: str) -> list[str]:
@@ -57,7 +57,7 @@ def history(case: Case) -> list[tuple[float, str, str]]:
                WHERE urls.url LIKE ?"""
     for path in case.browser.data_directories()[0].glob("Chromium/*/History"):
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-            for stamp, url in db.execute(query, (case.site.origin + "/late.html?name=%&tick=%",)):
+            for stamp, url in db.execute(query, (case.site.origin + "/late.html?name=%tick=%",)):
                 page = parse_qs(urlsplit(url).query)["name"][0]
                 rows.append((stamp / 1_000_000 - CHROMIUM_EPOCH, page, url))
     return rows
@@ -91,7 +91,7 @@ def watch_titles(case: Case, done: Event) -> list:
 def keyboard(case: Case, when: str) -> dict:
     case.desktop.assert_no_modifiers(when)
     pid = case.desktop.session()["frontmostPID"]
-    state = {"front": pid, "path": case.browser.keyboard_path()}
+    state = {"front": pid, "field": case.desktop.call("keyboard-field", case.browser.pid)}
     case.check(f"browser in front {when}", pid == case.browser.pid, state)
     return state
 
@@ -102,13 +102,22 @@ def open_field(case: Case, key: str) -> None:
         press(case.browser, "Rename Space…", "AXMenuItem")
     else:
         case.desktop.key(key, "cmd")
-    case.browser.control(FIELDS[key])
+    if not wait_until(lambda: field_node(case, FIELDS[key]), 4):
+        raise BrowserError(f"No focused field for {key}")
     if key in ("f", "rename"):
         case.desktop.key("a", "cmd")
 
 
+def field_node(case: Case, field: str) -> dict:
+    node = case.desktop.call("keyboard-field", case.browser.pid)
+    if field in (node.get("identifier"), node.get("label"), node.get("title")):
+        return node
+    tree = case.desktop.parts(case.browser.pid, field)
+    return next((n for n in walk(tree) if n.get("focused") and n.get("role") == "AXTextField"), {})
+
+
 def read_text(case: Case, field: str) -> str:
-    return (case.browser.element(field) or {}).get("value", "")
+    return field_node(case, field).get("value", "")
 
 
 def type_text(case: Case, field: str, text: str, speed: str) -> dict:
@@ -135,20 +144,20 @@ def type_text(case: Case, field: str, text: str, speed: str) -> dict:
             "samples": titles.result()}
 
 
-def one_round(case: Case, speed: str, key: str, number: int, page: str) -> tuple[str, dict]:
+def one_round(case: Case, speed: str, key: str, number: int, page: str, rate: int = 45) -> tuple[str, dict]:
     label = f"{speed} {key} {number}"
     before = keyboard(case, "before " + label)
     open_field(case, key)
     focused = keyboard(case, "in " + label)
     target = f"target{key}{number:02}"
-    text = address(case.site.origin, target)
+    text = address(case.site.origin, target, rate)
     if key == "rename":
         text = "Letters keep their place"
     result = type_text(case, FIELDS[key], text, speed)
-    result.update(label=label, key=key, page=page, before=before, focused=focused)
+    result.update(rate=rate, label=label, key=key, page=page, before=before, focused=focused)
     if not result["correct"]:
         case.check(label + " exact text before leaving the field", False, result["readings"])
-        case.look("mismatch-" + label)
+        case.shoot("mismatch-" + label)
     if key in ("t", "l") and result["correct"]:
         started = time.monotonic()
         case.desktop.key("return")
@@ -182,24 +191,32 @@ def report(case: Case, rows: list, result: dict) -> None:
 
 def measure(browser: Browser, evidence: Evidence, speed: str, first: int) -> None:
     case = Case(browser, evidence, f"late results {speed} {first}")
-    browser.open("/late.html?name=" + BACKGROUND, BACKGROUND, "l")
+    rate = 45 if first == 1 else 250
+    browser.open(f"/late.html?name={BACKGROUND}&v={rate}", BACKGROUND, "l")
     page = "start"
-    browser.open("/late.html?name=" + page, page)
+    browser.open(f"/late.html?name={page}&v={rate}", page)
     results = []
     for number in range(first, first + 10):
-        page, command = one_round(case, speed, "l", number, page)
+        page, command = one_round(case, speed, "l", number, page, rate)
         results.append(command)
         original = page
-        page, new_tab = one_round(case, speed, "t", number, page)
+        page, new_tab = one_round(case, speed, "t", number, page, rate)
         results.append(new_tab)
-        page, find = one_round(case, speed, "f", number, page)
-        results.append(find)
         if page != original:
             case.desktop.key("w", "cmd")
             page = original
             time.sleep(0.3)
+    for number in range(first, first + 10):
+        page = f"targettfind{number}"
+        try:
+            browser.open(f"/late.html?name={page}&v={rate}", page, "l")
+            page, find = one_round(case, speed, "f", number, page, rate)
+            results.append(find)
+        except BrowserError as error:
+            case.check(f"Find opens in round {number}", False, str(error))
+            case.desktop.key("escape")
     try:
-        _, rename = one_round(case, speed, "rename", first, page)
+        _, rename = one_round(case, speed, "rename", first, page, rate)
         results.append(rename)
     except BrowserError as error:
         case.stopped(error)

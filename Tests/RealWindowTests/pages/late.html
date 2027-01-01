@@ -8,12 +8,14 @@
 <script src="/report.js"></script>
 <script>
   report('destination', {url: location.href});
+  // Find closes when the query changes. The Find tab exercises same-document history instead.
+  const separator = pageName.startsWith('targettfind') ? '#tick=' : '&tick=';
   let sequence = 0;
   setInterval(() => {
     const title = 'Typing ' + pageName + ' ' + ++sequence;
-    history.pushState(null, '', '?name=' + pageName + '&tick=' + sequence);
+    history.pushState(null, '', '?name=' + pageName + separator + sequence);
     document.title = title;
-  }, 45);
+  }, new URLSearchParams(location.search).get('v') === '250' ? 250 : 45);
 </script>
 </body>
 </html>

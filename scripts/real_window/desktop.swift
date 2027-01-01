@@ -763,9 +763,10 @@ func keyCounts() -> (down: UInt32, up: UInt32) {
 }
 
 /// Tells how many letters macOS counted, and how long after the last one was sent.
-func type(_ text: String, interval: Double = 24) throws -> [String: Any] {
+func type(_ text: String, interval: Double? = nil) throws -> [String: Any] {
   let before = keyCounts()
   let start = Date().timeIntervalSince1970
+  var deadline = ProcessInfo.processInfo.systemUptime
   for character in text {
     let units = Array(String(character).utf16)
     for down in [true, false] {
@@ -773,7 +774,13 @@ func type(_ text: String, interval: Double = 24) throws -> [String: Any] {
       event?.flags = []
       event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
       try post(event)
-      usleep(useconds_t(interval * 500))
+      if let interval {
+        deadline += interval / 2000
+        let left = deadline - ProcessInfo.processInfo.systemUptime
+        if left > 0 { usleep(useconds_t(left * 1_000_000)) }
+      } else {
+        usleep(12_000)
+      }
     }
   }
   // Events that macOS has not taken yet can get lost when this tool ends, so it waits for them.
@@ -1558,6 +1565,11 @@ func run(_ arguments: [String]) throws {
   case ("activate", 2):
     let application = NSRunningApplication(processIdentifier: try process(arguments[1]))
     try printJSON(["activated": application?.activate() ?? false])
+  case ("keyboard-field", 2):
+    let application = AXUIElementCreateApplication(try process(arguments[1]))
+    AXUIElementSetMessagingTimeout(application, 1)
+    let field = attribute(application, kAXFocusedUIElementAttribute)
+    try printJSON(field.map { describe($0 as! AXUIElement) } ?? [:])
   case ("keyboard-window", 2):
     let application = AXUIElementCreateApplication(try process(arguments[1]))
     AXUIElementSetMessagingTimeout(application, 5)

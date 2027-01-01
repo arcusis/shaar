@@ -467,6 +467,16 @@ class SelectionTests(unittest.TestCase):
                         (engine, runner_name, release),
                     )
 
+    def test_refused_alert_variants_only_apply_to_baseline(self):
+        builds = json.loads(Path(__file__).with_name("builds.json").read_text())
+        prefix = "refused site sending alerts does not open System Settings / second refused alert "
+        for ending in ("asks macOS no more", "does not tell the site it was shown"):
+            key = prefix + ending
+            self.assertEqual(builds["baseline"]["intermittent_failures"].get(key), "#4622")
+            self.assertNotIn(key, builds["baseline"]["known_failures"])
+            for field in ("known_failures", "intermittent_failures"):
+                self.assertNotIn(key, builds["candidate"][field])
+
     def test_builds_json_has_no_tbd_placeholders(self):
         raw = verify_shards.BUILDS.read_text(encoding="utf-8")
         self.assertNotIn("#TBD", raw)

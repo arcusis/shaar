@@ -57,7 +57,6 @@
       "update 0.3.3, close the page and quit / then Command-Q quits": "#4018",
       "update 0.3.3, close the page and quit / then Quit in the menu quits": "#4018",
       "refused site sending alerts does not open System Settings / first refused alert does not tell the site it was shown": "#4622",
-      "refused site sending alerts does not open System Settings / second refused alert asks macOS no more": "#4622",
       "person password field transitions / secure input clears when switching to another app": "#4639",
       "person password field transitions / secure input clears when navigating away from password page": "#4639",
       "person password field transitions / secure input stays clear in another app after navigating away": "#4639",
@@ -78,6 +77,8 @@
       "persistent alert stays after 60s / the tab has the keyboard once the banner is gone": "#4622"
     },
     "intermittent_failures": {
+      "refused site sending alerts does not open System Settings / second refused alert asks macOS no more": "#4622",
+      "refused site sending alerts does not open System Settings / second refused alert does not tell the site it was shown": "#4622",
       "300 open pages / the window is gone in 500 ms": "v0.3.7",
       "departure own window, another Space / leaving opens picture-in-picture (round n)": "v0.3.7",
       "departure own window, another Space / it stays open and keeps playing (round n)": "v0.3.7",

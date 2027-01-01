@@ -428,6 +428,15 @@ class FloatingVideoTests(unittest.TestCase):
                 departures.Departure(app, ev, "x", departures.VIDEO, False).check_drawn("round 1", Path("away.png"))
             self.assertEqual(ev.checks[0].status, evidence.PASS)
 
+    def test_controls_must_appear_and_leave_the_video_uncovered(self):
+        orange, shade = [228, 106, 14], [79, 37, 5]
+        for inside, outside, expected in (
+            (shade, orange, True), (orange, orange, False), (shade, shade, False),
+            ([0, 0, 0], orange, False), (shade, [0, 195, 208], False),
+        ):
+            with self.subTest(inside=inside, outside=outside):
+                self.assertEqual(departures.controls_faded([inside] * 3, [outside] * 3), expected)
+
     def test_the_video_counts_with_and_without_the_shade(self):
         for pixel in ([214, 91, 15], [213, 91, 15], [149, 63, 11], [139, 59, 10]):
             self.assertEqual(self.status(pixel, ["", "Picture in Picture"]), evidence.PASS, pixel)

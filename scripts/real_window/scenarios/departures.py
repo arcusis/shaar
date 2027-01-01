@@ -20,12 +20,13 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import FAIL, Check, Evidence
-from scenarios.fullscreen import FullscreenCase, Player, is_shaded_clip
+from scenarios.fullscreen import FullscreenCase, Player, is_clip, is_shaded_clip
 from space_order import off_screen, order, read_log
 from steps import Case, run_cases, with_new_profile
 
 
 ROUNDS = 10
+OUTSIDE_VIDEO = (300, 400)
 OPEN_SPACE_ROUNDS = 3
 HOLD_SECONDS = 3
 FOLLOW_UP_SECONDS = 10
@@ -37,6 +38,12 @@ STAYS_OPEN = "it stays open and keeps playing"
 VIDEO = Player("departure")
 # Sample between the top buttons and the playback gradient, above the moving square.
 CLIP_COLUMNS, CLIP_ROWS = (0.25, 0.5, 0.75), (0.28, 0.34)
+
+
+def controls_faded(inside: list[list[int]], outside: list[list[int]]) -> bool:
+    """At 68% height the playback gradient leaves about one third of the clip's brightness."""
+    shaded = sum(is_clip([3 * value for value in pixel]) for pixel in inside)
+    return shaded >= 2 and sum(map(is_clip, outside)) >= 2
 
 
 def click_window(browser: Browser) -> None:
@@ -283,6 +290,16 @@ class Departure:
     def opened(self, since: float) -> bool:
         return bool(self.browser.site.wait(self.player.page, "enterpictureinpicture", since=since, timeout=6))
 
+    def check_controls(self, frame: dict) -> None:
+        self.browser.desktop.move(*center(frame))
+        time.sleep(0.5)
+        inside = self.clip_row(self.view.shoot("pointer-inside"), frame, 0.68)
+        self.browser.desktop.move(*OUTSIDE_VIDEO)
+        time.sleep(0.5)
+        outside = self.clip_row(self.view.shoot("pointer-outside"), frame, 0.68)
+        self.view.check("the playback bar appears on hover and hides when the pointer leaves",
+                        controls_faded(inside, outside), {"inside": inside, "outside": outside})
+
     def check_away(self, label: str, since: float, leaving: str = "leaving") -> None:
         """Opens, stays open, keeps playing and is really drawn."""
         self.view.check(f"{leaving} opens picture-in-picture ({label})", self.opened(since), self.events(since))
@@ -321,7 +338,14 @@ class Departure:
             raise BrowserError("The page did not stay fullscreen")
         started = time.monotonic()
         with leave(self.browser) as come_back:
+            # The click that activates the other app lands under the new floating window.
+            if leave is another_app:
+                self.browser.desktop.move(*OUTSIDE_VIDEO)
             self.check_away(label, started)
+            if number == 1 and leave is another_app and self.view.evidence.baseline_version != "0.3.7":
+                frame = next(iter(self.floating()), None)
+                if frame:
+                    self.check_controls(frame)
             self.record(label, started)
             self.check_above_dock(label)
             away = self.browser.keyboard_window()

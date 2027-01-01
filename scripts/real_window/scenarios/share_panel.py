@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from browser import Browser, BrowserError
-from desktop import wait_until
+from desktop import wait_until, walk
 from evidence import Evidence
 from site_controls import body, entry, inside, panel, shown_panel
 from steps import Case, run_cases, use_language, wait_for_control, with_new_profile
@@ -36,6 +36,9 @@ def verify_panel_open(case: Case, picture: str) -> None:
     node = open_share_panel(case)
     case.look(picture)
     screen = case.desktop.visible_area()
+    rows = [item for item in walk(node) if item.get("identifier") == COPY_LINK]
+    if not case.check("the Share panel has a Copy Link row", rows):
+        return
     seen = body(node)
     case.check("the whole Share panel is on screen", inside(seen, screen), {"screen": screen, "panel": seen})
     copy_frame, _ = entry(node, COPY_LINK)

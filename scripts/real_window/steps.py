@@ -127,6 +127,8 @@ def run_cases(browser: Browser, evidence: Evidence, cases: dict[str, Callable[[C
             case.look("stopped")
             case.stopped(error)
             case.recover()
+        else:
+            case.check("the case runs to its end", True)
         finally:
             try:
                 browser.desktop.assert_no_modifiers(f"at the end of {name}")

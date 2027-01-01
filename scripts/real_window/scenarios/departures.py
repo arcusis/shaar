@@ -35,7 +35,8 @@ DRAWN = "the floating video is drawn on the screen"
 ABOVE_DOCK = "the whole video is above the Dock"
 STAYS_OPEN = "it stays open and keeps playing"
 VIDEO = Player("departure")
-CLIP_COLUMNS, CLIP_ROWS = (0.25, 0.5, 0.75), (0.68, 0.95)  # Below the moving square of the test clip.
+# Sample between the top buttons and the playback gradient, above the moving square.
+CLIP_COLUMNS, CLIP_ROWS = (0.25, 0.5, 0.75), (0.28, 0.34)
 
 
 def click_window(browser: Browser) -> None:
@@ -185,6 +186,8 @@ class Departure:
     def __init__(self, browser: Browser, evidence: Evidence, name: str, player: Player, fullscreen: bool):
         self.browser, self.player, self.fullscreen = browser, player, fullscreen
         self.view = self.view_type(browser, evidence, player, f"departure {name}")
+        # The 0.3.7 player has no bottom bar. Its top shade covers the new sample points.
+        self.clip_rows = (0.68, 0.95) if evidence.baseline_version == "0.3.7" else CLIP_ROWS
 
     def floating(self) -> list[dict]:
         return [item["frame"] for item in self.browser.floating_windows()]
@@ -196,7 +199,7 @@ class Departure:
         transparent controls, which have the same frame as the video but no title.
         """
         windows = self.browser.floating_windows()
-        rows = [self.clip_row(image, windows[0]["frame"], height) for height in CLIP_ROWS] if windows else []
+        rows = [self.clip_row(image, windows[0]["frame"], height) for height in self.clip_rows] if windows else []
         # The Dock can cover the lower row, and one of its labels a single point.
         drawn = any(sum(map(is_shaded_clip, row)) >= 2 for row in rows)
         self.view.check(f"{DRAWN} ({label})", drawn,
@@ -227,7 +230,7 @@ class Departure:
                         cx, cy = frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2
                         center_pixels = self.browser.desktop.pixels(tmp_full, [(cx, cy)])
                         center_rgb = center_pixels[0] if center_pixels else None
-                        rows = [self.clip_row(tmp_full, frame, height) for height in CLIP_ROWS]
+                        rows = [self.clip_row(tmp_full, frame, height) for height in self.clip_rows]
                         saved_png: str | None = None
                         if crop_window(frame, crop_path):
                             saved_png = crop_path.name

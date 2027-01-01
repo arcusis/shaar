@@ -346,6 +346,7 @@ class FailedPageTests(unittest.TestCase):
         above, below = text("Above", -300), text("Below", 900)
         empty, seen = text(" ", 200), text("Whatever it says", 300)
         case = mock.Mock()
+        case.desktop.screen.return_value = {"x": 0, "y": 0, "width": 1024, "height": 768}
         case.browser.window.return_value = {"frame": {"x": 0, "y": 31, "width": 1024, "height": 677}}
         area = {"role": "AXWebArea", "label": "Title", "frame": {"x": 208, "y": -400, "width": 791, "height": 1500}}
         tab = {"role": "AXButton", "label": "Title"}

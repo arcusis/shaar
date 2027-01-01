@@ -10,6 +10,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Runs the same Local State merge as browser startup on a disposable directory.
+FOUNDATION_EXPORT BOOL ARCProbePrepareLaunchLocalState(NSURL *directory);
+
 @interface ARCShaarRuntime (FrameworkDevToolsVerification)
 /// Returns native component registration state only in SHAAR_ENGINE_TESTING mode.
 - (void)probeFrameworkDevToolsForProfileID:(NSString *)profileID

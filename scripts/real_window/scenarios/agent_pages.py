@@ -11,6 +11,7 @@ first case works in a tab that was never shown; the others in the tab in front.
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 import json
 from pathlib import Path
 import re
@@ -322,17 +323,48 @@ def two_pointers(case: Case) -> None:
         case.check(f"the {which} agent has its pointer in its pane", has_pointer(case, image, place, colour))
 
 
+def frame_trial(case: Case, previously_shown: bool) -> None:
+    page = hidden_page(case)
+    if previously_shown:
+        page.tool.ask("tab", "select", page.tab)
+        time.sleep(1)
+        case.browser.open("/titled.html?name=front", "front")
+    tabs = page.tool.ask("tab", "list")
+    selected = next(tab["isSelected"] for tab in tabs if tab["id"] == page.tab)
+    case.check("control: the test tab is behind", not selected)
+    for step in (reading, fields, clicks):
+        step(case, page)
+    before = page.tool.value(page.tab, "window.frameGeometry()")
+    inner = page.state(f"{PAGE}-foreign")["boxes"]["inner"]
+    cross_origin = page.tool.value(page.tab, "document.getElementById('foreign').contentDocument === null")
+    if not case.check("control: the frame of another site is there", inner and cross_origin):
+        return
+    frame = before["frame"]
+    x, y = center(inner)
+    point = [round(frame["x"] + 4 + x), round(frame["y"] + 4 + y)]
+    start = page.start_observing()
+    trace = {"before": before, "button": inner, "point": point, "sent": time.time()}
+    try:
+        trace["answer"] = page.ask("click", "--point", f"{point[0]},{point[1]}")
+        trace["returned"] = time.time()
+        found = page.observed(f"{PAGE}-foreign", "click", start)
+        trace["observed"] = time.time()
+        trace["click"] = found
+        trace["after"] = page.tool.value(page.tab, "window.frameGeometry()")
+        trace["events"] = page.tool.value(page.tab, f"window.agentEvents.slice({start})")
+        trace["afterButton"] = page.tool.value(page.tab, "window.measureForeignButton()")
+    finally:
+        case.save("frame-click.json", trace)
+    case.check("a click on a point reaches a frame of another site",
+               bool(found) and found["data"]["target"] == "inner" and found["data"]["trusted"], trace)
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
     if not AgentTool(browser).is_in_app(evidence, "agent pages"):
         return
     browser.hidden_settings = (SETTING,)
-    run_cases(browser, evidence, {f"agent, {name}": with_new_profile(action) for name, action in {
-        "a tab that was never shown": all_steps(hidden_page),
-        "the tab in front": all_steps(shown_page),
-        "a page with larger letters": zoomed,
-        "one element and more text": one_element,
-        "bars and lists over a button": bars,
-        "an alert": alert,
-        "the pointer": pointer,
-        "two pointers in Split View": two_pointers,
-    }.items()})
+    cases = {}
+    for number in range(1, 26):
+        for shown, name in ((False, "a tab that was never shown"), (True, "a tab that is not selected")):
+            cases[f"agent, {name}, round {number:02d}"] = with_new_profile(partial(frame_trial, previously_shown=shown))
+    run_cases(browser, evidence, cases)

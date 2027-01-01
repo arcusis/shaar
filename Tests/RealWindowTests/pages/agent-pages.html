@@ -42,6 +42,24 @@
     // The agent's isolated document must work even when subresource loads and
     // POSTs to the fixture server are unavailable. Observe the actual DOM events here.
     window.agentEvents = [];
+    window.frameGeometry = () => ({
+      buttonMeasuredAt: window.foreignAt, frame: foreign.getBoundingClientRect().toJSON(), scale: devicePixelRatio, scrollX, scrollY,
+      innerWidth, innerHeight, time: performance.timeOrigin + performance.now()
+    });
+    window.measureForeignButton = () => new Promise(resolve => {
+      function finish(value) {
+        removeEventListener('message', answer);
+        clearTimeout(timer);
+        resolve(value);
+      }
+      function answer(event) {
+        if (event.source === foreign.contentWindow && event.origin === 'null' && event.data.sample)
+          finish(event.data.sample);
+      }
+      const timer = setTimeout(() => finish(null), 1000);
+      addEventListener('message', answer);
+      foreign.contentWindow.postMessage('measure', '*');
+    });
     for (const type of ['mousedown', 'click', 'dblclick']) {
       addEventListener(type, e => record(type, {target: e.target.id, trusted: e.isTrusted}), true);
     }
@@ -49,16 +67,31 @@
     addEventListener('message', event => {
       const frame = event.source === same.contentWindow && event.origin === location.origin ? 'same'
         : event.source === foreign.contentWindow && event.origin === 'null' ? 'foreign' : null;
-      if (!frame) return;
-      if (event.data.box) window[frame + 'Box'] = event.data.box;
+      if (!frame || event.data.sample) return;
+      if (event.data.box) { window[frame + 'Box'] = event.data.box; window[frame + 'At'] = event.data.at; }
       else record('click', event.data, frame);
     });
     same.srcdoc = foreign.srcdoc = `<!DOCTYPE html><button id="inner">Inner button</button>
       <script>
-        const measure = () => parent.postMessage({box: inner.getBoundingClientRect().toJSON()}, '*');
+        const measure = () => parent.postMessage({box: inner.getBoundingClientRect().toJSON(), at: performance.timeOrigin + performance.now()}, '*');
         measure();
         addEventListener('resize', measure);
-        addEventListener('click', e => parent.postMessage({target: e.target.id, trusted: e.isTrusted}, '*'));
+        const geometry = () => ({
+          button: inner.getBoundingClientRect().toJSON(), scale: devicePixelRatio,
+          scrollX, scrollY, time: performance.timeOrigin + performance.now()
+        });
+        const details = e => ({
+          ...geometry(), target: e.target.id, tag: e.target.tagName, trusted: e.isTrusted,
+          clientX: e.clientX, clientY: e.clientY, eventTime: performance.timeOrigin + e.timeStamp
+        });
+        const sequence = [];
+        for (const type of ['mousedown', 'mouseup']) {
+          addEventListener(type, e => sequence.push({type, ...details(e)}));
+        }
+        addEventListener('click', e => parent.postMessage({...details(e), sequence}, '*'));
+        addEventListener('message', e => {
+          if (e.source === parent && e.data === 'measure') parent.postMessage({sample: {...geometry(), sequence}}, '*');
+        });
       <\/script>`;
   } else {
     same.src = `/agent-frame.html?name=${pageName}-same`;

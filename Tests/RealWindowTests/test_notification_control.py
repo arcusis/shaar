@@ -98,6 +98,7 @@ class FirstPersistentAlertTests(unittest.TestCase):
         self.assertNotIn(8, sleep_calls)
         case.desktop.click.assert_called_once_with(1160.0, 80.0)
         case.check.assert_any_call("first persistent alert outcome", True, notifications.OUTCOME_HELPER_FALLBACK)
+        case.check.assert_any_call("fresh install requested helper permission", False, notifications.OUTCOME_HELPER_FALLBACK)
         case.check.assert_any_call("the site is told that the notification is shown", True, {"shown": 1, "errors": []})
         fakes["chromium_log"].assert_called_once_with(case, "first-alert")
 

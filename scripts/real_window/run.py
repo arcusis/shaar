@@ -184,6 +184,11 @@ def run_all(names: list[str], browser: Browser, evidence: Evidence, crashes: Cra
     for name in names:
         try:
             with crashes.scenario(name), contextlib.ExitStack() as resources:
+                if name == "alert_update":
+                    from scenarios.update import replaced_app
+                    from scenarios.upgrade_retention import install_old_version
+                    resources.enter_context(replaced_app(browser))
+                    install_old_version(browser, Path(resources.enter_context(tempfile.TemporaryDirectory())))
                 if name == "permissions":
                     # A login keychain prompt for Chromium Safe Storage can take Command-T on a later launch.
                     folder = resources.enter_context(tempfile.TemporaryDirectory())

@@ -284,6 +284,11 @@ def main() -> None:
     chosen = ",".join(selected)
     full_run = not selected or set(selected) >= complete
     runner = runner_for(options.runner)
+    if selected in (["notifications_60s_proof"], ["notifications_60s_proof", "alert_update"]):
+        count = 6 if runner == "macos-26" else 4
+        shards = [{"name": f"fresh-{n}", "scenarios": "notifications_60s_proof"} for n in range(1, count + 1)]
+        if "alert_update" in selected:
+            shards.insert(0, {"name": "alert-update", "scenarios": "alert_update"})
     records = json.loads(BUILDS.read_text())
     builds = [options.build] if options.build not in ("", "both") else list(records)
     candidate = (candidate_run(os.environ["GITHUB_REPOSITORY"], records["candidate"], options.candidate_run)

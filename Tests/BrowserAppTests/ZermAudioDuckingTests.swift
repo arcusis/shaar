@@ -642,9 +642,8 @@
       regularStore.media.update(
         regularTab.id,
         state: MediaSessionState(playbackState: .playing, muted: false, silent: false))
-      privateStore.media.update(
-        privateTab.id,
-        state: MediaSessionState(playbackState: .playing, muted: false, silent: false))
+      // Private tabs report audibility without publishing a regular media session.
+      privateSession.sleepingTabs.noteSignal(privateTab.id, audible: true, capturing: false)
 
       let adapter = NativeBrowserHostAudioDuckingEngine(
         regularEngines: { [browserEngine] },
@@ -661,8 +660,9 @@
 
       // Verify ZermAudioDucker lowers both tabs to exact 0.10 and restores both to exact 1.0.
       runtime.duckingCalls.removeAll()
-      let ducker = ZermAudioDucker(engine: adapter)
-      #expect(ducker.start(connectionID: 1))
+      let clock = ManualDuckingClock()
+      let ducker = ZermAudioDucker(engine: adapter, clock: clock)
+      try #require(ducker.start(connectionID: 1))
       let startMultipliers = Dictionary(
         uniqueKeysWithValues: runtime.duckingCalls.map { ($0.tabID, $0.multiplier) })
       #expect(
@@ -680,6 +680,18 @@
           regularTab.id.uuidString: 1.0,
           privateTab.id.uuidString: 1.0,
         ])
+
+      #expect(runtime.privateGains == [1, 0.10, 1])
+      runtime.privatePlayerAvailable = false
+      #expect(!ducker.start(connectionID: 2))
+      runtime.privatePlayerAvailable = true
+      #expect(ducker.start(connectionID: 3))
+      runtime.failTabIDs = [privateTab.id.uuidString]
+      ducker.stop(connectionID: 3)
+      runtime.failTabIDs.removeAll()
+      runtime.privatePlayerAvailable = false
+      clock.advance(by: .seconds(1))
+      #expect(runtime.privateGains.suffix(3) == [0.10, 1, 1])
     }
 
     @Test @MainActor func nativeHostEngineRollsBackOnBridgeFailureAndRejectsAudioContext()
@@ -808,6 +820,19 @@
     }
 
     override func refreshDownloads(forProfileID profileID: String) {}
+
+    nonisolated(unsafe) var privateGains: [Double] = []
+    nonisolated(unsafe) var privatePlayerAvailable = true
+
+    override func setPrivateMediaDuckingMultiplier(
+      _ multiplier: Double, tabID: String, windowID: String, contextID: String
+    ) -> Bool {
+      guard windowID == "priv-win", contextID == "priv-ctx" else { return false }
+      guard multiplier == 1 || privatePlayerAvailable else { return false }
+      privateGains.append(multiplier)
+      duckingCalls.append(Call(tabID: tabID, multiplier: multiplier))
+      return !failTabIDs.contains(tabID)
+    }
 
     override func setMediaDuckingMultiplier(_ multiplier: Double, tabID: String) -> Bool {
       duckingCalls.append(Call(tabID: tabID, multiplier: multiplier))

@@ -35,7 +35,7 @@ extension BrowserStore {
     } else {
       dismissPageFind()
       pageFind = PageFindState(
-        profileID: session.selectedSpace.profileID, tabID: tab.id, pageURL: tab.url)
+        profileID: session.selectedSpace.profileID, tabID: tab.id)
     }
     earlyKeys.start(for: .findField)
   }
@@ -104,6 +104,10 @@ extension BrowserStore {
     receiveFindResult(
       tabID: tabID, requestID: requestID, count: found ? 1 : 0, active: 0, final: true,
       activeMatchRect: found ? activeMatchRect : nil)
+  }
+
+  func dismissPageFind(for tabID: UUID) {
+    if pageFind?.tabID == tabID { dismissPageFind() }
   }
 
   func dismissPageFind() {

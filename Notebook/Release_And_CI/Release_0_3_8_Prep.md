@@ -22,7 +22,7 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 <li><strong>Works with the next version of Zerm</strong>
 <ul>
 <li><strong>Read Aloud with Zerm.</strong> Right-click selected text on a page, including inside embedded frames, and choose <strong>Read Aloud with Zerm</strong>.</li>
-<li>While you dictate, Shaar lowers the sound of your tabs and brings it back afterwards. If a private window plays sound, Zerm mutes the Mac as before.</li>
+<li>While you dictate, Shaar lowers the sound of your tabs, in private windows too, and brings it back afterwards.</li>
 <li><strong>Direct local link with Zerm.</strong> Connect Zerm directly to Shaar on your Mac.</li>
 </ul>
 </li>
@@ -50,6 +50,7 @@ Draft release notes and full real-window scenario checklist for the 0.3.8 releas
 </li>
 <li><strong>Windows, Settings and Hebrew menus</strong>
 <ul>
+<li>A page stays active while its window goes full screen.</li>
 <li>Text you type right after Command-T or Command-F arrives even on a busy Mac.</li>
 <li><strong>Floating Find bar.</strong> Press Command-F to search a page. Find stays open and keeps your text when the page changes its address without loading a new document.</li>
 <li><strong>Arrow-key navigation in Settings on macOS 27.</strong> Move through the Settings sidebar with the Up and Down arrow keys. Settings also keeps focus after installing an extension, keeps scrollbars clear of profile buttons, and renders selected profile text clearly.</li>

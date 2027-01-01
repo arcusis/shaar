@@ -604,6 +604,9 @@ FOUNDATION_EXPORT BOOL ARCPrivateProtectionsAreActive(NSDictionary *status, BOOL
 /// Ducks tab audio via MediaSession multiplier in [0, 1]. Values < 1.0 duck immediately;
 /// 1.0 soft-ramps back to normal and stops ducking. Leaves page volume and mute UI unchanged.
 - (BOOL)setMediaDuckingMultiplier:(double)multiplier tabID:(NSString *)tabID;
+- (BOOL)setPrivateMediaDuckingMultiplier:(double)multiplier tabID:(NSString *)tabID
+                               windowID:(NSString *)windowID contextID:(NSString *)contextID
+    NS_SWIFT_NAME(setPrivateMediaDuckingMultiplier(_:tabID:windowID:contextID:));
 @end
 
 /// Whether `window` is a picture-in-picture window of Chromium, for a video or a document.

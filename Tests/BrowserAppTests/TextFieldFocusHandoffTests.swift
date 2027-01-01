@@ -486,7 +486,7 @@ private final class FocusablePageView: NSView {
   override var acceptsFirstResponder: Bool { true }
 }
 
-private class FocusHandoffTestWindow: NSWindow {
+private class FocusHandoffTestWindow: FieldTestWindow {
   var simulatedKey = true
   private(set) var fieldFocusCount = 0
   let responderChanges: AsyncStream<Void>
@@ -500,7 +500,7 @@ private class FocusHandoffTestWindow: NSWindow {
     super.init(contentRect: contentRect, styleMask: styleMask, backing: backing, defer: flag)
   }
 
-  override var isKeyWindow: Bool { simulatedKey }
+  override var claimsKeyboard: Bool { simulatedKey }
 
   override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
     if responder is NSTextField { fieldFocusCount += 1 }

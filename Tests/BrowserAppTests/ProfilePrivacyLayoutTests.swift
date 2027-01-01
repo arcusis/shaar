@@ -38,6 +38,8 @@ final class ProfilePrivacyLayoutTests: XCTestCase {
       }.formStyle(.grouped)
       assertFits(view, size: NSSize(width: 600, height: 760))
       XCTAssertEqual(model.cookiesBlocked, policy)
+      XCTAssertEqual(
+        ProfilePrivacySections(model: model).cookieExceptionNotice != nil, policy == true)
       XCTAssertTrue(backend.calls.allSatisfy { $0.1 == id })
       XCTAssertFalse(
         backend.calls.contains { ["data", "cache", "reset", "cookies", "delete"].contains($0.0) })

@@ -1725,7 +1725,7 @@ private final class Changes: @unchecked Sendable {
 }
 
 /// Notes whether it would be on the screen. The host shows its windows only after its start.
-private final class UnseenWindow: NSWindow {
+private final class UnseenWindow: FieldTestWindow {
   var isShown = false
   var fillsScreen = false
   override var isVisible: Bool { isShown }
@@ -1734,7 +1734,7 @@ private final class UnseenWindow: NSWindow {
     set { super.styleMask = newValue }
   }
   private var hasKeyboard = false
-  override var isKeyWindow: Bool { hasKeyboard }
+  override var claimsKeyboard: Bool { hasKeyboard }
   /// The user goes to the window.
   func takeKeyboard() {
     hasKeyboard = true

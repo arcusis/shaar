@@ -34,6 +34,7 @@ final class PrivateWindowProbe {
   private var productSmokeDiagnostics: [String: Any] = [:]
   private var productLifecycleBlocker: String?
   private var stage = "preflight"
+  private var duckingStage = "not-started"
   private var lastDocumentAudit: [String: Any] = [:]
   private var privateEvaluationShape = "unavailable"
   private var normalSelectionBefore: [AnyHashable: Any] = [:]
@@ -76,6 +77,7 @@ final class PrivateWindowProbe {
     "multipleTabsShareNativePrivateWindow", "privateSelectionAndNativeViewsOwned",
     "privateNavigationReloadBackForward", "privateCallbacksUseOwnersWithoutRegularContamination",
     "invalidPrivateOperationsRejected", "privateTabCloseConfirmedAndStaleRejected",
+    "privateDuckingKeepsPageVolume", "privateDuckingRejectsClosedWindow",
     "privateWindowCloseCallbackOwnerRouted", "repeatedPrivateWindowCloseRejected",
     "normalFactoriesRejectPrivateIdentities", "releaseWhileOwnedWindowRejected",
     "sameSourcePendingCallbacksShareOTR",
@@ -380,7 +382,13 @@ final class PrivateWindowProbe {
     try await runtime.setPrivateCookiesAllowed(
       true, tabID: t1, windowID: w1, contextID: contextA,
       origin: SiteOrigin.string(for: fixture)!)
+    markStage("checking-private-media")
+    checks["privateDuckingKeepsPageVolume"] = try await checkPrivateDucking(
+      tab: t1, window: w1, context: contextA)
     checks["closingOneSharedWindowRetainsOther"] = await close(w1)
+    checks["privateDuckingRejectsClosedWindow"] =
+      !runtime.setPrivateMediaDuckingMultiplier(0.10, tabID: t1, windowID: w1, contextID: contextA)
+      && !runtime.setPrivateMediaDuckingMultiplier(1, tabID: t1, windowID: w1, contextID: contextA)
     privateWindows.removeAll { $0 == w1 }
     checks["privateWindowCloseCallbackOwnerRouted"] =
       privateClosedWindows.contains(w1)
@@ -999,6 +1007,96 @@ final class PrivateWindowProbe {
     return value
   }
 
+  /// A silent video exercises the real private handles without opening an audio device.
+  /// Page properties cannot measure the output multiplier.
+  private func checkPrivateDucking(tab: String, window: String, context: String) async throws
+    -> Bool
+  {
+    let start = """
+      (() => {
+        const canvas = document.createElement('canvas');
+        const paint = canvas.getContext('2d');
+        const video = document.createElement('video');
+        video.id = 'video';
+        video.playsInline = true;
+        document.body.append(canvas, video);
+        const stream = canvas.captureStream(20);
+        const audio = new AudioContext({sinkId: {type: 'none'}});
+        const output = audio.createMediaStreamDestination();
+        const silence = audio.createConstantSource();
+        silence.offset.value = 0;
+        silence.connect(output);
+        silence.start();
+        stream.addTrack(output.stream.getAudioTracks()[0]);
+        video.srcObject = stream;
+        video.addEventListener('play', () => audio.resume(), {once: true});
+        let hue = 0;
+        setInterval(() => {
+          paint.fillStyle = 'hsl(' + (++hue % 360) + ' 60% 50%)';
+          paint.fillRect(0, 0, canvas.width, canvas.height);
+        }, 50);
+        return stream.getAudioTracks()[0].readyState === 'live';
+      })()
+      """
+    duckingStage = "setup"
+    guard await privateMediaCheck(tab, start) else { return false }
+    duckingStage = "play-gesture"
+    let started: Bool = await withCheckedContinuation { continuation in
+      runtime.playPrivateProbeVideo(inTabID: tab) { continuation.resume(returning: $0) }
+    }
+    guard started else { return false }
+    let unchanged = """
+      (() => {
+        const video = document.getElementById('video');
+        return !video.paused && video.readyState >= 2 && video.volume === 1 && !video.muted;
+      })()
+      """
+    // The player can start before the private media event arrives.
+    for _ in 0..<80 {
+      if await privateMediaCheck(tab, unchanged),
+        runtime.setPrivateMediaDuckingMultiplier(
+          0.10, tabID: tab, windowID: window, contextID: context)
+      {
+        duckingStage = "reset-rejected"
+        let ducked = await privateMediaCheck(tab, unchanged)
+        guard
+          runtime.setPrivateMediaDuckingMultiplier(
+            1, tabID: tab, windowID: window, contextID: context)
+        else { return false }
+        duckingStage = "changed-while-lowered"
+        guard ducked else { return false }
+        try await Task.sleep(for: .milliseconds(350))
+        duckingStage = "changed-after-reset"
+        guard await privateMediaCheck(tab, unchanged) else { return false }
+        duckingStage = "passed"
+        return true
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    duckingStage = await privateDuckingBlocker(tab)
+    return false
+  }
+
+  func privateDuckingBlocker(_ tab: String) async -> String {
+    let video = "document.getElementById('video')"
+    guard await privateMediaCheck(tab, "!!" + video) else { return "missing-video" }
+    if await privateMediaCheck(tab, video + ".paused") { return "paused" }
+    if await privateMediaCheck(tab, video + ".readyState < 2") { return "no-decoded-frame" }
+    if await privateMediaCheck(tab, video + ".muted") { return "page-muted" }
+    if await privateMediaCheck(tab, video + ".volume !== 1") { return "page-volume" }
+    let audit = runtime.privateNavigationProbeAudit(forTabID: tab)
+    guard let playing = audit?["playingUnmuted"] as? Bool else { return "no-state-event" }
+    return playing ? "lowering-rejected" : "state-not-playing-unmuted"
+  }
+
+  private func privateMediaCheck(_ tab: String, _ script: String) async -> Bool {
+    await withCheckedContinuation { continuation in
+      runtime.evaluatePrivateProbeTabID(tab, script: script) { result in
+        continuation.resume(returning: result == "true")
+      }
+    }
+  }
+
   private func readPrivate(_ tab: String) async throws -> [String: Any] {
     let json: String? = await withCheckedContinuation { continuation in
       runtime.evaluatePrivateProbeTabID(
@@ -1274,6 +1372,7 @@ final class PrivateWindowProbe {
       "checks": sanitized,
       "expectedFailures": expectedPrivateFailures,
       "lastStage": stage,
+      "duckingStage": duckingStage,
       "pendingCallbackExercise":
         "Two same-source contexts queued before pinned native factory callback; each waiter retires its context reentrantly.",
       "lastDocumentAudit": lastDocumentAudit.merging(

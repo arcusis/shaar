@@ -6,7 +6,7 @@ Use the Shaar application version (for example, `0.3.8`) for installation and bu
 | --- | --- | --- | --- |
 | Shaar version | `0.3.8` | The app you download and install. The release tag is `v0.3.8`. | Everyone |
 | Build number | `15` | Increases with each release to establish update order. Gaps are valid. | The updater |
-| Engine build | Pending confirmation | Shaar’s build of Chromium 159.0.8154.113. | The build scripts |
+| Engine build | `engine-159.0.8154.113-shaar.93` | Shaar’s build of Chromium 159.0.8154.113. | The build scripts |
 | App Store engine build | `engine-157.0.8103.51-mas.6` | The same kind of build, for the Mac App Store edition. | Maintainers who build that edition |
 | Mac App Store version | `1.0` | The version of the Mac App Store edition, separate from the Shaar version. | Users of that edition |
 

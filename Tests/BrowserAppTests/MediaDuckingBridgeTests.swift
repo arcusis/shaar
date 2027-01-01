@@ -6,41 +6,6 @@ import ChromiumBridge
 import ShaarEngineC
 import XCTest
 
-private final class DuckingCaptureRuntime: ARCShaarRuntime {
-  struct Submission {
-    let operation: UInt32
-    let profileID: String
-    let tabID: String
-    let payload: [AnyHashable: Any]
-    let hasCompletion: Bool
-  }
-
-  var knownTabs: Set<String> = ["tab-1"]
-  var submissions: [Submission] = []
-
-  @objc(shaarProfileIDForTabID:)
-  func profile(_ tabID: String) -> String? {
-    knownTabs.contains(tabID) ? "profile-1" : nil
-  }
-
-  @objc(shaarSubmit:profileID:tabID:payload:completion:)
-  func submit(
-    _ operation: UInt32, profileID: String, tabID: String, payload: [AnyHashable: Any],
-    completion: (([String: Any]?, NSError?) -> Void)?
-  ) -> Bool {
-    submissions.append(
-      Submission(
-        operation: operation,
-        profileID: profileID,
-        tabID: tabID,
-        payload: payload,
-        hasCompletion: completion != nil
-      )
-    )
-    return true
-  }
-}
-
 @MainActor
 final class MediaDuckingBridgeTests: XCTestCase {
   func testBaseRuntimeStubReturnsFalse() {
@@ -48,8 +13,18 @@ final class MediaDuckingBridgeTests: XCTestCase {
     XCTAssertFalse(base.setMediaDuckingMultiplier(0.1, tabID: "tab-1"))
   }
 
+  func testPrivateControlNeverUsesARegularHandle() {
+    let runtime = MediaCaptureRuntime()
+    for gain in [0.1, 1.0, Double.nan] {
+      XCTAssertFalse(
+        runtime.setPrivateMediaDuckingMultiplier(
+          gain, tabID: "tab-1", windowID: "window", contextID: "context"))
+    }
+    XCTAssertTrue(runtime.submissions.isEmpty)
+  }
+
   func testValidMultipliersSubmitMediaDuckingControl() throws {
-    let runtime = DuckingCaptureRuntime()
+    let runtime = MediaCaptureRuntime()
     for multiplier in [0.0, 0.1, 0.5, 1.0] {
       XCTAssertTrue(runtime.setMediaDuckingMultiplier(multiplier, tabID: "tab-1"))
     }
@@ -66,7 +41,7 @@ final class MediaDuckingBridgeTests: XCTestCase {
   }
 
   func testInvalidMultipliersAreRejectedWithoutSubmitting() {
-    let runtime = DuckingCaptureRuntime()
+    let runtime = MediaCaptureRuntime()
     for invalid in [-0.01, -1.0, 1.01, Double.nan, Double.infinity, -Double.infinity] {
       XCTAssertFalse(runtime.setMediaDuckingMultiplier(invalid, tabID: "tab-1"))
     }
@@ -74,7 +49,7 @@ final class MediaDuckingBridgeTests: XCTestCase {
   }
 
   func testUnknownTabIDReturnsFalseWithoutSubmitting() {
-    let runtime = DuckingCaptureRuntime()
+    let runtime = MediaCaptureRuntime()
     XCTAssertFalse(runtime.setMediaDuckingMultiplier(0.1, tabID: "unknown-tab"))
     XCTAssertTrue(runtime.submissions.isEmpty)
   }

@@ -4,6 +4,8 @@
 
 #include "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h"
 
+#include <os/log.h>
+
 #include <unordered_map>
 #include <unordered_set>
 
@@ -13,6 +15,11 @@
 #include "content/public/browser/shaar_page_place.h"
 #include "content/public/browser/web_contents.h"
 #include "url/gurl.h"
+
+@protocol ShaarVisibilityDeferringWindow <NSObject>
+@optional
+@property(nonatomic) BOOL shaarDeferVisibilityUpdates;
+@end
 
 namespace shaar::windows_tabs {
 
@@ -35,6 +42,12 @@ std::unordered_set<PageVisibility*>& Pages() {
 bool IsChromeWebStoreOrigin(const GURL& url) {
   return url.SchemeIs("https") && url.host() == "chromewebstore.google.com" &&
          url.EffectiveIntPort() == 443;
+}
+
+bool IsDeferringVisibilityUpdates(NSWindow* window) {
+  return [window respondsToSelector:@selector(shaarDeferVisibilityUpdates)] &&
+         [static_cast<id<ShaarVisibilityDeferringWindow>>(window)
+             shaarDeferVisibilityUpdates];
 }
 
 bool ReportedVisible(NSWindow* window) {
@@ -162,12 +175,16 @@ void WindowVisibility::ExpectToBeShown() {
 }
 
 void WindowVisibility::Refresh() {
+  if (IsDeferringVisibilityUpdates(window_))
+    return;
   ReadWindow();
   UpdateCovers(nil);
   PageVisibility::UpdatePages();
 }
 
 void WindowVisibility::OnWindowChanged() {
+  if (IsDeferringVisibilityUpdates(window_))
+    return;
   ReadWindow();
   UpdateCovers(window_);
   PageVisibility::UpdatePages();
@@ -178,6 +195,11 @@ void WindowVisibility::ReadWindow() {
     fullscreen_change_ = false;
     if (window_.isMiniaturized || stage_ != Stage::kOpening)
       SetStage(Stage::kNotShown);
+    return;
+  }
+  if (stage_ == Stage::kFullscreenGrace && !CanWaitForFullscreen()) {
+    fullscreen_change_ = false;
+    SetStage(Stage::kShown);
     return;
   }
   if (stage_ == Stage::kNotShown || stage_ == Stage::kOpening)
@@ -191,12 +213,33 @@ void WindowVisibility::SetStage(Stage stage) {
   if (stage == Stage::kOpening || stage == Stage::kAppearing) {
     shown_limit_.Start(FROM_HERE, kWindowShownLimit, this,
                        &WindowVisibility::OnShownLimit);
+  } else if (stage == Stage::kFullscreenGrace) {
+    shown_limit_.Start(FROM_HERE, kFullscreenGrace, this,
+                       &WindowVisibility::OnShownLimit);
   } else {
     shown_limit_.Stop();
   }
 }
 
+bool WindowVisibility::CanWaitForFullscreen() const {
+  return fullscreen_change_ && window_.isVisible && !window_.isMiniaturized &&
+         window_.isKeyWindow && window_.isOnActiveSpace;
+}
+
 void WindowVisibility::OnShownLimit() {
+  if (stage_ == Stage::kAppearing) {
+    if (fullscreen_change_ || !ReportedVisible(window_)) {
+      os_log(OS_LOG_DEFAULT,
+             "Shaar visibility deadline window=%{public}ld changing=%{public}d "
+             "key=%{public}d active_space=%{public}d visible=%{public}d",
+             window_.windowNumber, fullscreen_change_, window_.isKeyWindow,
+             window_.isOnActiveSpace, ReportedVisible(window_));
+    }
+    if (CanWaitForFullscreen()) {
+      SetStage(Stage::kFullscreenGrace);
+      return;
+    }
+  }
   // From here on the window counts as macOS reports it.
   fullscreen_change_ = false;
   SetStage(stage_ == Stage::kOpening ? Stage::kNotShown : Stage::kShown);
@@ -252,6 +295,8 @@ NSWindow* WindowVisibility::FindCover() const {
 }
 
 void WindowVisibility::FullscreenChangeStarted() {
+  if (fullscreen_change_)
+    return;
   fullscreen_change_ = true;
   SetStage(Stage::kAppearing);
   Refresh();
@@ -301,7 +346,9 @@ PageVisibility& PageVisibility::Own(content::WebContents* contents) {
 
 // static
 PageVisibility* PageVisibility::Get(content::WebContents* contents) {
-  return contents ? FromWebContents(contents) : nullptr;
+  if (!contents || contents->IsBeingDestroyed())
+    return nullptr;
+  return FromWebContents(contents);
 }
 
 // static
@@ -326,6 +373,10 @@ void PageVisibility::Dismiss() {
 }
 
 void PageVisibility::PlaceChanged() {
+  // A key-window notification can arrive after the native view has gone
+  // but before WebContents releases its user data.
+  if (GetWebContents().IsBeingDestroyed())
+    return;
   if (WindowVisibility::For(view().window)) {
     SettlePlace();
     return;
@@ -340,6 +391,8 @@ void PageVisibility::PlaceChanged() {
 }
 
 void PageVisibility::SettlePlace() {
+  if (GetWebContents().IsBeingDestroyed())
+    return;
   place_lost_.Stop();
   WindowVisibility* window = WindowWithView();
   if (window || !AwaitsWindow())
@@ -370,6 +423,8 @@ void PageVisibility::ReleaseHold() {
 }
 
 void PageVisibility::Update() {
+  if (GetWebContents().IsBeingDestroyed())
+    return;
   // A page without a window that waits for a place keeps its visibility.
   if (!holds_ && !window_ && place_lost_.IsRunning())
     return;
@@ -403,6 +458,8 @@ content::Visibility PageVisibility::Decide() {
 }
 
 NSView* PageVisibility::view() {
+  if (GetWebContents().IsBeingDestroyed())
+    return nil;
   return GetWebContents().GetNativeView().GetNativeNSView();
 }
 
@@ -416,7 +473,7 @@ WindowVisibility* PageVisibility::WindowWithView() {
 std::vector<base::WeakPtr<PageVisibility>> PageVisibility::PagesInWindows() {
   std::vector<base::WeakPtr<PageVisibility>> pages;
   for (PageVisibility* page : Pages()) {
-    if (page->window_)
+    if (page->window_ && !page->GetWebContents().IsBeingDestroyed())
       pages.push_back(page->weak_factory_.GetWeakPtr());
   }
   return pages;

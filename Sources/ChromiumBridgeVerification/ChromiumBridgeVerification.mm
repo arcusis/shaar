@@ -1851,6 +1851,31 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
   }];
 }
 - (void)captureMarketingProbeTabID:(NSString *)tabID completion:(void (^)(NSData *))completion { completion(nil); }
+- (void)playPrivateProbeVideoInTabID:(NSString *)tabID
+                          completion:(void (^)(BOOL))completion {
+  if (!ProbeCaptureAllowed() || ![self isKindOfClass:ARCShaarRuntime.class]) {
+    completion(NO);
+    return;
+  }
+  ARCShaarRuntime *runtime = (ARCShaarRuntime *)self;
+  NSDictionary *tab = PrivateTab(runtime, tabID);
+  NSString *windowID = tab[@"windowID"];
+  NSString *contextID = tab[@"contextID"];
+  if (!tab || ![runtime privateTabOwned:tabID windowID:windowID contextID:contextID]) {
+    completion(NO);
+    return;
+  }
+  shaar_scope scope = {};
+  scope.size = sizeof(scope);
+  scope.private_session = static_cast<shaar_private_session *>(
+      [PrivateContext(runtime, contextID)[@"session"] pointerValue]);
+  auto *window = static_cast<shaar_window *>([PrivateWindow(runtime, windowID)[@"handle"] pointerValue]);
+  auto *handle = static_cast<shaar_tab *>([tab[@"handle"] pointerValue]);
+  BOOL submitted = ARCPrivateShaarSubmit(runtime, scope, window, handle,
+      SHAAR_OP_PROBE_MEDIA_GESTURE, @{@"schemaVersion": @1, @"action": @"play", @"elementID": @"video"},
+      ^(NSDictionary *reply) { completion([reply[@"started"] isEqual:@YES]); });
+  if (!submitted) completion(NO);
+}
 - (void)evaluatePrivateProbeTabID:(NSString *)tabID script:(NSString *)script
         probeVisibleForRenderer:(BOOL)probeVisibleForRenderer
                        completion:(void (^)(NSString *))completion {
@@ -3297,7 +3322,8 @@ static void ProbeCancelNativeHold(ARCShaarRuntime *runtime, NSString *tabID,
   if (!ProbeCaptureAllowed()) return nil;
   NSDictionary *tab = ARCPrivateShaarState(self)[@"tabs"][tabID];
   if (!tab) return nil;
-  return @{@"stage": tab[@"navigationStage"] ?: @"none",
+  return @{@"playingUnmuted": tab[@"playingUnmuted"] ?: NSNull.null,
+           @"stage": tab[@"navigationStage"] ?: @"none",
            @"generation": tab[@"requestGeneration"] ?: @0,
            @"requestedURL": tab[@"requestedURL"] ?: @"none",
            @"observedURL": tab[@"url"] ?: @"none",

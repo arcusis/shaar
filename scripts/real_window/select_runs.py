@@ -124,6 +124,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("signed_update", ("signed_update",)),
     ("public_update", ("public_update",)),
     ("website_pictures", ("website_pictures",)),
+    ("window_session", ("window_session",)),
 )
 
 # About how many minutes the slower build of a shard takes, from full runs in December 2026. GitHub runs 50 macOS
@@ -149,6 +150,7 @@ NEEDS_ENGINE: dict[str, int] = {}
 # These repeat something many times, take pictures, or need public servers that others run, the files of a draft
 # release, or a new release that is already public. No run of all scenarios has them, also no release run.
 ONLY_BY_NAME = {
+    "window_session",
     "drag_rounds",
     "extensions_settings_pictures",
     "early_keys_rounds",

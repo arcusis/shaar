@@ -88,7 +88,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}-${{ inputs.release }}-${{ inputs.update_from }}-${{ inputs.draft_tag }}-${{ inputs.reason }}
 
 jobs:
   select:

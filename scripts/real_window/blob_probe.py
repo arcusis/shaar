@@ -88,6 +88,27 @@ def trace(case, page, pid, start, click, end):
     return {"source": source, "suspended": suspended, "decisions": decisions, "logStatus": result.returncode}
 
 
+def modifier_control(case):
+    """Measure the flags-only click on an ordinary field, without navigation or a process stop."""
+    page = "modifier-control"
+    open_player(case, page)
+    position = center(case.browser.box(page, "field"))
+    case.desktop.assert_no_modifiers("before unpaused flags-only control")
+    before = case.desktop.modifiers()
+    case.desktop.click_with(*position, "cmd")
+    try:
+        initial = case.desktop.modifiers()
+        time.sleep(1)
+        later = case.desktop.modifiers()
+    finally:
+        # Clear flags on the HID event source without sending a key or another click.
+        case.desktop.move(*position)
+    case.desktop.assert_no_modifiers("after unmodified move in control")
+    seen = case.site.wait(page, "click", timeout=3)
+    case.check("unpaused flags-only control delivered to field", seen and seen["data"]["trusted"],
+               {"before": before, "after": initial, "oneSecond": later, "cleared": case.desktop.modifiers()})
+
+
 def attempt(case, armed, away, command, delayed):
     hold = delayed == "server"
     page = ("away" if away else "front") + ("-cmd" if command else "-plain") + ("-http" if hold else "-8" if delayed else "-0")
@@ -123,7 +144,12 @@ def attempt(case, armed, away, command, delayed):
         info["response"] = time.time()
 
     armed["/clicked/" + page] = handle
-    case.desktop.click_with(*position, "cmd" if command else "")
+    case.desktop.assert_no_modifiers("before " + page)
+    if command:
+        case.desktop.command_click(*position)
+    else:
+        case.desktop.click_with(*position)
+    info["afterClick"] = case.desktop.modifiers()
     pressed = case.site.wait(page, "pressed", timeout=4)
     if not pressed or not wait_until(lambda: "response" in info, 18):
         case.not_tested(page, {"click": pressed, "timing": info})
@@ -133,6 +159,8 @@ def attempt(case, armed, away, command, delayed):
         info["resumed"] = float(child.stdout.readline())
         info["duration"] = info["resumed"] - info["stopped"]
         child.wait()
+    info["afterResponse"] = case.desktop.modifiers()
+    case.desktop.assert_no_modifiers("after response or resume " + page)
     if away:
         back = info["switch"] + 20 if hold else info["response"] + 15
         time.sleep(max(0, back - time.time()))
@@ -154,6 +182,8 @@ def attempt(case, armed, away, command, delayed):
     title = "Result " + page
     labels = [r.get("label", "") for r in rows(case.browser)]
     case.look(page)
+    info["finalModifiers"] = case.desktop.modifiers()
+    case.desktop.assert_no_modifiers("after " + page)
     source = pressed["data"]
     released = next((e for e in events if e["event"] == "released"), None)
     hidden = [e["at"] for e in events if e["at"] >= pressed["at"] and
@@ -195,9 +225,15 @@ def run_matrix(browser, evidence, away):
     def probe(case):
         armed = {}
         install(case, armed)
+        if not away:
+            modifier_control(case)
         for delayed in ((False, True, "server") if away else (False, True)):
             for command in (False, True):
-                if not attempt(case, armed, away, command, delayed) and not away:
-                    return
+                case.desktop.assert_no_modifiers("before opening source")
+                try:
+                    if not attempt(case, armed, away, command, delayed) and not away:
+                        return
+                finally:
+                    case.desktop.assert_no_modifiers("after individual link case")
 
     run_cases(browser, evidence, {"away" if away else "front": with_player_site(probe)})

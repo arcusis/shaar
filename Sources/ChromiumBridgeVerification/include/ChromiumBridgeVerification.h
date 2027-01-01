@@ -229,6 +229,10 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 /// Marketing capture only: captures the exact native viewport, excluding content below the window.
 /// Requires the explicit capture flag and an owned disposable probe root.
 - (void)captureMarketingProbeTabID:(NSString *)tabID completion:(void (^)(NSData * _Nullable))completion;
+/// Only starts the authored video in a disposable loopback probe.
+- (void)playPrivateProbeVideoInTabID:(NSString *)tabID
+                          completion:(void (^)(BOOL))completion
+    NS_SWIFT_NAME(playPrivateProbeVideo(inTabID:completion:));
 - (void)evaluatePrivateProbeTabID:(NSString *)tabID script:(NSString *)script
                        completion:(void (^)(NSString * _Nullable))completion;
 - (nullable NSDictionary *)privatePrivacyPreferencesForContextID:(NSString *)contextID;

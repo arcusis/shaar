@@ -1017,23 +1017,37 @@ final class PrivateWindowProbe {
         const canvas = document.createElement('canvas');
         const paint = canvas.getContext('2d');
         const video = document.createElement('video');
-        video.id = 'private-ducking';
-        document.body.append(video);
-        video.srcObject = canvas.captureStream(20);
+        video.id = 'video';
+        video.playsInline = true;
+        document.body.append(canvas, video);
+        const stream = canvas.captureStream(20);
+        const audio = new AudioContext({sinkId: {type: 'none'}});
+        const output = audio.createMediaStreamDestination();
+        const silence = audio.createConstantSource();
+        silence.offset.value = 0;
+        silence.connect(output);
+        silence.start();
+        stream.addTrack(output.stream.getAudioTracks()[0]);
+        video.srcObject = stream;
+        video.addEventListener('play', () => audio.resume(), {once: true});
         let hue = 0;
         setInterval(() => {
           paint.fillStyle = 'hsl(' + (++hue % 360) + ' 60% 50%)';
           paint.fillRect(0, 0, canvas.width, canvas.height);
         }, 50);
-        video.play().catch(() => { video.dataset.rejected = "yes"; });
-        return true;
+        return stream.getAudioTracks()[0].readyState === 'live';
       })()
       """
     duckingStage = "setup"
     guard await privateMediaCheck(tab, start) else { return false }
+    duckingStage = "play-gesture"
+    let started: Bool = await withCheckedContinuation { continuation in
+      runtime.playPrivateProbeVideo(inTabID: tab) { continuation.resume(returning: $0) }
+    }
+    guard started else { return false }
     let unchanged = """
       (() => {
-        const video = document.getElementById('private-ducking');
+        const video = document.getElementById('video');
         return !video.paused && video.readyState >= 2 && video.volume === 1 && !video.muted;
       })()
       """
@@ -1064,11 +1078,8 @@ final class PrivateWindowProbe {
   }
 
   private func privateDuckingBlocker(_ tab: String) async -> String {
-    let video = "document.getElementById('private-ducking')"
+    let video = "document.getElementById('video')"
     guard await privateMediaCheck(tab, "!!" + video) else { return "missing-video" }
-    if await privateMediaCheck(tab, video + ".dataset.rejected === 'yes'") {
-      return "play-rejected"
-    }
     if await privateMediaCheck(tab, video + ".paused") { return "paused" }
     if await privateMediaCheck(tab, video + ".readyState < 2") { return "no-decoded-frame" }
     if await privateMediaCheck(tab, video + ".muted") { return "page-muted" }

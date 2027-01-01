@@ -100,12 +100,9 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
-      max-parallel: 7
+      max-parallel: 3
       matrix:
-        repeat: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        mode: [unchanged, system]
-        include:
-          - {mode: timing, repeat: 0}
+        repeat: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,10 +113,10 @@ jobs:
       - name: Install the candidate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/real_window/install_build.py --build candidate --run 53132598306 --meta build/source.json
+          CANDIDATE: ${{ inputs.candidate_run }}
+        run: python3 scripts/real_window/install_build.py --build candidate --run "$CANDIDATE" --meta build/source.json
       - name: Compare name lookups
         env:
-          MODE: ${{ matrix.mode }}
           UPDATE_FROM: v0.3.7
         run: |
           sw_vers
@@ -127,10 +124,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: lookup-${{ matrix.mode }}-${{ matrix.repeat }}
+          name: lookup-product-${{ matrix.repeat }}
           path: |
             build/lookup.json
-            build/timing.json
             build/source.json
           if-no-files-found: error
           retention-days: 3

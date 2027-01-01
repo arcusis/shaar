@@ -22,6 +22,13 @@ def jobs(runner: str, scenarios: str) -> list[dict[str, str]]:
     unknown = set(names) - available - {"first_start"}
     if unknown:
         raise ValueError(f"Unknown signed scenarios {sorted(unknown)}")
+    if names == ["alert_registration"]:
+        return [
+            {"runner": system, "name": names[0], "arm": arm, "suffix": f"-{arm}-{trial}"}
+            for arm in ("registered", "restart", "wait")
+            for trial in range(1, 6)
+            for system in systems
+        ]
     return [{"runner": system, "name": name} for system in systems for name in names]
 
 

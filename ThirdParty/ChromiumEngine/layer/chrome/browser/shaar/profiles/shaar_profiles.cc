@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "chrome/browser/shaar/profiles/shaar_profiles.h"
+#include "chrome/browser/shaar/profiles/shaar_cookie_exceptions.h"
 
 #include <pthread.h>
 
@@ -371,6 +372,7 @@ void OnProfileReady(shaar_profile* handle,
                    {}, {payload.data(), payload.size()});
   // Keep this below patch 0033's hunk. The reply is what the app waits on.
   ApplyDefaultHttpsOnlyMode(profile);
+  shaar::profiles::ApplyCookieExceptions(profile);
   Reply(callback, context, request_id, SHAAR_OK, handle->id);
   auto waiters = std::move(handle->waiters);
   handle->waiters.clear();

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 36u
+#define SHAAR_ENGINE_ABI_MINOR 37u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -564,7 +564,9 @@ typedef enum {
   SHAAR_MEDIA_SET_ELEMENT_VOLUME = 8, SHAAR_MEDIA_PIP_PLAY = 9,
   SHAAR_MEDIA_PIP_PAUSE = 10, SHAAR_MEDIA_PIP_SKIP = 11,
   SHAAR_MEDIA_PIP_ENTER = 12, SHAAR_MEDIA_PIP_EXIT = 13,
-  SHAAR_MEDIA_SET_DUCKING = 14
+  SHAAR_MEDIA_SET_DUCKING = 14,
+  SHAAR_MEDIA_TOGGLE_MICROPHONE = 15, SHAAR_MEDIA_TOGGLE_CAMERA = 16,
+  SHAAR_MEDIA_HANG_UP = 17, SHAAR_MEDIA_PIP_SEEK_TO = 18
 } shaar_media_command;
 // END media
 

@@ -20,6 +20,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import FAIL, Check, Evidence
+from floating_pointer import PointerTrace
 from scenarios.fullscreen import FullscreenCase, Player, is_shaded_clip
 from space_order import off_screen, order, read_log
 from steps import Case, run_cases, with_new_profile
@@ -283,8 +284,14 @@ class Departure:
     def check_away(self, label: str, since: float, leaving: str = "leaving") -> None:
         """Opens, stays open, keeps playing and is really drawn."""
         self.view.check(f"{leaving} opens picture-in-picture ({label})", self.opened(since), self.events(since))
+        if getattr(self, "pointer", None):
+            self.pointer.mark("opened")
         time.sleep(HOLD_SECONDS)
+        if getattr(self, "pointer", None):
+            self.pointer.mark("draw")
+            self.away_frame = next(iter(self.floating()), None)
         image = self.view.shoot(f"{label}-away")
+        self.away_image = image
         state = self.browser.site.state(self.player.page)
         self.view.check(f"{STAYS_OPEN} ({label})",
                         state and state["pictureInPicture"] and not state["video"]["paused"] and self.floating(),
@@ -316,9 +323,19 @@ class Departure:
         label = f"round {number}"
         if self.fullscreen and not self.view.enter(label):
             raise BrowserError("The page did not stay fullscreen")
+        self.pointer = PointerTrace(self.view, label) if leave is another_app else None
+        if self.pointer:
+            self.pointer.start()
         started = time.monotonic()
         with leave(self.browser) as come_back:
-            self.check_away(label, started)
+            if self.pointer:
+                self.pointer.mark("after")
+            try:
+                self.check_away(label, started)
+            finally:
+                if self.pointer:
+                    self.pointer.finish(getattr(self, "away_frame", None), getattr(self, "away_image", None),
+                                        number == ROUNDS)
             self.record(label, started)
             self.check_above_dock(label)
             away = self.browser.keyboard_window()

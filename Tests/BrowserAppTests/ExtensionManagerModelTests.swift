@@ -150,7 +150,7 @@ struct ExtensionManagerModelTests {
     #expect(model.status == nil)
 
     // Profile becomes ready (list succeeds) -> triggers one retry, which succeeds.
-    runtime.completeList(0, json: "[]")
+    runtime.makeProfileReady()
     try #require(await eventually { runtime.manageReplies.count == 2 })
     runtime.completeManage(1, json: #"{"schemaVersion":1,"updated":true}"#, code: 0)
 
@@ -172,7 +172,9 @@ struct ExtensionManagerModelTests {
     #expect(model.developerMode)
     #expect(model.status == nil)
 
-    runtime.completeList(0, json: "[]")
+    runtime.makeProfileReady()
+    // A refresh can supersede the initial list before its main-actor callback runs.
+    model.refresh()
     try #require(await eventually { runtime.manageReplies.count == 2 })
     runtime.completeManage(1, json: nil, code: 0)
 
@@ -204,14 +206,14 @@ struct ExtensionManagerModelTests {
 @MainActor
 private final class StartupDeveloperModeRuntime: ARCShaarRuntime {
   nonisolated(unsafe) var manageReplies: [(String?, Int) -> Void] = []
-  nonisolated(unsafe) var listReplies: [(String?) -> Void] = []
+  nonisolated(unsafe) private var pendingLists: [(String?) -> Void]? = []
 
   override func manageExtensions(
     forProfileID profileID: String, operation: ARCExtensionManagementOperation,
     extensionID: String?, enabled: Bool, completion: @escaping (String?) -> Void
   ) {
-    if operation == .list {
-      listReplies.append(completion)
+    if operation == .list, pendingLists != nil {
+      pendingLists?.append(completion)
     } else {
       completion("[]")
     }
@@ -228,8 +230,10 @@ private final class StartupDeveloperModeRuntime: ARCShaarRuntime {
     manageReplies[index](json, code)
   }
 
-  func completeList(_ index: Int, json: String?) {
-    listReplies[index](json)
+  func makeProfileReady() {
+    let replies = pendingLists ?? []
+    pendingLists = nil
+    for reply in replies { reply("[]") }
   }
 }
 

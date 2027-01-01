@@ -128,9 +128,6 @@ extension BrowserEngine {
   func webKitPageChanged(_ page: WebKitPage) {
     let id = page.tabID
     let loading = page.isLoading
-    if loading, pages[id]?.loading != true, store?.pageFind?.tabID == id {
-      store?.dismissPageFind()
-    }
     setPage(
       PageState(
         loading: loading, canGoBack: canGoBack(id, inPage: page.canGoBack),

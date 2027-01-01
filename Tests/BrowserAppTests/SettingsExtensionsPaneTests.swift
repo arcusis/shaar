@@ -50,7 +50,15 @@ import XCTest
 
     XCTAssertNotNil(page.view.element("settings.extensions.allProfiles"))
     XCTAssertNotNil(page.view.element("settings.extensions.useInSome"))
-    page.view.selectListRow("settings.extensions.row.\(ExtensionEngine.id(1))")
+    let rowID = "settings.extensions.row.\(ExtensionEngine.id(1))"
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !page.view.selectListRow(rowID) {
+      guard ContinuousClock.now < deadline else {
+        return XCTFail("Example 2 row not in the list after 5 seconds")
+      }
+      try await Task.sleep(for: .milliseconds(10))
+      page.view.settle()
+    }
     let switched = await page.settles { page.placeSwitch("Example 2", in: "Profile 1") != nil }
     XCTAssertTrue(switched)
     XCTAssertNotNil(page.placeSwitch("Example 2", in: "Profile 1"))

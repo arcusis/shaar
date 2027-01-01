@@ -549,7 +549,16 @@ struct WebKitTabsTests {
     try await fixture.click(
       linkTo: page.address, in: page, with: flags,
       after: "document.querySelector('a').href = URL.createObjectURL(\(blob))")
-    try await waitUntil("The page shows it") { page.view.url?.scheme == "blob" }
+    // WebKit can suspend an offscreen page between the click and the navigation.
+    var nextWake = ContinuousClock.now + .seconds(1)
+    try await waitUntil("The page shows it") {
+      if page.view.url?.scheme == "blob" { return true }
+      if ContinuousClock.now >= nextWake {
+        page.view.evaluateJavaScript("0", completionHandler: nil)
+        nextWake = ContinuousClock.now + .seconds(1)
+      }
+      return false
+    }
     #expect(fixture.engine.webKitTabs.ids == [fixture.tab.id])
   }
 

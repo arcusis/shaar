@@ -13,7 +13,7 @@ SHAAR_VERIFICATION_BUNDLE_IDENTIFIER=com.arcusis.browser.verification
 # Apple's Major.Minor.Patch version shown to users; the release tag is v<this>.
 SHAAR_BUNDLE_VERSION=0.3.8
 # Strictly increasing build number. Sparkle orders updates by this value.
-SHAAR_BUILD_VERSION=15
+SHAAR_BUILD_VERSION=16
 SHAAR_MINIMUM_SYSTEM_VERSION=26.0
 # Whether the app contains the command line tool "shaar", which AI agents use. Never in the App Store.
 SHAAR_BUNDLE_TOOL=true

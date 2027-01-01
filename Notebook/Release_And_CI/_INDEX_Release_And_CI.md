@@ -8,7 +8,7 @@ Versioning, release gates, automation and the public website.
 
 - [Versions](Versions.md) [[Versions]]
 - [Releasing](Releasing.md) [[Releasing]]
-- [Release 0.3.8 preparation (draft)](Release_0_3_8_Prep.md) [[Release_0_3_8_Prep]]
+- [Release 0.3.8 build 16 preparation (draft)](Release_0_3_8_Prep.md) [[Release_0_3_8_Prep]]
 - [Public website design](Public_Website_Design.md) [[Public_Website_Design]]
 
 ## Continuous integration

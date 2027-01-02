@@ -16,7 +16,7 @@ from ci_support import output_file
 
 # These block whatever CI_ADVISORY_STAGES says. The private-window check reads its result out of the
 # engine shards, so it blocks while the rest of the engine stage stays advisory (#3956).
-ALWAYS_BLOCKING = frozenset({"plan", "fast", "dependency-review", "codeql", "build", "text",
+ALWAYS_BLOCKING = frozenset({"plan", "nightly-health", "fast", "dependency-review", "codeql", "build", "text",
                              "private-window", "scale-benchmark"})
 
 
@@ -42,10 +42,12 @@ def parse_needs(raw: str) -> dict:
 def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
                 browsing: bool = False, shipping_guard: bool = False,
                 advisory: set[str] | None = None, queue_verified: bool = False,
-                quick: bool = False) -> list[str]:
+                quick: bool = False, merge_group: bool = False) -> list[str]:
     """A production push that reuses a successful merge-queue run expects only what it ran:
     code scanning and the shipping bundle. Fast gates and dependency review are skipped then."""
     expected = {"plan", "codeql"} if queue_verified else {"plan", "fast", "dependency-review", "codeql"}
+    if merge_group:
+        expected.add("nightly-health")
     native = {
         "python-tests", "build", "text", "coverage", "localization",
         "private-window", "shaar-engine-simulation", "shipping", "appstore", "inspector-contracts",
@@ -66,7 +68,7 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
     if nightly:
         expected |= deep_checks
     optional = (native | deep_checks | {"swift-compile", "fast", "dependency-review", "basic-browsing",
-                                        "website", "shipping-probe-guard"}) - expected
+                                        "website", "shipping-probe-guard", "nightly-health"}) - expected
     advisory = (advisory or set()) - ALWAYS_BLOCKING
     if quick:
         advisory -= {"python-tests", "swift-compile"}
@@ -98,7 +100,7 @@ def main() -> int:
         print(f"CI required gate: missing or empty environment variable {missing}", file=sys.stderr)
         return 2
     for name in ("CI_FULL", "CI_NIGHTLY", "CI_WEBSITE", "CI_BROWSING", "CI_SHIPPING_GUARD",
-                 "CI_QUEUE_VERIFIED", "CI_QUICK"):
+                 "CI_QUEUE_VERIFIED", "CI_QUICK", "CI_MERGE_GROUP"):
         value = os.environ.get(name)
         if value is not None and value not in ("true", "false"):
             print(f"CI required gate: {name} must be 'true' or 'false'", file=sys.stderr)
@@ -114,7 +116,8 @@ def main() -> int:
                        os.environ.get("CI_BROWSING") == "true",
                        os.environ.get("CI_SHIPPING_GUARD") == "true",
                        quick=os.environ.get("CI_QUICK") == "true",
-                       queue_verified=os.environ.get("CI_QUEUE_VERIFIED") == "true")
+                       queue_verified=os.environ.get("CI_QUEUE_VERIFIED") == "true",
+                       merge_group=os.environ.get("CI_MERGE_GROUP") == "true")
     errors = problems(advisory=advisory)
     warnings = [problem for problem in problems() if problem not in errors]
     with output_file(Path(os.environ["GITHUB_STEP_SUMMARY"])).open("a") as output:
